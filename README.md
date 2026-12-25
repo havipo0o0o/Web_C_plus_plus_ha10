@@ -28,10 +28,12 @@ Rồi mở http://localhost:8000. Mở thẳng `index.html` bằng cách bấm �
 python tools/check.py <id>
 ```
 
-Lệnh này kiểm tra cấu trúc bài và chạy thật mọi code mẫu, lời giải.
+Lệnh này kiểm tra cấu trúc bài, chạy thật mọi code mẫu và lời giải, rồi cập nhật `content/index.json` (danh sách câu hỏi và bài code cho trang chủ và phần phỏng vấn).
 
 ## Dữ liệu và dịch vụ bên ngoài
 
 - Tiến độ học và code đang viết chỉ lưu trong trình duyệt của bạn.
 - Khi bấm Chạy, Nộp bài hoặc Xem assembly, code được gửi tới [Compiler Explorer](https://godbolt.org) để biên dịch.
+- Phỏng vấn thử dùng [DeepSeek](https://platform.deepseek.com) khi bạn chọn AI chấm. Mỗi người tự nhập API key của mình; key chỉ nằm trong trình duyệt và chỉ được gửi tới api.deepseek.com, cùng câu trả lời hoặc code bạn nhờ chấm. Không có key vẫn phỏng vấn được bằng cách tự chấm.
+- Trả lời bằng giọng nói dùng tính năng có sẵn của trình duyệt. Một số trình duyệt gửi âm thanh tới máy chủ của hãng để nhận dạng.
 - Font chữ được tải từ Google Fonts.

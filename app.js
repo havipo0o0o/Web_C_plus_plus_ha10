@@ -2,6 +2,7 @@ import { esc, md, mdInline, cpp, load, save, onFence, parseLesson, parseExercise
 import { t, pick, lang, setLang, LEVEL, KIND, explain } from "./i18n.js";
 import { editor } from "./editor.js";
 import * as J from "./judge/judge.js";
+import * as M from "./interview.js";
 
 const app = document.getElementById("app"), top = document.getElementById("top");
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -14,6 +15,7 @@ const index = () => get("content/topics.json", "json"), brief = () => get("conte
 const all = async () => (await index()).groups.flatMap(g => g.topics.map(x => ({ ...x, color: g.color })));
 const lesson = (id, l = lang()) => get(`content/${l}/${id}.md`).then(parseLesson);
 const exercises = id => get(`exercises/${id}.txt`).then(s => parseExercises(s, id));
+M.init({ index, brief, lesson, exercises, P, keep, submitHtml, url: (...p) => url(...p), lvl: l => lvl(l), busy: (...a) => busy(...a) });
 const url = (...p) => "#/" + [lang(), ...p].join("/");
 
 /* ── Khối đặc biệt trong bài học ── */
@@ -64,7 +66,7 @@ const lvl = l => `<span class="lvl ${l}">${LEVEL[l]}</span>`;
 async function home() {
   const [{ groups }, S, list] = await Promise.all([index(), brief(), all()]), last = list.find(x => x.id === P.last) || list.find(x => x.ready);
   let n = 0;
-  return `<section class="hero"><h1>${t("h1")}</h1><p>${t("sub")}</p><div class="row"><a class="btn go" href="${url("l", last.id)}">${t(P.last ? "cont" : "begin")}: ${esc(last[lang()])}</a><a class="btn" href="${url("code")}">${t("practice")}</a></div></section>
+  return `<section class="hero"><h1>${t("h1")}</h1><p>${t("sub")}</p><div class="row"><a class="btn go" href="${url("l", last.id)}">${t(P.last ? "cont" : "begin")}: ${esc(last[lang()])}</a><a class="btn" href="${url("code")}">${t("practice")}</a><a class="btn" href="${url("mock")}">${t("mock")}</a></div></section>
   <label class="find"><input type="search" id="find" placeholder="${t("search")}" aria-label="${t("search")}"></label>
   <div class="map">${groups.map(g => `<section class="seg ${g.color}"><h2>${esc(g[lang()])}</h2><ul>${g.topics.map(x => { const s = x.ready && S[x.id], addr = "0x" + (++n).toString(16).padStart(2, "0").toUpperCase();
     const inner = `<span class="addr">${addr}</span><span class="nm">${esc(x[lang()])}</span><span class="st">${s ? `${s.q.filter(q => P.q[q[0]]).length}/${s.q.length} ${t("sure")}, ${s.e.filter(e => P.ex[e.id]?.ok).length}/${s.e.length} code` : t("soon")}</span>`;
@@ -108,13 +110,20 @@ async function exercisePage(topic, id) {
       ${pre ? "" : `<div class="row"><button data-act="exam">${t(exam ? "examOff" : "exam")}</button><strong id="clock"></strong></div>${exam ? `<p class="dim">${t("examNote")}</p>` : ""}`}
       ${exam ? "" : `<div id="hints"></div><div class="row">${hints.length ? `<button data-act="hint">${t("showHint")} (${hints.length})</button>` : ""}<button data-act="solve">${t("solution")}</button></div><div id="solution"></div>`}</section>
     <section class="p-code">${pre ? `<div class="code"><div class="src"><pre><code>${cpp(e.code)}</code></pre></div></div><label class="fld">${t("yourGuess")}<textarea id="guess" rows="6" spellcheck="false" autocapitalize="off"></textarea></label><div class="row"><button class="go" data-act="guess">${t("check")}</button></div>`
-      : `<div id="ed"></div><div class="row bar"><button class="go" data-act="submit">${t("submit")}</button>${exam ? "" : `<button data-act="try">${t("tryRun")}</button>`}<button data-act="reset">${t("reset")}</button></div><div id="sure"></div>
+      : `<div id="ed"></div><div class="row bar"><button class="go" data-act="submit">${t("submit")}</button>${exam ? "" : `<button data-act="try">${t("tryRun")}</button>`}<button data-act="reset">${t("reset")}</button></div><div id="sure"></div>${exam ? "" : `<div class="row"><button data-act="ai" data-v="hint">${t("aiHint")}</button><button data-act="ai">${t("aiCode")}</button></div>`}
       ${exam || !/cin|scanf|getline/.test(e.starter) ? "" : `<label class="fld">${t("stdin")}<textarea id="stdin" rows="2" spellcheck="false">${esc(e.stdin || "")}</textarea></label>`}<p class="dim small">${t("sent")}</p>`}</section>
-    <section class="p-result"><div id="res" role="status"></div></section></div>`;
+    <section class="p-result"><div id="res" role="status"></div><div id="aibox"></div></section></div>`;
 }
 let after = null;
+async function submitHtml(e, code, ed) {
+  const r = await J.submit(e, code);
+  if (r.build) { ed.mark(r.errors.filter(x => x.file !== "tests").map(x => x.line)); return { build: true, html: errorsHtml(r) }; }
+  const ok = r.tests.filter(x => x.ok).length, all = r.tests.length, full = ok === all && ok > 0;
+  return { ok, all, full, html: `<div class="${full ? "ok-box" : "fail-box"}"><b>${full ? t("allPass") : `${ok}/${all} ${t("passed")}`}</b></div><ul class="tests">${r.tests.map(x => { const nm = x.name.split("|")[lang() === "en" ? 1 : 0] || x.name;
+    return `<li class="${x.ok ? "ok" : "no"}"><span>${esc(nm)}${x.hidden ? `<small>${t("hiddenT")}</small>` : ""}</span>${x.ok ? "" : endHtml(x.end) + (x.hidden ? "" : x.fails.slice(0, 3).map(f => `<dl><dt>${t("calls")}</dt><dd><code>${esc(f.expr)}</code></dd><dt>${t("got")}</dt><dd><code>${esc(f.got)}</code></dd><dt>${t("want")}</dt><dd><code>${esc(f.want)}</code></dd></dl>`).join(""))}</li>`; }).join("")}</ul>${warnHtml(r)}` };
+}
 function mount(e, hints) {
-  let shown = 0;
+  let shown = 0, last = "";
   const res = $("#res"), W = $(".work"), tab = k => { W.dataset.tab = k; $$("[role=tab]", W).forEach(b => b.setAttribute("aria-selected", b.dataset.tab === k)); };
   tab("problem");
   const store = v => { P.ex[e.id] = { ...P.ex[e.id], ...v }; keep(); };
@@ -138,21 +147,19 @@ function mount(e, hints) {
     },
     try: () => {
       if (/____/.test(ed.value)) { res.innerHTML = `<div class="fail-box">${t("blanks")}</div>`; return tab("result"); }
-      tab("result"); const code = ed.value;
+      tab("result"); $("#aibox").innerHTML = ""; const code = ed.value;
       busy(btns(), res, t("running"), code, async () => { const r = await J.run(code, { stdin: $("#stdin")?.value || "", asan: e.flags !== "noasan" }); if (r.build) ed.mark(r.errors.map(x => x.line)); return runHtml(r); });
     },
     submit: () => {
       if (/____/.test(ed.value)) { res.innerHTML = `<div class="fail-box">${t("blanks")}</div>`; return tab("result"); }
-      tab("result"); const code = ed.value;
+      tab("result"); $("#aibox").innerHTML = ""; const code = ed.value;
       busy(btns(), res, t("grading"), code, async () => {
-        const r = await J.submit(e, code);
-        if (r.build) { ed.mark(r.errors.filter(x => x.file !== "tests").map(x => x.line)); return errorsHtml(r); }
-        const ok = r.tests.filter(x => x.ok).length, full = ok === r.tests.length && ok > 0;
-        if (full) store({ ok: true });
-        return `<div class="${full ? "ok-box" : "fail-box"}"><b>${full ? t("allPass") : `${ok}/${r.tests.length} ${t("passed")}`}</b></div><ul class="tests">${r.tests.map(x => { const nm = x.name.split("|")[lang() === "en" ? 1 : 0] || x.name;
-          return `<li class="${x.ok ? "ok" : "no"}"><span>${esc(nm)}${x.hidden ? `<small>${t("hiddenT")}</small>` : ""}</span>${x.ok ? "" : endHtml(x.end) + (x.hidden ? "" : x.fails.slice(0, 3).map(f => `<dl><dt>${t("calls")}</dt><dd><code>${esc(f.expr)}</code></dd><dt>${t("got")}</dt><dd><code>${esc(f.got)}</code></dd><dt>${t("want")}</dt><dd><code>${esc(f.want)}</code></dd></dl>`).join(""))}</li>`; }).join("")}</ul>${warnHtml(r)}`;
+        const r = await submitHtml(e, code, ed); last = r.build ? "does not compile" : `${r.ok}/${r.all} tests pass`;
+        if (r.full) store({ ok: true });
+        return r.html;
       });
     },
+    ai: b => { tab("result"); M.codeHelp(e, ed.value, last, $("#aibox"), b.dataset.v === "hint"); },
   };
   W.addEventListener("click", ev => { const b = ev.target.closest("[data-act]"); if (b && A[b.dataset.act]) { ev.stopPropagation(); A[b.dataset.act](b); } });
 }
@@ -189,16 +196,16 @@ const marksOf = () => $$("article h1, article section > h2, article section > h3
 const spot = () => { if (scrollY < 80) return null; const m = marksOf(), i = m.findLastIndex(e => e.getBoundingClientRect().top <= 90); return i < 0 ? null : { i, y: m[i].getBoundingClientRect().top, open: $$(".q[open]").map(q => q.id), dual: $("[data-act=dual]")?.getAttribute("aria-pressed") === "true" }; };
 
 function chrome(route) {
-  top.innerHTML = `<div class="hd"><a class="brand" href="${url()}">${t("brand")}</a><nav><a href="${url()}" ${route !== "code" ? 'aria-current="page"' : ""}>${t("lessons")}</a><a href="${url("code")}" ${route === "code" ? 'aria-current="page"' : ""}>${t("practice")}</a></nav>
+  top.innerHTML = `<div class="hd"><a class="brand" href="${url()}">${t("brand")}</a><nav><a href="${url()}" ${route !== "code" && route !== "mock" ? 'aria-current="page"' : ""}>${t("lessons")}</a><a href="${url("code")}" ${route === "code" ? 'aria-current="page"' : ""}>${t("practice")}</a><a href="${url("mock")}" ${route === "mock" ? 'aria-current="page"' : ""}>${t("mockNav")}</a></nav>
     <div class="sw" role="group" aria-label="Language">${["vi", "en"].map(l => `<button data-act="lang" data-l="${l}" aria-pressed="${lang() === l}" lang="${l}">${l.toUpperCase()}</button>`).join("")}</div><button class="ico" data-act="theme" aria-label="${t("theme")}" title="${t("theme")}"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg></button></div>`;
 }
 async function render() {
   const me = ++token, [l, page, a, b] = location.hash.replace(/^#\/?/, "").split("/");
   if (l !== "vi" && l !== "en") return location.replace("#/" + load("cpp-lang", "vi"));
-  setLang(l); save("cpp-lang", l); chrome(page); after = null; ed = null; clearInterval(timer);
+  setLang(l); save("cpp-lang", l); chrome(page); after = null; ed = null; clearInterval(timer); M.leave();
   Object.keys(live).forEach(k => delete live[k]);
   let html;
-  try { html = await (page === "l" ? lessonPage(a) : page === "code" ? (b ? exercisePage(a, b) : practice()) : home()); }
+  try { html = await (page === "l" ? lessonPage(a) : page === "code" ? (b ? exercisePage(a, b) : practice()) : page === "mock" ? (after = M.mount, M.page()) : home()); }
   catch (e) { console.warn(e); html = `<p>${t("loadErr")}</p>`; }
   if (me !== token) return;
   app.innerHTML = html; app.className = page === "code" && b ? "wide" : page === "l" ? "read" : "";
