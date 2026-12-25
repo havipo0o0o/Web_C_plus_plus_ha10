@@ -1,0 +1,488 @@
+=== sp-predict-decorator
+level: 1
+time: 8
+title.vi: Bọc nhiều lớp
+title.en: Layers of wrapping
+--- desc.vi
+Mỗi lớp bọc thêm hành vi quanh lớp bên trong (Decorator). Viết ra những gì chương trình in.
+--- desc.en
+Each layer adds behaviour around the one inside (Decorator). Write down what the program prints.
+--- code
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+struct Text {
+    virtual ~Text() { std::cout << "~"; }
+    virtual std::string get() const = 0;
+};
+
+struct Plain : Text {
+    std::string get() const override { return "hi"; }
+};
+
+struct Wrap : Text {
+    std::unique_ptr<Text> inner;
+    std::string mark;
+    Wrap(std::unique_ptr<Text> t, std::string m) : inner(std::move(t)), mark(std::move(m)) {}
+    std::string get() const override { return mark + inner->get() + mark; }
+};
+
+int main() {
+    std::unique_ptr<Text> t = std::make_unique<Plain>();
+    t = std::make_unique<Wrap>(std::move(t), "*");
+    t = std::make_unique<Wrap>(std::move(t), "_");
+    std::cout << t->get() << " ";
+    t.reset();
+    std::cout << " end\n";
+}
+--- expected
+_*hi*_ ~~~ end
+--- hints.vi
+- Lớp bọc sau cùng nằm ngoài cùng.
+- `std::move(t)` chuyển object cũ vào trong lớp bọc, không hủy nó.
+- Hủy lớp ngoài thì `unique_ptr` bên trong hủy tiếp lớp trong.
+--- hints.en
+- The last wrapper is the outermost one.
+- `std::move(t)` moves the old object into the wrapper without destroying it.
+- Destroying the outer layer makes its inner `unique_ptr` destroy the next one.
+--- explain.vi
+Ba object, ba lần destructor, theo thứ tự từ ngoài vào trong. Ưu điểm của Decorator: ba tính năng kết hợp tùy ý mà chỉ cần ba class, không phải tám.
+--- explain.en
+Three objects, three destructor calls, from the outside in. The benefit of Decorator: three features combine freely with three classes instead of eight.
+
+=== ad-fix-lazy
+level: 3
+time: 15
+title.vi: Proxy tải ảnh nhiều lần
+title.en: A proxy that loads too often
+--- desc.vi
+`LazyImage` là proxy cho `RealImage`: chỉ tải ảnh khi thật sự cần. Bản hiện tại có hai lỗi:
+
+- mỗi lần gọi `width()` lại tải ảnh một lần;
+- `name()` cũng tải ảnh, dù proxy đã biết tên.
+
+Sửa để ảnh được tải nhiều nhất một lần, và chỉ khi gọi `width()`. Tham số `loads` đếm số lần tải.
+--- desc.en
+`LazyImage` is a proxy for `RealImage`: it should load the picture only when really needed. The current version has two bugs:
+
+- every call to `width()` loads the picture again;
+- `name()` loads it too, although the proxy already knows the name.
+
+Fix it so the picture is loaded at most once, and only when `width()` is called. The parameter `loads` counts the loads.
+--- starter
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+struct Image {
+    virtual ~Image() = default;
+    virtual std::string name() const = 0;
+    virtual int width() const = 0;
+};
+
+class RealImage : public Image {
+public:
+    RealImage(std::string n, int& loads) : name_(std::move(n)) { ++loads; }    // giả vờ đọc từ đĩa / pretends to read the disk
+    std::string name() const override { return name_; }
+    int width() const override { return 640; }
+private:
+    std::string name_;
+};
+
+class LazyImage : public Image {
+public:
+    LazyImage(std::string n, int& loads) : name_(std::move(n)), loads_(loads) {}
+    std::string name() const override { return RealImage(name_, loads_).name(); }
+    int width() const override { return RealImage(name_, loads_).width(); }
+
+private:
+    std::string name_;
+    int& loads_;
+};
+
+int main() {
+    int loads = 0;
+    LazyImage img("cat.png", loads);
+    img.width();
+    img.width();
+    std::cout << img.name() << " " << loads << "\n";    // cat.png 1
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+struct Image {
+    virtual ~Image() = default;
+    virtual std::string name() const = 0;
+    virtual int width() const = 0;
+};
+
+class RealImage : public Image {
+public:
+    RealImage(std::string n, int& loads) : name_(std::move(n)) { ++loads; }    // giả vờ đọc từ đĩa / pretends to read the disk
+    std::string name() const override { return name_; }
+    int width() const override { return 640; }
+private:
+    std::string name_;
+};
+
+class LazyImage : public Image {
+public:
+    LazyImage(std::string n, int& loads) : name_(std::move(n)), loads_(loads) {}
+    std::string name() const override { return name_; }                       // không cần ảnh thật / no real picture needed
+    int width() const override { return real().width(); }
+
+private:
+    const RealImage& real() const {
+        if (!real_) real_ = std::make_unique<RealImage>(name_, loads_);
+        return *real_;
+    }
+    std::string name_;
+    int& loads_;
+    mutable std::unique_ptr<RealImage> real_;                                 // mutable: chỉ là cache / mutable: only a cache
+};
+
+int main() {
+    int loads = 0;
+    LazyImage img("cat.png", loads);
+    img.width();
+    img.width();
+    std::cout << img.name() << " " << loads << "\n";    // cat.png 1
+}
+--- wrong
+#include <memory>
+#include <string>
+#include <utility>
+struct Image { virtual ~Image() = default; virtual std::string name() const = 0; virtual int width() const = 0; };
+class RealImage : public Image { public: RealImage(std::string n, int& loads) : name_(std::move(n)) { ++loads; } std::string name() const override { return name_; } int width() const override { return 640; } private: std::string name_; };
+class LazyImage : public Image {
+public:
+    LazyImage(std::string n, int& loads) : real_(std::make_unique<RealImage>(std::move(n), loads)) {}
+    std::string name() const override { return real_->name(); }
+    int width() const override { return real_->width(); }
+private:
+    std::unique_ptr<RealImage> real_;
+};
+--- tests
+TEST("Tải đúng một lần|Loads exactly once") { int n = 0; LazyImage i("a", n); CHECK_EQ(i.width(), 640); CHECK_EQ(i.width(), 640); CHECK_EQ(n, 1); }
+TEST("Chưa dùng thì chưa tải|Not loaded until used") { int n = 0; { LazyImage i("a", n); } CHECK_EQ(n, 0); }
+HIDDEN("Hỏi tên không cần tải|The name needs no load") { int n = 0; LazyImage i("cat.png", n); CHECK_EQ(i.name(), "cat.png"); CHECK_EQ(n, 0); }
+HIDDEN("Dùng qua giao diện|Through the interface") { int n = 0; std::unique_ptr<Image> p = std::make_unique<LazyImage>("a", n); const Image& r = *p; CHECK_EQ(r.width(), 640); CHECK_EQ(r.name(), "a"); CHECK_EQ(n, 1); }
+--- hints.vi
+- Thêm thành viên `std::unique_ptr<RealImage>`, ban đầu rỗng.
+- Hàm `width()` là `const`, nên thành viên đó phải là `mutable`.
+- `name()` trả về luôn `name_`.
+--- hints.en
+- Add a `std::unique_ptr<RealImage>` member that starts empty.
+- `width()` is `const`, so the member must be `mutable`.
+- `name()` can return `name_` directly.
+--- explain.vi
+`mutable` ở đây hợp lý vì nơi dùng không thấy object thay đổi. Nhưng nhiều thread cùng gọi `width()` sẽ gây race khi tạo `real_`: thêm `std::once_flag` và `std::call_once`. Đây là câu hỏi tiếp theo hay gặp.
+--- explain.en
+`mutable` is fine here because users never see the object change. But several threads calling `width()` would race while creating `real_`: add a `std::once_flag` and `std::call_once`. That is a common follow-up.
+
+=== ad-write-c-api
+level: 4
+time: 25
+title.vi: Bọc thư viện C thành class an toàn
+title.en: Wrap a C library in a safe class
+--- desc.vi
+Thư viện C có `dev_open`, `dev_close`, `dev_read`. Viết `DeviceSensor` làm Adapter từ API đó sang giao diện `Sensor`:
+
+- constructor `DeviceSensor(int port)`: gọi `dev_open`. Nếu nhận `nullptr` thì ném `std::runtime_error`;
+- `read()`: gọi `dev_read`, chia cho 10 để ra độ C. Nếu mã trả về khác 0 thì ném `std::runtime_error`;
+- destructor gọi `dev_close` **đúng một lần**;
+- chỉ move được, không copy được.
+--- desc.en
+A C library offers `dev_open`, `dev_close` and `dev_read`. Write `DeviceSensor`, an Adapter from that API to the interface `Sensor`:
+
+- the constructor `DeviceSensor(int port)` calls `dev_open`. If it gets `nullptr`, it throws `std::runtime_error`;
+- `read()` calls `dev_read` and divides by 10 to get degrees. If the return code is not 0, it throws `std::runtime_error`;
+- the destructor calls `dev_close` **exactly once**;
+- it can be moved but not copied.
+--- starter
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+// ----- thư viện C, không được sửa / the C library, do not change -----
+struct Dev { int port; };
+inline int openCount = 0;
+Dev* dev_open(int port) { if (port < 0) return nullptr; ++openCount; return new Dev{port}; }
+void dev_close(Dev* d) { --openCount; delete d; }
+int dev_read(Dev* d, int* out) { if (d->port == 99) return -1; *out = 200 + d->port; return 0; }
+
+struct Sensor {
+    virtual ~Sensor() = default;
+    virtual double read() = 0;
+};
+
+class DeviceSensor : public Sensor {
+public:
+    explicit DeviceSensor(int port) { (void)port; }
+    double read() override { return 0; }
+    // viết ở đây / write here
+};
+
+int main() {
+    DeviceSensor s(15);
+    std::cout << s.read() << "\n";    // 21.5
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+// ----- thư viện C, không được sửa / the C library, do not change -----
+struct Dev { int port; };
+inline int openCount = 0;
+Dev* dev_open(int port) { if (port < 0) return nullptr; ++openCount; return new Dev{port}; }
+void dev_close(Dev* d) { --openCount; delete d; }
+int dev_read(Dev* d, int* out) { if (d->port == 99) return -1; *out = 200 + d->port; return 0; }
+
+struct Sensor {
+    virtual ~Sensor() = default;
+    virtual double read() = 0;
+};
+
+class DeviceSensor : public Sensor {
+    struct Close { void operator()(Dev* d) const { dev_close(d); } };    // deleter: unique_ptr lo phần còn lại / unique_ptr does the rest
+public:
+    explicit DeviceSensor(int port) : dev_(dev_open(port)) {
+        if (!dev_) throw std::runtime_error("dev_open");
+    }
+    double read() override {
+        int raw = 0;
+        if (dev_read(dev_.get(), &raw) != 0) throw std::runtime_error("dev_read");    // mã lỗi thành exception / error code to exception
+        return raw / 10.0;
+    }
+
+private:
+    std::unique_ptr<Dev, Close> dev_;    // tự có move, không có copy / movable, not copyable
+};
+
+int main() {
+    DeviceSensor s(15);
+    std::cout << s.read() << "\n";    // 21.5
+}
+--- wrong
+#include <stdexcept>
+#include <utility>
+struct Dev { int port; };
+inline int openCount = 0;
+Dev* dev_open(int port) { if (port < 0) return nullptr; ++openCount; return new Dev{port}; }
+void dev_close(Dev* d) { --openCount; delete d; }
+int dev_read(Dev* d, int* out) { if (d->port == 99) return -1; *out = 200 + d->port; return 0; }
+struct Sensor { virtual ~Sensor() = default; virtual double read() = 0; };
+class DeviceSensor : public Sensor {
+public:
+    explicit DeviceSensor(int port) : d_(dev_open(port)) {}
+    DeviceSensor(DeviceSensor&& o) noexcept : d_(std::exchange(o.d_, nullptr)) {}
+    ~DeviceSensor() { if (d_) dev_close(d_); }
+    double read() override { int raw = 0; if (d_) dev_read(d_, &raw); return raw / 10; }
+private:
+    Dev* d_;
+};
+--- tests
+#include <type_traits>
+template <class F> bool fails(F f) { try { f(); } catch (const std::runtime_error&) { return true; } return false; }
+TEST("Đọc nhiệt độ|Reads the temperature") { DeviceSensor s(15); CHECK_EQ(s.read(), 21.5); Sensor& i = s; CHECK_EQ(i.read(), 21.5); }
+TEST("Tự đóng thiết bị|Closes the device") { { DeviceSensor a(1), b(2); CHECK_EQ(openCount, 2); } CHECK_EQ(openCount, 0); }
+HIDDEN("Mở lỗi|Open fails") { CHECK(fails([] { DeviceSensor s(-1); })); CHECK_EQ(openCount, 0); }
+HIDDEN("Đọc lỗi|Read fails") { CHECK(fails([] { DeviceSensor s(99); s.read(); })); CHECK_EQ(openCount, 0); }
+HIDDEN("Move, không copy|Move, no copy") { CHECK(!std::is_copy_constructible_v<DeviceSensor>); { DeviceSensor a(5); DeviceSensor b = std::move(a); CHECK_EQ(b.read(), 20.5); CHECK_EQ(openCount, 1); } CHECK_EQ(openCount, 0); }
+--- hints.vi
+- `std::unique_ptr<Dev, Deleter>` lo việc đóng, cho move và cấm copy.
+- Deleter là một struct có `operator()(Dev*)` gọi `dev_close`.
+- `raw / 10` là chia số nguyên. Cần `10.0`.
+--- hints.en
+- `std::unique_ptr<Dev, Deleter>` closes the device, allows moves and forbids copies.
+- The deleter is a struct with an `operator()(Dev*)` that calls `dev_close`.
+- `raw / 10` is an integer division. You need `10.0`.
+--- explain.vi
+Adapter này đổi ba thứ cùng lúc: tên hàm, đơn vị, và cách báo lỗi (mã lỗi thành exception). Nhờ `unique_ptr` với deleter, không phải viết destructor, move hay cấm copy bằng tay. Đây là mẫu bọc `FILE*`, socket, SQLite trong thực tế.
+--- explain.en
+This Adapter changes three things at once: names, units, and error reporting (codes to exceptions). Thanks to `unique_ptr` with a deleter you write no destructor, no moves and no deleted copies. It is the pattern used to wrap `FILE*`, sockets and SQLite in real code.
+
+=== ad-build-tree
+level: 5
+time: 30
+title.vi: Cây thư mục bằng Composite
+title.en: A file tree with Composite
+--- desc.vi
+Viết cây thư mục bằng Composite:
+
+- `File(name, size)` và `Folder(name)` cùng cài giao diện `Node`;
+- `Folder::add(child)` nhận quyền sở hữu và trả về **tham chiếu** tới chính folder để nối chuỗi. Đưa vào `nullptr` thì ném `std::invalid_argument`;
+- `size()`: file trả kích thước của nó, folder trả tổng mọi thứ bên trong;
+- `print(out, depth)`: in mỗi nút một dòng, thụt vào **hai dấu cách mỗi cấp**, folder có thêm `/` sau tên. Con được in theo thứ tự thêm vào;
+- `find(name)`: trả về con trỏ tới nút **đầu tiên** có tên đó theo thứ tự in, hoặc `nullptr`.
+--- desc.en
+Write a file tree with Composite:
+
+- `File(name, size)` and `Folder(name)` both implement the interface `Node`;
+- `Folder::add(child)` takes ownership and returns a **reference** to the folder for chaining. A `nullptr` throws `std::invalid_argument`;
+- `size()`: a file returns its size, a folder the total of everything inside;
+- `print(out, depth)`: one line per node, indented **two spaces per level**, with a `/` after folder names. Children are printed in the order they were added;
+- `find(name)`: a pointer to the **first** node with that name in printing order, or `nullptr`.
+--- starter
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Node {
+    virtual ~Node() = default;
+    virtual long size() const = 0;
+    virtual void print(std::ostream& out, int depth = 0) const = 0;
+    virtual const Node* find(const std::string& name) const = 0;
+};
+
+class File : public Node {
+public:
+    File(std::string name, long size) { (void)name; (void)size; }
+    long size() const override { return 0; }
+    void print(std::ostream&, int = 0) const override {}
+    const Node* find(const std::string&) const override { return nullptr; }
+};
+
+class Folder : public Node {
+public:
+    explicit Folder(std::string name) { (void)name; }
+    Folder& add(std::unique_ptr<Node> child) { (void)child; return *this; }
+    long size() const override { return 0; }
+    void print(std::ostream&, int = 0) const override {}
+    const Node* find(const std::string&) const override { return nullptr; }
+    // viết ở đây / write here
+};
+
+int main() {
+    auto src = std::make_unique<Folder>("src");
+    src->add(std::make_unique<File>("main.cpp", 40));
+    Folder root("app");
+    root.add(std::move(src)).add(std::make_unique<File>("README", 5));
+    root.print(std::cout);
+    std::cout << root.size() << "\n";
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Node {
+    virtual ~Node() = default;
+    virtual long size() const = 0;
+    virtual void print(std::ostream& out, int depth = 0) const = 0;
+    virtual const Node* find(const std::string& name) const = 0;
+};
+
+class File : public Node {
+public:
+    File(std::string name, long size) : name_(std::move(name)), size_(size) {}
+    long size() const override { return size_; }
+    void print(std::ostream& out, int depth = 0) const override { out << std::string(depth * 2, ' ') << name_ << "\n"; }
+    const Node* find(const std::string& name) const override { return name == name_ ? this : nullptr; }
+
+private:
+    std::string name_;
+    long size_;
+};
+
+class Folder : public Node {
+public:
+    explicit Folder(std::string name) : name_(std::move(name)) {}
+    Folder& add(std::unique_ptr<Node> child) {
+        if (!child) throw std::invalid_argument("child");
+        kids_.push_back(std::move(child));
+        return *this;
+    }
+    long size() const override {
+        long sum = 0;
+        for (const auto& k : kids_) sum += k->size();    // không cần biết con là file hay folder / no need to know which kind it is
+        return sum;
+    }
+    void print(std::ostream& out, int depth = 0) const override {
+        out << std::string(depth * 2, ' ') << name_ << "/\n";
+        for (const auto& k : kids_) k->print(out, depth + 1);
+    }
+    const Node* find(const std::string& name) const override {
+        if (name == name_) return this;
+        for (const auto& k : kids_)
+            if (const Node* hit = k->find(name)) return hit;
+        return nullptr;
+    }
+
+private:
+    std::string name_;
+    std::vector<std::unique_ptr<Node>> kids_;
+};
+
+int main() {
+    auto src = std::make_unique<Folder>("src");
+    src->add(std::make_unique<File>("main.cpp", 40));
+    Folder root("app");
+    root.add(std::move(src)).add(std::make_unique<File>("README", 5));
+    root.print(std::cout);
+    std::cout << root.size() << "\n";
+}
+--- wrong
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+struct Node { virtual ~Node() = default; virtual long size() const = 0; virtual void print(std::ostream& out, int depth = 0) const = 0; virtual const Node* find(const std::string& name) const = 0; };
+class File : public Node {
+public:
+    File(std::string n, long s) : n_(std::move(n)), s_(s) {}
+    long size() const override { return s_; }
+    void print(std::ostream& o, int d = 0) const override { o << std::string(d * 2, ' ') << n_ << "\n"; }
+    const Node* find(const std::string& n) const override { return n == n_ ? this : nullptr; }
+private: std::string n_; long s_;
+};
+class Folder : public Node {
+public:
+    explicit Folder(std::string n) : n_(std::move(n)) {}
+    Folder& add(std::unique_ptr<Node> c) { k_.push_back(std::move(c)); return *this; }
+    long size() const override { long s = 0; for (auto& k : k_) if (auto f = dynamic_cast<File*>(k.get())) s += f->size(); return s; }
+    void print(std::ostream& o, int d = 0) const override { o << std::string(d * 2, ' ') << n_ << "/\n"; for (auto& k : k_) k->print(o, d + 1); }
+    const Node* find(const std::string& n) const override { for (auto& k : k_) if (k->find(n)) return k.get(); return nullptr; }
+private: std::string n_; std::vector<std::unique_ptr<Node>> k_;
+};
+--- tests
+#include <sstream>
+std::unique_ptr<Folder> tree() { auto src = std::make_unique<Folder>("src"); src->add(std::make_unique<File>("main.cpp", 40)).add(std::make_unique<File>("util.cpp", 2)); auto root = std::make_unique<Folder>("app"); root->add(std::move(src)).add(std::make_unique<File>("README", 5)); return root; }
+TEST("Tổng kích thước|Total size") { CHECK_EQ(tree()->size(), 47); CHECK_EQ(File("a", 7).size(), 7); }
+TEST("In cây|Printing") { std::ostringstream o; tree()->print(o); CHECK_EQ(o.str(), "app/\n  src/\n    main.cpp\n    util.cpp\n  README\n"); }
+HIDDEN("Tìm|Finding") { auto t = tree(); const Node* n = t->find("util.cpp"); CHECK(n != nullptr); CHECK_EQ(n->size(), 2); CHECK(t->find("app") == t.get()); CHECK(t->find("none") == nullptr); CHECK_EQ(t->find("src")->size(), 42); }
+HIDDEN("Folder rỗng|Empty folder") { Folder f("x"); CHECK_EQ(f.size(), 0); std::ostringstream o; f.print(o); CHECK_EQ(o.str(), "x/\n"); }
+HIDDEN("Trùng tên lấy cái đầu|First of duplicates") { Folder f("x"); f.add(std::make_unique<File>("a", 1)).add(std::make_unique<File>("a", 2)); CHECK(f.find("a") != nullptr); CHECK_EQ(f.find("a")->size(), 1); }
+HIDDEN("Con rỗng|Null child") { Folder f("x"); bool threw = false; try { f.add(nullptr); } catch (const std::invalid_argument&) { threw = true; } CHECK(threw); }
+--- hints.vi
+- `Folder` giữ `std::vector<std::unique_ptr<Node>>`.
+- `size()`, `print()`, `find()` của folder đều gọi chính hàm đó trên từng con.
+- Khi tìm, trả về kết quả con tìm được, không phải chính đứa con.
+--- hints.en
+- `Folder` holds a `std::vector<std::unique_ptr<Node>>`.
+- The folder's `size()`, `print()` and `find()` all call the same function on each child.
+- When searching, return what the child found, not the child itself.
+--- explain.vi
+Folder không cần hỏi "con là file hay folder". Nếu thấy mình viết `dynamic_cast` trong Composite thì thường là giao diện còn thiếu một hàm.
+
+Cây rất sâu có thể làm tràn stack, cả khi duyệt lẫn khi hủy, vì `unique_ptr` hủy đệ quy.
+--- explain.en
+A folder never asks "is this child a file or a folder". If you catch yourself writing `dynamic_cast` in a Composite, the interface is usually missing a function.
+
+A very deep tree can overflow the stack, both when walking it and when destroying it, because `unique_ptr` destroys recursively.

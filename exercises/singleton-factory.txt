@@ -1,0 +1,456 @@
+=== sf-predict-static
+level: 1
+time: 8
+title.vi: Singleton được tạo lúc nào
+title.en: When the singleton is created
+--- desc.vi
+Biến `static` trong hàm được tạo ở lần gọi đầu tiên. Viết ra những gì chương trình in.
+--- desc.en
+A `static` variable in a function is created on the first call. Write down what the program prints.
+--- code
+#include <iostream>
+
+struct Log {
+    Log() { std::cout << "[open]"; }
+    ~Log() { std::cout << "[close]\n"; }
+    void write(int n) { std::cout << n; }
+};
+
+Log& logger() {
+    static Log l;
+    return l;
+}
+
+int main() {
+    std::cout << "a";
+    logger().write(1);
+    std::cout << "b";
+    logger().write(2);
+    std::cout << "c";
+}
+--- expected
+a[open]1b2c[close]
+--- hints.vi
+- `static Log l` không được tạo trước `main`.
+- Lần gọi thứ hai dùng lại object cũ.
+- Destructor chạy sau khi `main` kết thúc.
+--- hints.en
+- `static Log l` is not created before `main`.
+- The second call reuses the same object.
+- The destructor runs after `main` ends.
+--- explain.vi
+Constructor chạy một lần, ở lần gọi đầu. Từ C++11, việc khởi tạo này an toàn khi nhiều thread cùng gọi. Destructor chạy lúc thoát chương trình, nên object toàn cục khác dùng `logger()` trong destructor của nó có thể gặp logger đã bị hủy.
+--- explain.en
+The constructor runs once, on the first call. Since C++11 this initialisation is safe when several threads call at once. The destructor runs at program exit, so another global object using `logger()` in its destructor may find it already destroyed.
+
+=== sf-fix-builder
+level: 3
+time: 15
+title.vi: Builder để lọt cấu hình sai
+title.en: A builder that lets bad settings through
+--- desc.vi
+`ConfigBuilder` có ba lỗi:
+
+- `build()` không kiểm tra gì: thiếu `host`, hoặc `port` ngoài khoảng 1–65535, vẫn tạo ra `Config`;
+- các hàm đặt giá trị trả về **bản copy**, nên khi gọi từng dòng riêng rẽ rồi nối chuỗi thì mất giá trị;
+- `build()` lần hai trả về `Config` rỗng.
+
+Sửa để `build()` ném `std::invalid_argument` khi cấu hình sai, các hàm đặt giá trị nối chuỗi được trên cùng một object, và gọi `build()` nhiều lần cho kết quả như nhau.
+--- desc.en
+`ConfigBuilder` has three bugs:
+
+- `build()` checks nothing: a missing `host`, or a `port` outside 1–65535, still produces a `Config`;
+- the setters return a **copy**, so values get lost when separate lines and chained calls are mixed;
+- the second `build()` returns an empty `Config`.
+
+Fix it so that `build()` throws `std::invalid_argument` for bad settings, the setters chain on the same object, and calling `build()` several times gives the same result.
+--- starter
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+struct Config {
+    std::string host;
+    int port;
+};
+
+class ConfigBuilder {
+public:
+    ConfigBuilder host(std::string h) { c_.host = std::move(h); return *this; }
+    ConfigBuilder port(int p) { c_.port = p; return *this; }
+    Config build() { return std::move(c_); }
+
+private:
+    Config c_{"", 80};
+};
+
+int main() {
+    Config c = ConfigBuilder().host("localhost").port(8080).build();
+    std::cout << c.host << ":" << c.port << "\n";    // localhost:8080
+}
+--- solution
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+struct Config {
+    std::string host;
+    int port;
+};
+
+class ConfigBuilder {
+public:
+    ConfigBuilder& host(std::string h) { c_.host = std::move(h); return *this; }    // trả tham chiếu / returns a reference
+    ConfigBuilder& port(int p) { c_.port = p; return *this; }
+    Config build() const {                                                          // copy, builder còn nguyên / a copy, the builder is intact
+        if (c_.host.empty()) throw std::invalid_argument("host");
+        if (c_.port < 1 || c_.port > 65535) throw std::invalid_argument("port");
+        return c_;
+    }
+
+private:
+    Config c_{"", 80};
+};
+
+int main() {
+    Config c = ConfigBuilder().host("localhost").port(8080).build();
+    std::cout << c.host << ":" << c.port << "\n";    // localhost:8080
+}
+--- wrong
+#include <stdexcept>
+#include <string>
+#include <utility>
+struct Config { std::string host; int port; };
+class ConfigBuilder {
+public:
+    ConfigBuilder& host(std::string h) { c_.host = std::move(h); return *this; }
+    ConfigBuilder& port(int p) { c_.port = p; return *this; }
+    Config build() { if (c_.host.empty()) throw std::invalid_argument("host"); return std::move(c_); }
+private:
+    Config c_{"", 80};
+};
+--- tests
+template <class F> bool rejects(F f) { try { f(); } catch (const std::invalid_argument&) { return true; } return false; }
+TEST("Cấu hình đúng|Valid settings") { Config c = ConfigBuilder().host("localhost").port(8080).build(); CHECK_EQ(c.host, "localhost"); CHECK_EQ(c.port, 8080); CHECK_EQ(ConfigBuilder().host("h").build().port, 80); }
+TEST("Thiếu host|Missing host") { CHECK(rejects([] { ConfigBuilder().port(80).build(); })); }
+HIDDEN("Port ngoài khoảng|Port out of range") { CHECK(rejects([] { ConfigBuilder().host("h").port(0).build(); })); CHECK(rejects([] { ConfigBuilder().host("h").port(65536).build(); })); CHECK_EQ(ConfigBuilder().host("h").port(65535).build().port, 65535); }
+HIDDEN("Nối chuỗi trên cùng object|Chaining on one object") { ConfigBuilder b; b.host("x").port(99); CHECK_EQ(b.build().port, 99); }
+HIDDEN("build nhiều lần|Building repeatedly") { ConfigBuilder b; b.host("a-long-host-name-that-is-on-the-heap").port(1); Config a = b.build(), c = b.build(); CHECK_EQ(a.host, c.host); CHECK_EQ(c.port, 1); }
+--- hints.vi
+- Hàm đặt giá trị nên trả `ConfigBuilder&`.
+- Kiểm tra trong `build()`, trước khi trả về.
+- `std::move(c_)` làm rỗng builder. Trả về một bản copy và đánh dấu hàm là `const`.
+--- hints.en
+- The setters should return `ConfigBuilder&`.
+- Validate in `build()`, before returning.
+- `std::move(c_)` empties the builder. Return a copy and mark the function `const`.
+--- explain.vi
+`build()` là nơi duy nhất kiểm tra, nên không ai cầm được một `Config` sai. Nếu muốn tránh copy, thêm bản `build() &&` chỉ gọi được trên builder tạm và move ra ở đó.
+--- explain.en
+`build()` is the single place that validates, so nobody can hold an invalid `Config`. To avoid the copy, add a `build() &&` overload that only works on a temporary builder and moves from it.
+
+=== sp-write-factory
+level: 4
+time: 20
+title.vi: Factory tự đăng ký
+title.en: A factory with registration
+--- desc.vi
+Viết class `ShapeFactory`:
+
+- `add(name, creator)`: đăng ký hàm tạo; trả về `false` nếu tên đã có (giữ bản cũ);
+- `create(name, size)`: trả về `std::unique_ptr<Shape>`, hoặc `nullptr` nếu không có tên đó;
+- `names()`: danh sách tên theo thứ tự ABC.
+
+Thêm loại hình mới thì không phải sửa `ShapeFactory`.
+--- desc.en
+Write a class `ShapeFactory`:
+
+- `add(name, creator)`: registers a creator; returns `false` if the name exists (keeping the old one);
+- `create(name, size)`: returns a `std::unique_ptr<Shape>`, or `nullptr` for an unknown name;
+- `names()`: the names in alphabetical order.
+
+Adding a new shape must not require changing `ShapeFactory`.
+--- starter
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Shape {
+    virtual ~Shape() = default;
+    virtual double area() const = 0;
+};
+
+struct Square : Shape {
+    double side;
+    explicit Square(double s) : side(s) {}
+    double area() const override { return side * side; }
+};
+
+class ShapeFactory {
+public:
+    using Creator = std::function<std::unique_ptr<Shape>(double)>;
+    bool add(const std::string& name, Creator creator) { (void)name; (void)creator; return false; }
+    std::unique_ptr<Shape> create(const std::string& name, double size) const { (void)name; (void)size; return nullptr; }
+    std::vector<std::string> names() const { return {}; }
+    // viết ở đây / write here
+};
+
+int main() {
+    ShapeFactory f;
+    f.add("square", [](double s) { return std::make_unique<Square>(s); });
+    auto shape = f.create("square", 3);
+    std::cout << (shape ? shape->area() : -1) << "\n";    // 9
+}
+--- solution
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Shape {
+    virtual ~Shape() = default;
+    virtual double area() const = 0;
+};
+
+struct Square : Shape {
+    double side;
+    explicit Square(double s) : side(s) {}
+    double area() const override { return side * side; }
+};
+
+class ShapeFactory {
+public:
+    using Creator = std::function<std::unique_ptr<Shape>(double)>;
+
+    bool add(const std::string& name, Creator creator) {
+        return creators_.emplace(name, std::move(creator)).second;    // false nếu tên đã có / false if the name exists
+    }
+
+    std::unique_ptr<Shape> create(const std::string& name, double size) const {
+        auto it = creators_.find(name);                               // find, không dùng [] vì [] tự thêm / not [], which inserts
+        return it == creators_.end() ? nullptr : it->second(size);
+    }
+
+    std::vector<std::string> names() const {
+        std::vector<std::string> out;
+        for (const auto& [name, creator] : creators_) out.push_back(name);
+        return out;
+    }
+
+private:
+    std::map<std::string, Creator> creators_;
+};
+
+int main() {
+    ShapeFactory f;
+    f.add("square", [](double s) { return std::make_unique<Square>(s); });
+    auto shape = f.create("square", 3);
+    std::cout << (shape ? shape->area() : -1) << "\n";    // 9
+}
+--- wrong
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+struct Shape { virtual ~Shape() = default; virtual double area() const = 0; };
+struct Square : Shape { double side; explicit Square(double s) : side(s) {} double area() const override { return side * side; } };
+class ShapeFactory {
+public:
+    using Creator = std::function<std::unique_ptr<Shape>(double)>;
+    bool add(const std::string& name, Creator creator) { creators_[name] = std::move(creator); return true; }
+    std::unique_ptr<Shape> create(const std::string& name, double size) const { auto it = creators_.find(name); return it == creators_.end() ? nullptr : it->second(size); }
+    std::vector<std::string> names() const { std::vector<std::string> out; for (const auto& p : creators_) out.push_back(p.first); return out; }
+private:
+    std::map<std::string, Creator> creators_;
+};
+--- tests
+struct Circle : Shape { double r; explicit Circle(double x) : r(x) {} double area() const override { return 3 * r * r; } };
+TEST("Tạo đúng loại|Creates the right shape") { ShapeFactory f; CHECK(f.add("square", [](double s) { return std::make_unique<Square>(s); })); CHECK(f.add("circle", [](double s) { return std::make_unique<Circle>(s); })); auto a = f.create("square", 3), b = f.create("circle", 2); CHECK(a && b); CHECK_EQ(a->area(), 9.0); CHECK_EQ(b->area(), 12.0); }
+TEST("Tên không có|Unknown name") { ShapeFactory f; CHECK(!f.create("star", 1)); CHECK_EQ(f.names().size(), 0u); }
+HIDDEN("Đăng ký trùng tên giữ bản cũ|A duplicate keeps the old one") { ShapeFactory f; f.add("x", [](double s) { return std::make_unique<Square>(s); }); CHECK(!f.add("x", [](double s) { return std::make_unique<Circle>(s); })); auto a = f.create("x", 2); CHECK(a != nullptr); CHECK_EQ(a->area(), 4.0); }
+HIDDEN("Tên theo thứ tự|Names in order") { ShapeFactory f; auto make = [](double s) { return std::make_unique<Square>(s); }; f.add("b", make); f.add("a", make); f.add("c", make); auto n = f.names(); CHECK_EQ(n.size(), 3u); CHECK_EQ(n[0], "a"); CHECK_EQ(n[2], "c"); }
+--- hints.vi
+- Giữ `std::map<std::string, Creator>`: `map` tự sắp theo tên.
+- `emplace` trả về một cặp, phần `second` cho biết có thêm được không.
+- Trong hàm `const` dùng `find`, không dùng `operator[]`.
+--- hints.en
+- Keep a `std::map<std::string, Creator>`: a `map` sorts by name.
+- `emplace` returns a pair whose `second` says whether it was inserted.
+- In a `const` function use `find`, not `operator[]`.
+--- explain.vi
+Đây là nguyên tắc open/closed: thêm `Circle` không phải mở file của factory. Cái giá là lỗi gõ sai tên chỉ lộ ra khi chạy, nên nơi gọi phải kiểm tra `nullptr`.
+--- explain.en
+This is the open/closed principle: adding `Circle` does not touch the factory's file. The price is that a misspelled name shows up only at run time, so callers must check for `nullptr`.
+
+=== sf-write-clone
+level: 4
+time: 20
+title.vi: Copy bản vẽ có nhiều loại hình
+title.en: Copy a drawing with mixed shapes
+--- desc.vi
+`Drawing` giữ `std::vector<std::unique_ptr<Shape>>` nên không copy được. Dùng Prototype để copy sâu:
+
+- thêm `clone()` cho `Shape`, `Circle`, `Rect`;
+- viết copy constructor và copy assignment cho `Drawing`. Sửa bản copy không ảnh hưởng bản gốc, và tự gán phải an toàn;
+- `Drawing` vẫn move được.
+--- desc.en
+`Drawing` holds a `std::vector<std::unique_ptr<Shape>>`, so it cannot be copied. Use Prototype for a deep copy:
+
+- add `clone()` to `Shape`, `Circle` and `Rect`;
+- write the copy constructor and copy assignment of `Drawing`. Changing the copy must not affect the original, and self-assignment must be safe;
+- `Drawing` must remain movable.
+--- starter
+#include <iostream>
+#include <memory>
+#include <utility>
+#include <vector>
+
+struct Shape {
+    virtual ~Shape() = default;
+    virtual int area() const = 0;
+    virtual void scale(int k) = 0;
+};
+
+struct Circle : Shape {
+    int r;
+    explicit Circle(int x) : r(x) {}
+    int area() const override { return 3 * r * r; }
+    void scale(int k) override { r *= k; }
+};
+
+struct Rect : Shape {
+    int w, h;
+    Rect(int a, int b) : w(a), h(b) {}
+    int area() const override { return w * h; }
+    void scale(int k) override { w *= k; h *= k; }
+};
+
+class Drawing {
+public:
+    Drawing() = default;
+    Drawing(const Drawing& o) { (void)o; }                              // viết ở đây / write here
+    Drawing& operator=(const Drawing& o) { (void)o; return *this; }     // viết ở đây / write here
+    Drawing(Drawing&&) noexcept = default;
+    Drawing& operator=(Drawing&&) noexcept = default;
+
+    void add(std::unique_ptr<Shape> s) { shapes_.push_back(std::move(s)); }
+    void scale(int k) { for (auto& s : shapes_) s->scale(k); }
+    int area() const { int a = 0; for (auto& s : shapes_) a += s->area(); return a; }
+
+private:
+    std::vector<std::unique_ptr<Shape>> shapes_;
+};
+
+int main() {
+    Drawing a;
+    a.add(std::make_unique<Rect>(2, 3));
+    Drawing b = a;
+    b.scale(10);
+    std::cout << a.area() << " " << b.area() << "\n";    // 6 600
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <utility>
+#include <vector>
+
+struct Shape {
+    virtual ~Shape() = default;
+    virtual int area() const = 0;
+    virtual void scale(int k) = 0;
+    virtual std::unique_ptr<Shape> clone() const = 0;
+};
+
+struct Circle : Shape {
+    int r;
+    explicit Circle(int x) : r(x) {}
+    int area() const override { return 3 * r * r; }
+    void scale(int k) override { r *= k; }
+    std::unique_ptr<Shape> clone() const override { return std::make_unique<Circle>(*this); }    // copy constructor của Circle / Circle's copy constructor
+};
+
+struct Rect : Shape {
+    int w, h;
+    Rect(int a, int b) : w(a), h(b) {}
+    int area() const override { return w * h; }
+    void scale(int k) override { w *= k; h *= k; }
+    std::unique_ptr<Shape> clone() const override { return std::make_unique<Rect>(*this); }
+};
+
+class Drawing {
+public:
+    Drawing() = default;
+    Drawing(const Drawing& o) {
+        shapes_.reserve(o.shapes_.size());
+        for (auto& s : o.shapes_) shapes_.push_back(s->clone());    // hàm ảo biết kiểu thật / the virtual call knows the real type
+    }
+    Drawing& operator=(const Drawing& o) {
+        Drawing copy(o);                                            // copy trước, đổi sau: tự gán vẫn an toàn / copy first, then swap
+        shapes_.swap(copy.shapes_);
+        return *this;
+    }
+    Drawing(Drawing&&) noexcept = default;
+    Drawing& operator=(Drawing&&) noexcept = default;
+
+    void add(std::unique_ptr<Shape> s) { shapes_.push_back(std::move(s)); }
+    void scale(int k) { for (auto& s : shapes_) s->scale(k); }
+    int area() const { int a = 0; for (auto& s : shapes_) a += s->area(); return a; }
+
+private:
+    std::vector<std::unique_ptr<Shape>> shapes_;
+};
+
+int main() {
+    Drawing a;
+    a.add(std::make_unique<Rect>(2, 3));
+    Drawing b = a;
+    b.scale(10);
+    std::cout << a.area() << " " << b.area() << "\n";    // 6 600
+}
+--- wrong
+#include <memory>
+#include <utility>
+#include <vector>
+struct Shape { virtual ~Shape() = default; virtual int area() const = 0; virtual void scale(int k) = 0; virtual std::unique_ptr<Shape> clone() const = 0; };
+struct Circle : Shape { int r; explicit Circle(int x) : r(x) {} int area() const override { return 3 * r * r; } void scale(int k) override { r *= k; } std::unique_ptr<Shape> clone() const override { return std::make_unique<Circle>(*this); } };
+struct Rect : Shape { int w, h; Rect(int a, int b) : w(a), h(b) {} int area() const override { return w * h; } void scale(int k) override { w *= k; h *= k; } std::unique_ptr<Shape> clone() const override { return std::make_unique<Rect>(*this); } };
+class Drawing {
+public:
+    Drawing() = default;
+    Drawing(const Drawing& o) { for (auto& s : o.shapes_) shapes_.push_back(s->clone()); }
+    Drawing& operator=(const Drawing& o) { shapes_.clear(); for (auto& s : o.shapes_) shapes_.push_back(s->clone()); return *this; }
+    Drawing(Drawing&&) noexcept = default;
+    Drawing& operator=(Drawing&&) noexcept = default;
+    void add(std::unique_ptr<Shape> s) { shapes_.push_back(std::move(s)); }
+    void scale(int k) { for (auto& s : shapes_) s->scale(k); }
+    int area() const { int a = 0; for (auto& s : shapes_) a += s->area(); return a; }
+private:
+    std::vector<std::unique_ptr<Shape>> shapes_;
+};
+--- tests
+Drawing sample() { Drawing d; d.add(std::make_unique<Rect>(2, 3)); d.add(std::make_unique<Circle>(1)); return d; }
+TEST("Copy sâu|Deep copy") { Drawing a = sample(); Drawing b = a; CHECK_EQ(b.area(), 9); b.scale(10); CHECK_EQ(b.area(), 900); CHECK_EQ(a.area(), 9); }
+TEST("Gán|Assignment") { Drawing a = sample(), b; b.add(std::make_unique<Rect>(9, 9)); b = a; CHECK_EQ(b.area(), 9); a.scale(2); CHECK_EQ(b.area(), 9); }
+HIDDEN("Tự gán|Self-assignment") { Drawing a = sample(); Drawing& same = a; a = same; CHECK_EQ(a.area(), 9); }
+HIDDEN("Vẫn move được|Still movable") { Drawing a = sample(); Drawing b = std::move(a); CHECK_EQ(b.area(), 9); }
+HIDDEN("clone giữ đúng kiểu|clone keeps the type") { Circle c(2); std::unique_ptr<Shape> p = c.clone(); CHECK(dynamic_cast<Circle*>(p.get()) != nullptr); CHECK_EQ(p->area(), 12); }
+--- hints.vi
+- `clone()` là hàm ảo `const` trả về `std::unique_ptr<Shape>`.
+- Mỗi class con: `return std::make_unique<TênClass>(*this);`.
+- Phép gán: tạo bản copy rồi `swap` hai vector.
+--- hints.en
+- `clone()` is a `const` virtual function that returns a `std::unique_ptr<Shape>`.
+- In each derived class: `return std::make_unique<ClassName>(*this);`.
+- Assignment: make a copy, then `swap` the two vectors.
+--- explain.vi
+Không có `clone()`, `Drawing` không thể copy vì nó chỉ biết `Shape`, không biết kiểu thật. Viết `Shape(*s)` thì không biên dịch được vì class trừu tượng; nếu class cha không trừu tượng thì còn tệ hơn: object bị cắt mất phần của class con.
+--- explain.en
+Without `clone()`, `Drawing` cannot copy because it knows only `Shape`, not the real type. `Shape(*s)` does not compile because the class is abstract; with a non-abstract base it would be worse: the object would be sliced.

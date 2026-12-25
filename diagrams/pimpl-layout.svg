@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280">
+<text x="100" y="26" class="m mid">widget.h</text>
+<g data-to="1"><g class="data"><rect class="box" x="20" y="40" width="160" height="112"/></g><text x="100" y="66" class="m mid">string name</text><text x="100" y="98" class="m mid">vector rows</text><text x="100" y="130" class="m mid">DbClient db</text><text x="300" y="26" class="d mid" data-en="users must include">nơi dùng phải include</text><g class="red"><rect class="box" x="220" y="40" width="160" height="28"/><text x="300" y="59" class="m mid">&lt;string&gt;</text></g><g class="red"><rect class="box" x="220" y="74" width="160" height="28"/><text x="300" y="93" class="m mid">&lt;vector&gt;</text></g><g class="red"><rect class="box" x="220" y="108" width="160" height="28"/><text x="300" y="127" class="m mid">"db_client.h"</text></g></g>
+<g data-from="2"><g class="text"><rect class="box" x="20" y="40" width="160" height="40"/><text x="100" y="65" class="m mid">unique_ptr p_</text></g><text x="100" y="98" class="d mid" data-en="8 bytes">8 byte</text><text x="300" y="26" class="m mid">widget.cpp</text><g class="text"><path class="arr" d="M180 60h29"/><path class="tip" d="M220 60l-11-5v10z"/></g><g class="heap"><rect class="box" x="220" y="40" width="160" height="112"/></g><text x="300" y="66" class="m mid">string name</text><text x="300" y="98" class="m mid">vector rows</text><text x="300" y="130" class="m mid">DbClient db</text></g>
+<g data-from="3"><g class="heap"><rect class="box hot" x="220" y="152" width="160" height="34"/><text x="300" y="174" class="m mid">Cache cache</text></g></g>
+<g data-from="3" data-to="3"><text x="100" y="124" class="d mid" data-en="same size">kích thước không đổi</text></g>
+<g data-from="4"><text x="100" y="130" class="d mid" data-en="1 allocation">1 lần cấp phát</text><text x="100" y="152" class="d mid" data-en="1 pointer to follow">1 lần theo con trỏ</text></g>
+<g data-to="1"><text x="14" y="250" class="d" data-en="edit private parts: everyone recompiles">sửa private: mọi nơi biên dịch lại</text></g>
+<g data-from="2" data-to="2"><text x="14" y="250" class="d" data-en="the header holds just a pointer">header chỉ còn một con trỏ</text></g>
+<g data-from="3" data-to="3"><text x="14" y="250" class="d" data-en="only widget.cpp recompiles">chỉ widget.cpp biên dịch lại</text></g>
+<g data-from="4"><text x="14" y="250" class="d" data-en="the price: heap and one more memory read">cái giá: heap và thêm một lần đọc bộ nhớ</text></g>
+</svg>

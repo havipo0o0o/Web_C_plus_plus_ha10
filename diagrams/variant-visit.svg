@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280">
+<text x="14" y="26" class="m">std::variant&lt;Circle, Square&gt; v</text>
+<g class="heap"><rect class="box" x="14" y="38" width="140" height="40"/><text x="84" y="63" class="m mid">Square{2}</text></g>
+<g data-to="1"><g class="text"><rect class="box" x="154" y="38" width="60" height="40"/><text x="184" y="63" class="m mid">1</text></g></g>
+<g data-from="4"><g class="text"><rect class="box" x="154" y="38" width="60" height="40"/><text x="184" y="63" class="m mid">1</text></g></g>
+<text x="84" y="96" class="d mid" data-en="data">dữ liệu</text>
+<text x="184" y="96" class="d mid" data-en="index">chỉ số</text>
+<g data-from="2" data-to="3"><g class="text"><rect class="box hot" x="154" y="38" width="60" height="40"/><text x="184" y="63" class="m mid">1</text></g></g>
+<g data-from="2" data-to="3"><g class="text"><path class="arr" d="M184 104v68h45"/><path class="tip" d="M240 172l-11-5v10z"/></g></g>
+<g data-from="2"><text x="14" y="160" class="d" data-en="table made by the compiler">bảng do compiler sinh</text><g class="gray"><rect class="box" x="240" y="118" width="146" height="32"/><text x="313" y="139" class="m mid">0: f(Circle)</text></g></g><g data-from="2" data-to="2"><g class="gray"><rect class="box" x="240" y="156" width="146" height="32"/><text x="313" y="177" class="m mid">1: f(Square)</text></g></g><g data-from="4"><g class="gray"><rect class="box" x="240" y="156" width="146" height="32"/><text x="313" y="177" class="m mid">1: f(Square)</text></g></g>
+<g data-from="3" data-to="3"><g class="heap"><rect class="box hot" x="240" y="156" width="146" height="32"/><text x="313" y="177" class="m mid">1: f(Square)</text></g></g>
+<g data-from="4"><g class="red"><rect class="box dash hot" x="240" y="194" width="146" height="32"/></g><text x="313" y="215" class="m mid">2: f(Triangle)?</text></g>
+<g data-to="1"><text x="14" y="262" class="d" data-en="no heap, no pointer">không có heap, không có con trỏ</text></g>
+<g data-from="2" data-to="2"><text x="14" y="262" class="d" data-en="read the index: 1">đọc chỉ số: 1</text></g>
+<g data-from="3" data-to="3"><text x="14" y="262" class="d" data-en="look up the table, call the right one">tra bảng rồi gọi đúng bản</text></g>
+<g data-from="4"><text x="14" y="262" class="d" data-en="a missing type: compile error">thiếu một kiểu: lỗi biên dịch</text></g>
+</svg>

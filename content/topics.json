@@ -310,14 +310,49 @@
   },
   {
    "color": "gray",
-   "vi": "Thiết kế",
-   "en": "Design",
+   "vi": "Thiết kế và design pattern",
+   "en": "Design and patterns",
    "topics": [
     {
      "id": "solid-patterns",
-     "vi": "SOLID và design pattern",
-     "en": "SOLID and design patterns",
-     "tags": "singleton observer factory dependency injection",
+     "vi": "SOLID",
+     "en": "SOLID",
+     "tags": "single responsibility open closed liskov interface segregation dependency inversion injection",
+     "ready": true
+    },
+    {
+     "id": "singleton-factory",
+     "vi": "Singleton, Factory, Builder, Prototype",
+     "en": "Singleton, Factory, Builder, Prototype",
+     "tags": "design pattern creational meyers registry clone",
+     "ready": true
+    },
+    {
+     "id": "adapter-decorator",
+     "vi": "Adapter, Decorator, Proxy, Facade, Composite",
+     "en": "Adapter, Decorator, Proxy, Facade, Composite",
+     "tags": "design pattern structural wrapper lazy tree",
+     "ready": true
+    },
+    {
+     "id": "observer-command",
+     "vi": "Observer và Command",
+     "en": "Observer and Command",
+     "tags": "design pattern behavioral signal slot event queue undo redo",
+     "ready": true
+    },
+    {
+     "id": "strategy-state-visitor",
+     "vi": "Strategy, State, Visitor, Template Method",
+     "en": "Strategy, State, Visitor, Template Method",
+     "tags": "design pattern state machine variant visit double dispatch NVI",
+     "ready": true
+    },
+    {
+     "id": "cpp-idioms",
+     "vi": "Pimpl, type erasure, CRTP, policy",
+     "en": "Pimpl, type erasure, CRTP, policies",
+     "tags": "idiom scope guard ABI std::function compile time",
      "ready": true
     }
    ]

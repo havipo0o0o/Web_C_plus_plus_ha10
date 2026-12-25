@@ -1,0 +1,463 @@
+=== oc-predict-command
+level: 1
+time: 8
+title.vi: Hàng đợi lệnh
+title.en: A queue of commands
+--- desc.vi
+Mỗi lệnh là một lambda được cất lại và chạy sau. Chú ý lệnh nào capture theo giá trị, lệnh nào theo tham chiếu. Viết ra những gì chương trình in.
+--- desc.en
+Each command is a lambda stored now and run later. Note which one captures by value and which by reference. Write down what the program prints.
+--- code
+#include <functional>
+#include <iostream>
+#include <queue>
+
+int main() {
+    std::queue<std::function<void()>> q;
+    int x = 1;
+    q.push([x] { std::cout << x; });
+    q.push([&x] { std::cout << x; });
+    q.push([&q] {
+        std::cout << "a";
+        q.push([] { std::cout << "z"; });
+    });
+    q.push([] { std::cout << "b"; });
+    x = 2;
+    while (!q.empty()) {
+        auto cmd = std::move(q.front());
+        q.pop();
+        cmd();
+    }
+    std::cout << "\n";
+}
+--- expected
+12abz
+--- hints.vi
+- `[x]` chụp giá trị ngay lúc tạo lambda. `[&x]` đọc giá trị lúc chạy.
+- Lệnh thứ ba đẩy thêm một lệnh vào **cuối** hàng đợi.
+- Khi đó "b" đã nằm sẵn trong hàng.
+--- hints.en
+- `[x]` takes the value when the lambda is created. `[&x]` reads it when it runs.
+- The third command pushes another one to the **end** of the queue.
+- By then "b" is already waiting.
+--- explain.vi
+Lệnh được lấy ra khỏi hàng **trước** khi chạy. Nếu gọi thẳng `q.front()()` rồi mới `pop`, lệnh có thể tự thêm phần tử vào hàng trong lúc chính nó đang nằm ở đó. Với lệnh chạy sau, capture tham chiếu là nguồn lỗi dangling hay gặp nhất.
+--- explain.en
+Each command is taken out of the queue **before** it runs. With `q.front()()` followed by `pop`, a command could modify the queue while it still sits inside it. For commands that run later, capturing by reference is the most common source of dangling references.
+
+=== sp-fix-observer
+level: 3
+time: 15
+title.vi: Báo cho người đã rời đi
+title.en: Notifying someone who has left
+--- desc.vi
+`Subject` giữ con trỏ thô tới người nghe. Khi người nghe đã bị hủy, `notify` truy cập vùng nhớ đã giải phóng.
+
+Sửa `Subject` để bỏ qua người nghe đã bị hủy và xóa họ khỏi danh sách. `Subject` không được giữ người nghe sống.
+--- desc.en
+`Subject` holds raw pointers to its listeners. Once a listener has been destroyed, `notify` touches freed memory.
+
+Fix `Subject` so that it skips destroyed listeners and removes them from the list. `Subject` must not keep listeners alive.
+--- starter
+#include <iostream>
+#include <memory>
+#include <vector>
+
+struct Listener {
+    int last = 0;
+    void onEvent(int value) { last = value; }
+};
+
+class Subject {
+public:
+    void add(const std::shared_ptr<Listener>& l) { list_.push_back(l.get()); }
+    void notify(int value) {
+        for (Listener* l : list_) l->onEvent(value);
+    }
+    std::size_t count() const { return list_.size(); }
+
+private:
+    std::vector<Listener*> list_;
+};
+
+int main() {
+    Subject s;
+    auto a = std::make_shared<Listener>();
+    s.add(a);
+    s.notify(5);
+    std::cout << a->last << "\n";    // 5
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <vector>
+
+struct Listener {
+    int last = 0;
+    void onEvent(int value) { last = value; }
+};
+
+class Subject {
+public:
+    void add(const std::shared_ptr<Listener>& l) { list_.push_back(l); }
+    void notify(int value) {
+        std::erase_if(list_, [](const auto& w) { return w.expired(); });   // dọn người đã rời đi / drop those who left
+        auto copy = list_;                                                 // callback có thể gọi add / a callback may call add
+        for (auto& w : copy)
+            if (auto l = w.lock()) l->onEvent(value);                      // giữ sống trong lúc gọi / kept alive during the call
+    }
+    std::size_t count() const { return list_.size(); }
+
+private:
+    std::vector<std::weak_ptr<Listener>> list_;                            // quan sát, không sở hữu / observes, does not own
+};
+
+int main() {
+    Subject s;
+    auto a = std::make_shared<Listener>();
+    s.add(a);
+    s.notify(5);
+    std::cout << a->last << "\n";    // 5
+}
+--- wrong
+#include <memory>
+#include <vector>
+struct Listener { int last = 0; void onEvent(int value) { last = value; } };
+class Subject {
+public:
+    void add(const std::shared_ptr<Listener>& l) { list_.push_back(l); }
+    void notify(int value) { for (auto& l : list_) l->onEvent(value); }
+    std::size_t count() const { return list_.size(); }
+private:
+    std::vector<std::shared_ptr<Listener>> list_;
+};
+--- tests
+TEST("Báo cho mọi người|Everybody is told") { Subject s; auto a = std::make_shared<Listener>(), b = std::make_shared<Listener>(); s.add(a); s.add(b); s.notify(5); CHECK_EQ(a->last, 5); CHECK_EQ(b->last, 5); }
+TEST("Người nghe đã bị hủy|A destroyed listener") { Subject s; auto a = std::make_shared<Listener>(), b = std::make_shared<Listener>(); s.add(a); s.add(b); a.reset(); s.notify(7); CHECK_EQ(b->last, 7); CHECK_EQ(s.count(), 1u); }
+HIDDEN("Không giữ người nghe sống|Does not keep listeners alive") { Subject s; auto a = std::make_shared<Listener>(); std::weak_ptr<Listener> w = a; s.add(a); CHECK_EQ(a.use_count(), 1); a.reset(); CHECK(w.expired()); }
+HIDDEN("Tất cả đã rời đi|Everybody left") { Subject s; for (int i = 0; i < 5; ++i) s.add(std::make_shared<Listener>()); s.notify(1); CHECK_EQ(s.count(), 0u); }
+--- hints.vi
+- Smart pointer nào biết object còn sống hay không mà không giữ nó sống?
+- `weak_ptr::lock()` trả về `shared_ptr`, rỗng nếu object đã bị hủy.
+- `std::erase_if(list_, …expired())` dọn danh sách.
+--- hints.en
+- Which smart pointer knows whether an object is alive without keeping it alive?
+- `weak_ptr::lock()` returns a `shared_ptr` that is empty if the object is gone.
+- `std::erase_if(list_, …expired())` cleans the list.
+--- explain.vi
+Đổi sang `shared_ptr` hết crash nhưng sinh lỗi khác: người nghe không bao giờ bị hủy. Interviewer hay hỏi tiếp đúng điểm này.
+--- explain.en
+Switching to `shared_ptr` stops the crash but creates another bug: listeners are never destroyed. Interviewers like to ask about exactly this point.
+
+=== oc-write-undo
+level: 4
+time: 25
+title.vi: Undo và redo
+title.en: Undo and redo
+--- desc.vi
+Viết class `History` quản lý lệnh:
+
+- `run(cmd)`: gọi `cmd.redo()` rồi ghi vào lịch sử. Nếu `redo` ném exception thì lịch sử **không đổi**;
+- `undo()`: hoàn tác lệnh gần nhất, trả về `false` nếu không còn gì;
+- `redo()`: làm lại lệnh vừa hoàn tác, trả về `false` nếu không có;
+- chạy một lệnh mới sau khi undo thì nhánh redo cũ bị bỏ;
+- constructor `History(limit)`: chỉ nhớ tối đa `limit` lệnh, bỏ lệnh cũ nhất trước.
+--- desc.en
+Write a class `History` that manages commands:
+
+- `run(cmd)`: calls `cmd.redo()` and records it. If `redo` throws, the history **does not change**;
+- `undo()`: undoes the latest command, returning `false` if nothing is left;
+- `redo()`: repeats the command just undone, returning `false` if there is none;
+- running a new command after an undo drops the old redo branch;
+- the constructor `History(limit)` remembers at most `limit` commands, dropping the oldest first.
+--- starter
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Command {
+    std::function<void()> redo;
+    std::function<void()> undo;
+};
+
+class History {
+public:
+    explicit History(std::size_t limit = 100) { (void)limit; }
+    void run(Command c) { c.redo(); }
+    bool undo() { return false; }
+    bool redo() { return false; }
+    // viết ở đây / write here
+};
+
+int main() {
+    std::string text;
+    History h;
+    h.run({[&] { text += "a"; }, [&] { text.pop_back(); }});
+    h.run({[&] { text += "b"; }, [&] { text.pop_back(); }});
+    h.undo();
+    std::cout << text << "\n";    // a
+    h.redo();
+    std::cout << text << "\n";    // ab
+}
+--- solution
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Command {
+    std::function<void()> redo;
+    std::function<void()> undo;
+};
+
+class History {
+public:
+    explicit History(std::size_t limit = 100) : limit_(limit) {}
+
+    void run(Command c) {
+        c.redo();                                   // ném thì dừng ở đây, lịch sử chưa đổi / if it throws, nothing below runs
+        undone_.clear();                            // nhánh cũ không còn hợp lệ / the old branch is no longer valid
+        done_.push_back(std::move(c));
+        if (done_.size() > limit_) done_.pop_front();
+    }
+
+    bool undo() {
+        if (done_.empty()) return false;
+        done_.back().undo();
+        undone_.push_back(std::move(done_.back()));
+        done_.pop_back();
+        return true;
+    }
+
+    bool redo() {
+        if (undone_.empty()) return false;
+        undone_.back().redo();
+        done_.push_back(std::move(undone_.back()));
+        undone_.pop_back();
+        return true;
+    }
+
+private:
+    std::size_t limit_;
+    std::deque<Command> done_;                      // deque: bỏ đầu O(1) / deque: O(1) removal at the front
+    std::vector<Command> undone_;
+};
+
+int main() {
+    std::string text;
+    History h;
+    h.run({[&] { text += "a"; }, [&] { text.pop_back(); }});
+    h.run({[&] { text += "b"; }, [&] { text.pop_back(); }});
+    h.undo();
+    std::cout << text << "\n";    // a
+    h.redo();
+    std::cout << text << "\n";    // ab
+}
+--- wrong
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+struct Command { std::function<void()> redo; std::function<void()> undo; };
+class History {
+public:
+    explicit History(std::size_t = 100) {}
+    void run(Command c) { done_.push_back(c); c.redo(); }
+    bool undo() { if (done_.empty()) return false; done_.back().undo(); undone_.push_back(done_.back()); done_.pop_back(); return true; }
+    bool redo() { if (undone_.empty()) return false; undone_.back().redo(); done_.push_back(undone_.back()); undone_.pop_back(); return true; }
+private:
+    std::vector<Command> done_, undone_;
+};
+--- tests
+#include <stdexcept>
+Command put(std::string& t, char c) { return {[&t, c] { t += c; }, [&t] { t.pop_back(); }}; }
+TEST("Undo rồi redo|Undo then redo") { std::string t; History h; h.run(put(t, 'a')); h.run(put(t, 'b')); CHECK_EQ(t, "ab"); CHECK(h.undo()); CHECK_EQ(t, "a"); CHECK(h.undo()); CHECK_EQ(t, ""); CHECK(h.redo()); CHECK(h.redo()); CHECK_EQ(t, "ab"); }
+TEST("Không còn gì để làm|Nothing left") { History h; CHECK(!h.undo()); CHECK(!h.redo()); }
+HIDDEN("Lệnh mới bỏ nhánh redo|A new command drops redo") { std::string t; History h; h.run(put(t, 'a')); h.run(put(t, 'b')); h.undo(); h.run(put(t, 'c')); CHECK_EQ(t, "ac"); CHECK(!h.redo()); h.undo(); h.undo(); CHECK_EQ(t, ""); }
+HIDDEN("Giới hạn lịch sử|History limit") { std::string t; History h(2); h.run(put(t, 'a')); h.run(put(t, 'b')); h.run(put(t, 'c')); CHECK(h.undo()); CHECK(h.undo()); CHECK(!h.undo()); CHECK_EQ(t, "a"); }
+HIDDEN("Lệnh ném exception|A command that throws") { std::string t; History h; h.run(put(t, 'a')); h.run(put(t, 'b')); h.undo(); bool threw = false; try { h.run({[] { throw std::runtime_error("x"); }, [] {}}); } catch (const std::runtime_error&) { threw = true; } CHECK(threw); CHECK(h.redo()); CHECK_EQ(t, "ab"); h.undo(); h.undo(); CHECK_EQ(t, ""); CHECK(!h.undo()); }
+--- hints.vi
+- Dùng hai danh sách: đã làm và đã hoàn tác.
+- Trong `run`, gọi `redo()` trước, rồi mới sửa lịch sử.
+- `std::deque` cho phép bỏ phần tử đầu nhanh.
+--- hints.en
+- Use two lists: done and undone.
+- In `run`, call `redo()` first and change the history afterwards.
+- A `std::deque` removes its first element quickly.
+--- explain.vi
+Thứ tự "làm việc có thể ném trước, sửa trạng thái sau" cho strong exception guarantee với phần lịch sử. Interviewer hay hỏi tiếp: gõ 1000 ký tự có tạo 1000 lệnh không? Trả lời: gộp các lệnh gõ liền nhau thành một, như editor thật vẫn làm.
+--- explain.en
+"Do what may throw first, change state afterwards" gives the history the strong exception guarantee. A common follow-up: does typing 1000 characters create 1000 commands? Answer: merge consecutive typing into one command, as real editors do.
+
+=== sp-build-signal
+level: 5
+time: 35
+title.vi: Signal có kết nối tự gỡ
+title.en: A signal with self-removing connections
+--- desc.vi
+Viết `Signal` và `Connection`:
+
+- `Connection c = signal.connect(f);` đăng ký hàm `f(int)`;
+- `signal.emit(v)` gọi mọi hàm đang kết nối theo thứ tự đăng ký;
+- khi `Connection` bị hủy hoặc gọi `disconnect()`, hàm đó không được gọi nữa;
+- `Connection` chỉ move được. `disconnect()` gọi nhiều lần vẫn an toàn;
+- hàm có thể tự gỡ mình hoặc gỡ hàm khác ngay trong lúc `emit`;
+- `Signal` có thể bị hủy trước `Connection`.
+--- desc.en
+Write `Signal` and `Connection`:
+
+- `Connection c = signal.connect(f);` registers a function `f(int)`;
+- `signal.emit(v)` calls every connected function in registration order;
+- when a `Connection` is destroyed or `disconnect()` is called, its function is no longer called;
+- `Connection` is move-only, and calling `disconnect()` repeatedly is safe;
+- a function may disconnect itself or another one during `emit`;
+- the `Signal` may be destroyed before the `Connection`.
+--- starter
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <utility>
+
+class Connection {
+public:
+    Connection() = default;
+    void disconnect() {}
+    // viết ở đây / write here
+};
+
+class Signal {
+public:
+    Connection connect(std::function<void(int)> f) { (void)f; return {}; }
+    void emit(int value) { (void)value; }
+    // viết ở đây / write here
+};
+
+int main() {
+    Signal s;
+    {
+        Connection c = s.connect([](int v) { std::cout << v << "\n"; });
+        s.emit(1);    // 1
+    }
+    s.emit(2);        // không in gì / prints nothing
+}
+--- solution
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <utility>
+
+using Slots = std::map<int, std::function<void(int)>>;    // id tăng dần nên giữ đúng thứ tự đăng ký / growing ids keep the order
+
+class Connection {
+public:
+    Connection() = default;
+    Connection(std::weak_ptr<Slots> slots, int id) : slots_(std::move(slots)), id_(id) {}
+    Connection(Connection&& o) noexcept : slots_(std::move(o.slots_)), id_(o.id_) { o.slots_.reset(); }
+    Connection& operator=(Connection&& o) noexcept {
+        if (this != &o) {
+            disconnect();                                 // gỡ kết nối đang giữ / drop the current one first
+            slots_ = std::move(o.slots_);
+            id_ = o.id_;
+            o.slots_.reset();
+        }
+        return *this;
+    }
+    ~Connection() { disconnect(); }
+
+    void disconnect() {
+        if (auto s = slots_.lock()) s->erase(id_);        // Signal đã bị hủy thì thôi / nothing to do if the Signal is gone
+        slots_.reset();
+    }
+
+private:
+    std::weak_ptr<Slots> slots_;
+    int id_ = 0;
+};
+
+class Signal {
+public:
+    Connection connect(std::function<void(int)> f) {
+        slots_->emplace(next_, std::move(f));
+        return Connection(slots_, next_++);
+    }
+
+    void emit(int value) {
+        auto slots = slots_;                              // giữ sống nếu Signal bị hủy trong callback / survives if a callback destroys the Signal
+        Slots copy = *slots;                              // callback có thể sửa danh sách / callbacks may change the list
+        for (auto& [id, f] : copy)
+            if (slots->count(id)) f(value);               // bỏ qua hàm vừa bị gỡ / skip those just removed
+    }
+
+private:
+    std::shared_ptr<Slots> slots_ = std::make_shared<Slots>();
+    int next_ = 0;
+};
+
+int main() {
+    Signal s;
+    {
+        Connection c = s.connect([](int v) { std::cout << v << "\n"; });
+        s.emit(1);    // 1
+    }
+    s.emit(2);        // không in gì / prints nothing
+}
+--- wrong
+#include <functional>
+#include <map>
+#include <memory>
+#include <utility>
+using Slots = std::map<int, std::function<void(int)>>;
+class Connection {
+public:
+    Connection() = default;
+    Connection(std::weak_ptr<Slots> s, int id) : slots_(std::move(s)), id_(id) {}
+    Connection(Connection&&) = default;
+    Connection& operator=(Connection&&) = default;
+    ~Connection() { disconnect(); }
+    void disconnect() { if (auto s = slots_.lock()) s->erase(id_); slots_.reset(); }
+private:
+    std::weak_ptr<Slots> slots_; int id_ = 0;
+};
+class Signal {
+public:
+    Connection connect(std::function<void(int)> f) { slots_->emplace(next_, std::move(f)); return Connection(slots_, next_++); }
+    void emit(int v) { Slots copy = *slots_; for (auto& p : copy) p.second(v); }
+private:
+    std::shared_ptr<Slots> slots_ = std::make_shared<Slots>(); int next_ = 0;
+};
+--- tests
+#include <string>
+#include <type_traits>
+#include <vector>
+TEST("Gọi theo thứ tự đăng ký|Called in order") { Signal s; std::string out; auto a = s.connect([&](int v) { out += "a" + std::to_string(v); }); auto b = s.connect([&](int v) { out += "b" + std::to_string(v); }); s.emit(1); s.emit(2); CHECK_EQ(out, "a1b1a2b2"); }
+TEST("Hết khối thì tự gỡ|Removed when the block ends") { Signal s; int n = 0; { auto c = s.connect([&](int) { ++n; }); s.emit(0); } s.emit(0); CHECK_EQ(n, 1); }
+HIDDEN("Move giữ nguyên kết nối|Moving keeps the connection") { Signal s; int n = 0; Connection keep; { auto c = s.connect([&](int) { ++n; }); keep = std::move(c); } s.emit(0); CHECK_EQ(n, 1); keep.disconnect(); keep.disconnect(); s.emit(0); CHECK_EQ(n, 1); CHECK(!std::is_copy_constructible_v<Connection>); }
+HIDDEN("Gán đè thì gỡ kết nối cũ|Assignment drops the old one") { Signal s; int a = 0, b = 0; auto c = s.connect([&](int) { ++a; }); c = s.connect([&](int) { ++b; }); s.emit(0); CHECK_EQ(a, 0); CHECK_EQ(b, 1); }
+HIDDEN("Gỡ trong lúc emit|Disconnecting during emit") { Signal s; int self = 0, other = 0; Connection a, b; a = s.connect([&](int) { ++self; a.disconnect(); b.disconnect(); }); b = s.connect([&](int) { ++other; }); s.emit(0); s.emit(0); CHECK_EQ(self, 1); CHECK_EQ(other, 0); }
+HIDDEN("Signal bị hủy trước|The Signal dies first") { Connection c; { Signal s; c = s.connect([](int) {}); } c.disconnect(); CHECK(true); }
+--- hints.vi
+- Đặt danh sách hàm trong một `shared_ptr` do `Signal` giữ; `Connection` giữ `weak_ptr` và một số id.
+- Trong `emit`, duyệt trên bản copy, và trước khi gọi thì kiểm tra id còn trong danh sách thật không.
+- Phép gán move phải gỡ kết nối đang giữ trước. Bản `= default` không làm việc đó.
+--- hints.en
+- Keep the functions in a `shared_ptr` owned by `Signal`; `Connection` holds a `weak_ptr` and an id.
+- In `emit`, iterate over a copy, and before each call check that the id is still in the real list.
+- Move assignment must first drop the connection it holds. The `= default` version does not.
+--- explain.vi
+Bài này gom gần hết những gì đã học: RAII, move, `weak_ptr`, iterator mất hiệu lực. Boost.Signals2 và Qt làm cùng ý tưởng.
+
+Khi hàm tự gỡ mình, bản copy giữ lambda sống cho tới hết `emit`. Nếu duyệt trực tiếp trên danh sách thật, lambda sẽ bị hủy trong lúc đang chạy.
+--- explain.en
+This exercise combines most of what you have learned: RAII, moves, `weak_ptr` and iterator invalidation. Boost.Signals2 and Qt use the same idea.
+
+When a function disconnects itself, the copy keeps the lambda alive until `emit` ends. If you iterated over the real list, the lambda would be destroyed while running.

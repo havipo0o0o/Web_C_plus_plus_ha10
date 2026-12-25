@@ -1,461 +1,269 @@
-=== sp-predict-decorator
+=== so-predict-liskov
 level: 1
 time: 8
-title.vi: Bọc nhiều lớp
-title.en: Layers of wrapping
+title.vi: Hình vuông giả làm hình chữ nhật
+title.en: A square pretending to be a rectangle
 --- desc.vi
-Mỗi lớp bọc thêm hành vi quanh lớp bên trong (Decorator). Viết ra những gì chương trình in.
+`Square` kế thừa `Rect` và giữ hai cạnh luôn bằng nhau. Viết ra những gì chương trình in.
 --- desc.en
-Each layer adds behaviour around the one inside (Decorator). Write down what the program prints.
+`Square` inherits from `Rect` and keeps both sides equal. Write down what the program prints.
 --- code
 #include <iostream>
-#include <memory>
-#include <string>
-#include <utility>
 
-struct Text {
-    virtual ~Text() { std::cout << "~"; }
-    virtual std::string get() const = 0;
+class Rect {
+public:
+    virtual ~Rect() = default;
+    virtual void setW(int w) { w_ = w; }
+    virtual void setH(int h) { h_ = h; }
+    int area() const { return w_ * h_; }
+protected:
+    int w_ = 1, h_ = 1;
 };
 
-struct Plain : Text {
-    std::string get() const override { return "hi"; }
+class Square : public Rect {
+public:
+    void setW(int w) override { w_ = h_ = w; }
+    void setH(int h) override { w_ = h_ = h; }
 };
 
-struct Wrap : Text {
-    std::unique_ptr<Text> inner;
-    std::string mark;
-    Wrap(std::unique_ptr<Text> t, std::string m) : inner(std::move(t)), mark(std::move(m)) {}
-    std::string get() const override { return mark + inner->get() + mark; }
-};
+int stretch(Rect& r) {
+    r.setW(5);
+    r.setH(4);
+    return r.area();
+}
 
 int main() {
-    std::unique_ptr<Text> t = std::make_unique<Plain>();
-    t = std::make_unique<Wrap>(std::move(t), "*");
-    t = std::make_unique<Wrap>(std::move(t), "_");
-    std::cout << t->get() << " ";
-    t.reset();
-    std::cout << " end\n";
+    Rect r;
+    Square s;
+    std::cout << stretch(r) << " " << stretch(s) << "\n";
 }
 --- expected
-_*hi*_ ~~~ end
+20 16
 --- hints.vi
-- Lớp bọc sau cùng nằm ngoài cùng.
-- `std::move(t)` chuyển object cũ vào trong lớp bọc, không hủy nó.
-- Hủy lớp ngoài thì `unique_ptr` bên trong hủy tiếp lớp trong.
+- `setW` và `setH` là hàm ảo, nên bản của `Square` được gọi qua tham chiếu `Rect&`.
+- Với `Square`, `setH(4)` đổi cả hai cạnh.
+- Hàm `stretch` mong diện tích bằng 5 × 4.
 --- hints.en
-- The last wrapper is the outermost one.
-- `std::move(t)` moves the old object into the wrapper without destroying it.
-- Destroying the outer layer makes its inner `unique_ptr` destroy the next one.
+- `setW` and `setH` are virtual, so the `Square` versions run through the `Rect&`.
+- For `Square`, `setH(4)` changes both sides.
+- `stretch` expects the area to be 5 × 4.
 --- explain.vi
-Ba object, ba lần destructor, theo thứ tự từ ngoài vào trong. Ưu điểm của Decorator: ba tính năng kết hợp tùy ý mà chỉ cần ba class, không phải tám.
+Code biên dịch được, không có UB, nhưng `stretch` nhận kết quả sai. Đó là vi phạm Liskov: class con phá điều mà nơi dùng class cha tin là đúng (đổi chiều cao thì chiều rộng giữ nguyên). Cách sửa: cho cả hai cài chung giao diện `Shape` chỉ có `area()`, không kế thừa lẫn nhau.
 --- explain.en
-Three objects, three destructor calls, from the outside in. The benefit of Decorator: three features combine freely with three classes instead of eight.
+The code compiles and has no UB, but `stretch` gets the wrong answer. That is a Liskov violation: the derived class breaks something users of the base rely on (changing the height keeps the width). The fix: let both implement a `Shape` interface with just `area()`, without inheriting from each other.
 
-=== sp-fix-observer
+=== so-fix-clock
 level: 3
 time: 15
-title.vi: Báo cho người đã rời đi
-title.en: Notifying someone who has left
+title.vi: Tách đồng hồ để test được
+title.en: Separate the clock so it can be tested
 --- desc.vi
-`Subject` giữ con trỏ thô tới người nghe. Khi người nghe đã bị hủy, `notify` truy cập vùng nhớ đã giải phóng.
+`Session` tự đọc đồng hồ hệ thống, nên muốn test "hết hạn sau 30 phút" thì phải chờ 30 phút thật.
 
-Sửa `Subject` để bỏ qua người nghe đã bị hủy và xóa họ khỏi danh sách. `Subject` không được giữ người nghe sống.
+Sửa `Session` theo dependency inversion:
+
+- constructor `Session(const Clock& clock)` nhận đồng hồ từ ngoài và ghi lại giờ tạo;
+- `expired()` đúng khi đã qua **từ 30 phút trở lên** kể từ lần dùng gần nhất;
+- `touch()` gia hạn: tính lại từ bây giờ. Phiên đã hết hạn thì `touch()` không cứu được.
+
+`Clock` và `SystemClock` đã có sẵn.
 --- desc.en
-`Subject` holds raw pointers to its listeners. Once a listener has been destroyed, `notify` touches freed memory.
+`Session` reads the system clock by itself, so testing "expires after 30 minutes" means waiting 30 real minutes.
 
-Fix `Subject` so that it skips destroyed listeners and removes them from the list. `Subject` must not keep listeners alive.
+Fix `Session` using dependency inversion:
+
+- the constructor `Session(const Clock& clock)` receives the clock and records the creation time;
+- `expired()` is true once **30 minutes or more** have passed since the last use;
+- `touch()` renews: it counts again from now. It cannot rescue a session that has already expired.
+
+`Clock` and `SystemClock` are provided.
 --- starter
+#include <ctime>
 #include <iostream>
-#include <memory>
-#include <vector>
 
-struct Listener {
-    int last = 0;
-    void onEvent(int value) { last = value; }
+struct Clock {
+    virtual ~Clock() = default;
+    virtual long now() const = 0;    // giây / seconds
 };
 
-class Subject {
+struct SystemClock : Clock {
+    long now() const override { return static_cast<long>(std::time(nullptr)); }
+};
+
+class Session {
 public:
-    void add(const std::shared_ptr<Listener>& l) { list_.push_back(l.get()); }
-    void notify(int value) {
-        for (Listener* l : list_) l->onEvent(value);
-    }
-    std::size_t count() const { return list_.size(); }
+    explicit Session(const Clock& clock) { (void)clock; }
+    bool expired() const { return std::time(nullptr) - last_ >= 30 * 60; }
+    void touch() { last_ = static_cast<long>(std::time(nullptr)); }
 
 private:
-    std::vector<Listener*> list_;
+    long last_ = static_cast<long>(std::time(nullptr));
 };
 
 int main() {
-    Subject s;
-    auto a = std::make_shared<Listener>();
-    s.add(a);
-    s.notify(5);
-    std::cout << a->last << "\n";    // 5
+    SystemClock clock;
+    Session s(clock);
+    std::cout << s.expired() << "\n";    // 0
 }
 --- solution
+#include <ctime>
 #include <iostream>
-#include <memory>
-#include <vector>
 
-struct Listener {
-    int last = 0;
-    void onEvent(int value) { last = value; }
+struct Clock {
+    virtual ~Clock() = default;
+    virtual long now() const = 0;    // giây / seconds
 };
 
-class Subject {
+struct SystemClock : Clock {
+    long now() const override { return static_cast<long>(std::time(nullptr)); }
+};
+
+class Session {
 public:
-    void add(const std::shared_ptr<Listener>& l) { list_.push_back(l); }
-    void notify(int value) {
-        std::erase_if(list_, [](const auto& w) { return w.expired(); });   // dọn người đã rời đi / drop those who left
-        auto copy = list_;                                                 // callback có thể gọi add / a callback may call add
-        for (auto& w : copy)
-            if (auto l = w.lock()) l->onEvent(value);                      // giữ sống trong lúc gọi / kept alive during the call
+    explicit Session(const Clock& clock) : clock_(clock), last_(clock.now()) {}
+    bool expired() const { return clock_.now() - last_ >= 30 * 60; }
+    void touch() {
+        if (!expired()) last_ = clock_.now();    // hết hạn rồi thì thôi / an expired session stays expired
     }
-    std::size_t count() const { return list_.size(); }
 
 private:
-    std::vector<std::weak_ptr<Listener>> list_;                            // quan sát, không sở hữu / observes, does not own
+    const Clock& clock_;                         // chỉ mượn: Clock phải sống lâu hơn Session / borrowed: must outlive the Session
+    long last_;
 };
 
 int main() {
-    Subject s;
-    auto a = std::make_shared<Listener>();
-    s.add(a);
-    s.notify(5);
-    std::cout << a->last << "\n";    // 5
+    SystemClock clock;
+    Session s(clock);
+    std::cout << s.expired() << "\n";    // 0
 }
 --- wrong
-#include <memory>
-#include <vector>
-struct Listener { int last = 0; void onEvent(int value) { last = value; } };
-class Subject {
+struct Clock { virtual ~Clock() = default; virtual long now() const = 0; };
+class Session {
 public:
-    void add(const std::shared_ptr<Listener>& l) { list_.push_back(l); }
-    void notify(int value) { for (auto& l : list_) l->onEvent(value); }
-    std::size_t count() const { return list_.size(); }
+    explicit Session(const Clock& clock) : clock_(clock), last_(clock.now()) {}
+    bool expired() const { return clock_.now() - last_ > 30 * 60; }
+    void touch() { last_ = clock_.now(); }
 private:
-    std::vector<std::shared_ptr<Listener>> list_;
+    const Clock& clock_; long last_;
 };
 --- tests
-TEST("Báo cho mọi người|Everybody is told") { Subject s; auto a = std::make_shared<Listener>(), b = std::make_shared<Listener>(); s.add(a); s.add(b); s.notify(5); CHECK_EQ(a->last, 5); CHECK_EQ(b->last, 5); }
-TEST("Người nghe đã bị hủy|A destroyed listener") { Subject s; auto a = std::make_shared<Listener>(), b = std::make_shared<Listener>(); s.add(a); s.add(b); a.reset(); s.notify(7); CHECK_EQ(b->last, 7); CHECK_EQ(s.count(), 1u); }
-HIDDEN("Không giữ người nghe sống|Does not keep listeners alive") { Subject s; auto a = std::make_shared<Listener>(); std::weak_ptr<Listener> w = a; s.add(a); CHECK_EQ(a.use_count(), 1); a.reset(); CHECK(w.expired()); }
-HIDDEN("Tất cả đã rời đi|Everybody left") { Subject s; for (int i = 0; i < 5; ++i) s.add(std::make_shared<Listener>()); s.notify(1); CHECK_EQ(s.count(), 0u); }
+struct FakeClock : Clock { long t = 1000; long now() const override { return t; } };
+TEST("Vừa tạo thì chưa hết hạn|A new session is valid") { FakeClock c; Session s(c); CHECK(!s.expired()); c.t += 1799; CHECK(!s.expired()); }
+TEST("Đúng 30 phút là hết hạn|Exactly 30 minutes expires") { FakeClock c; Session s(c); c.t += 1800; CHECK(s.expired()); }
+HIDDEN("Gia hạn|Renewing") { FakeClock c; Session s(c); c.t += 1700; s.touch(); c.t += 1700; CHECK(!s.expired()); c.t += 100; CHECK(s.expired()); }
+HIDDEN("Hết hạn rồi thì không cứu được|Cannot rescue an expired one") { FakeClock c; Session s(c); c.t += 5000; s.touch(); CHECK(s.expired()); }
 --- hints.vi
-- Smart pointer nào biết object còn sống hay không mà không giữ nó sống?
-- `weak_ptr::lock()` trả về `shared_ptr`, rỗng nếu object đã bị hủy.
-- `std::erase_if(list_, …expired())` dọn danh sách.
+- Giữ `const Clock& clock_` làm thành viên và gọi `clock_.now()` ở mọi chỗ đang gọi `std::time`.
+- Thành viên tham chiếu phải khởi tạo trong initializer list.
+- Trong `touch()`, kiểm tra `expired()` trước.
 --- hints.en
-- Which smart pointer knows whether an object is alive without keeping it alive?
-- `weak_ptr::lock()` returns a `shared_ptr` that is empty if the object is gone.
-- `std::erase_if(list_, …expired())` cleans the list.
+- Keep `const Clock& clock_` as a member and call `clock_.now()` wherever `std::time` is used.
+- A reference member must be initialised in the initializer list.
+- In `touch()`, check `expired()` first.
 --- explain.vi
-Đổi sang `shared_ptr` hết crash nhưng sinh lỗi khác: người nghe không bao giờ bị hủy. Interviewer hay hỏi tiếp đúng điểm này.
+Test 30 phút giờ chạy trong một phần triệu giây. Đây là ví dụ dễ kể nhất khi bị hỏi "dependency injection giúp gì". Chú ý tuổi thọ: `Session` chỉ mượn đồng hồ. Nếu không chắc đồng hồ sống lâu hơn, hãy giữ `shared_ptr<const Clock>`.
 --- explain.en
-Switching to `shared_ptr` stops the crash but creates another bug: listeners are never destroyed. Interviewers like to ask about exactly this point.
+A 30-minute test now runs in a microsecond. It is the easiest example to tell when asked "what does dependency injection give you". Mind the lifetime: `Session` only borrows the clock. If you cannot be sure it lives longer, hold a `shared_ptr<const Clock>`.
 
-=== sp-write-factory
+=== so-write-discount
 level: 4
 time: 20
-title.vi: Factory tự đăng ký
-title.en: A factory with registration
+title.vi: Thêm khuyến mãi mà không sửa giỏ hàng
+title.en: New discounts without touching the cart
 --- desc.vi
-Viết class `ShapeFactory`:
+Viết class `Cart` theo nguyên tắc open/closed:
 
-- `add(name, creator)`: đăng ký hàm tạo; trả về `false` nếu tên đã có (giữ bản cũ);
-- `create(name, size)`: trả về `std::unique_ptr<Shape>`, hoặc `nullptr` nếu không có tên đó;
-- `names()`: danh sách tên theo thứ tự ABC.
+- `addItem(price, qty)`: thêm hàng, tiền là số nguyên;
+- `addRule(rule)`: thêm một luật giảm giá. Luật nhận **tổng tiền gốc** và trả về số tiền được giảm;
+- `total()`: tổng gốc trừ đi mọi khoản giảm. Kết quả không bao giờ âm. Luật trả về số âm thì bỏ qua luật đó.
 
-Thêm loại hình mới thì không phải sửa `ShapeFactory`.
+Mọi luật đều tính trên tổng gốc, nên thứ tự thêm luật không ảnh hưởng.
 --- desc.en
-Write a class `ShapeFactory`:
+Write a class `Cart` following the open/closed principle:
 
-- `add(name, creator)`: registers a creator; returns `false` if the name exists (keeping the old one);
-- `create(name, size)`: returns a `std::unique_ptr<Shape>`, or `nullptr` for an unknown name;
-- `names()`: the names in alphabetical order.
+- `addItem(price, qty)`: adds goods, with integer money;
+- `addRule(rule)`: adds a discount rule. A rule receives the **original total** and returns the amount to take off;
+- `total()`: the original total minus all discounts. The result is never negative. A rule that returns a negative number is ignored.
 
-Adding a new shape must not require changing `ShapeFactory`.
+Every rule works on the original total, so the order of the rules does not matter.
 --- starter
 #include <functional>
 #include <iostream>
-#include <map>
-#include <memory>
-#include <string>
 #include <vector>
 
-struct Shape {
-    virtual ~Shape() = default;
-    virtual double area() const = 0;
-};
-
-struct Square : Shape {
-    double side;
-    explicit Square(double s) : side(s) {}
-    double area() const override { return side * side; }
-};
-
-class ShapeFactory {
+class Cart {
 public:
-    using Creator = std::function<std::unique_ptr<Shape>(double)>;
-    bool add(const std::string& name, Creator creator) { (void)name; (void)creator; return false; }
-    std::unique_ptr<Shape> create(const std::string& name, double size) const { (void)name; (void)size; return nullptr; }
-    std::vector<std::string> names() const { return {}; }
+    using Rule = std::function<long(long)>;
+    void addItem(long price, int qty) { (void)price; (void)qty; }
+    void addRule(Rule rule) { (void)rule; }
+    long total() const { return 0; }
     // viết ở đây / write here
 };
 
 int main() {
-    ShapeFactory f;
-    f.add("square", [](double s) { return std::make_unique<Square>(s); });
-    auto shape = f.create("square", 3);
-    std::cout << (shape ? shape->area() : -1) << "\n";    // 9
+    Cart c;
+    c.addItem(100, 3);
+    c.addRule([](long sum) { return sum / 10; });               // giảm 10% / 10% off
+    c.addRule([](long sum) { return sum >= 200 ? 50L : 0L; });  // từ 200 giảm 50 / 50 off from 200
+    std::cout << c.total() << "\n";    // 220
 }
 --- solution
+#include <algorithm>
 #include <functional>
 #include <iostream>
-#include <map>
-#include <memory>
-#include <string>
+#include <utility>
 #include <vector>
 
-struct Shape {
-    virtual ~Shape() = default;
-    virtual double area() const = 0;
-};
-
-struct Square : Shape {
-    double side;
-    explicit Square(double s) : side(s) {}
-    double area() const override { return side * side; }
-};
-
-class ShapeFactory {
+class Cart {
 public:
-    using Creator = std::function<std::unique_ptr<Shape>(double)>;
-
-    bool add(const std::string& name, Creator creator) {
-        return creators_.emplace(name, std::move(creator)).second;    // false nếu tên đã có / false if the name exists
-    }
-
-    std::unique_ptr<Shape> create(const std::string& name, double size) const {
-        auto it = creators_.find(name);                               // find, không dùng [] vì [] tự thêm / not [], which inserts
-        return it == creators_.end() ? nullptr : it->second(size);
-    }
-
-    std::vector<std::string> names() const {
-        std::vector<std::string> out;
-        for (const auto& [name, creator] : creators_) out.push_back(name);
-        return out;
+    using Rule = std::function<long(long)>;
+    void addItem(long price, int qty) { sum_ += price * qty; }
+    void addRule(Rule rule) { rules_.push_back(std::move(rule)); }
+    long total() const {
+        long off = 0;
+        for (const auto& rule : rules_) off += std::max(0L, rule(sum_));    // luôn tính trên tổng gốc / always on the original total
+        return std::max(0L, sum_ - off);
     }
 
 private:
-    std::map<std::string, Creator> creators_;
+    long sum_ = 0;
+    std::vector<Rule> rules_;
 };
 
 int main() {
-    ShapeFactory f;
-    f.add("square", [](double s) { return std::make_unique<Square>(s); });
-    auto shape = f.create("square", 3);
-    std::cout << (shape ? shape->area() : -1) << "\n";    // 9
+    Cart c;
+    c.addItem(100, 3);
+    c.addRule([](long sum) { return sum / 10; });               // giảm 10% / 10% off
+    c.addRule([](long sum) { return sum >= 200 ? 50L : 0L; });  // từ 200 giảm 50 / 50 off from 200
+    std::cout << c.total() << "\n";    // 220
 }
 --- wrong
 #include <functional>
-#include <map>
-#include <memory>
-#include <string>
 #include <vector>
-struct Shape { virtual ~Shape() = default; virtual double area() const = 0; };
-struct Square : Shape { double side; explicit Square(double s) : side(s) {} double area() const override { return side * side; } };
-class ShapeFactory {
+class Cart {
 public:
-    using Creator = std::function<std::unique_ptr<Shape>(double)>;
-    bool add(const std::string& name, Creator creator) { creators_[name] = std::move(creator); return true; }
-    std::unique_ptr<Shape> create(const std::string& name, double size) const { auto it = creators_.find(name); return it == creators_.end() ? nullptr : it->second(size); }
-    std::vector<std::string> names() const { std::vector<std::string> out; for (const auto& p : creators_) out.push_back(p.first); return out; }
+    using Rule = std::function<long(long)>;
+    void addItem(long price, int qty) { sum_ += price * qty; }
+    void addRule(Rule rule) { rules_.push_back(rule); }
+    long total() const { long left = sum_; for (auto& r : rules_) left -= r(left); return left; }
 private:
-    std::map<std::string, Creator> creators_;
+    long sum_ = 0; std::vector<Rule> rules_;
 };
 --- tests
-struct Circle : Shape { double r; explicit Circle(double x) : r(x) {} double area() const override { return 3 * r * r; } };
-TEST("Tạo đúng loại|Creates the right shape") { ShapeFactory f; CHECK(f.add("square", [](double s) { return std::make_unique<Square>(s); })); CHECK(f.add("circle", [](double s) { return std::make_unique<Circle>(s); })); auto a = f.create("square", 3), b = f.create("circle", 2); CHECK(a && b); CHECK_EQ(a->area(), 9.0); CHECK_EQ(b->area(), 12.0); }
-TEST("Tên không có|Unknown name") { ShapeFactory f; CHECK(!f.create("star", 1)); CHECK_EQ(f.names().size(), 0u); }
-HIDDEN("Đăng ký trùng tên giữ bản cũ|A duplicate keeps the old one") { ShapeFactory f; f.add("x", [](double s) { return std::make_unique<Square>(s); }); CHECK(!f.add("x", [](double s) { return std::make_unique<Circle>(s); })); auto a = f.create("x", 2); CHECK(a != nullptr); CHECK_EQ(a->area(), 4.0); }
-HIDDEN("Tên theo thứ tự|Names in order") { ShapeFactory f; auto make = [](double s) { return std::make_unique<Square>(s); }; f.add("b", make); f.add("a", make); f.add("c", make); auto n = f.names(); CHECK_EQ(n.size(), 3u); CHECK_EQ(n[0], "a"); CHECK_EQ(n[2], "c"); }
+TEST("Không có luật|No rules") { Cart c; CHECK_EQ(c.total(), 0); c.addItem(100, 2); c.addItem(30, 1); CHECK_EQ(c.total(), 230); }
+TEST("Hai luật cùng lúc|Two rules together") { Cart c; c.addItem(100, 3); c.addRule([](long s) { return s / 10; }); c.addRule([](long s) { return s >= 200 ? 50L : 0L; }); CHECK_EQ(c.total(), 220); }
+HIDDEN("Thứ tự luật không ảnh hưởng|Rule order does not matter") { auto ten = [](long s) { return s / 10; }; auto fifty = [](long) { return 50L; }; Cart a, b; a.addItem(200, 1); b.addItem(200, 1); a.addRule(ten); a.addRule(fifty); b.addRule(fifty); b.addRule(ten); CHECK_EQ(a.total(), 130); CHECK_EQ(b.total(), 130); }
+HIDDEN("Không âm|Never negative") { Cart c; c.addItem(10, 1); c.addRule([](long) { return 50L; }); CHECK_EQ(c.total(), 0); }
+HIDDEN("Luật trả số âm|A rule that returns a negative") { Cart c; c.addItem(10, 1); c.addRule([](long) { return -5L; }); CHECK_EQ(c.total(), 10); }
 --- hints.vi
-- Giữ `std::map<std::string, Creator>`: `map` tự sắp theo tên.
-- `emplace` trả về một cặp, phần `second` cho biết có thêm được không.
-- Trong hàm `const` dùng `find`, không dùng `operator[]`.
+- Giữ một `std::vector<Rule>` và cộng dồn số tiền được giảm.
+- Truyền tổng gốc cho mọi luật, không truyền số đã giảm.
+- `std::max(0L, …)` xử lý cả luật âm lẫn tổng âm.
 --- hints.en
-- Keep a `std::map<std::string, Creator>`: a `map` sorts by name.
-- `emplace` returns a pair whose `second` says whether it was inserted.
-- In a `const` function use `find`, not `operator[]`.
+- Keep a `std::vector<Rule>` and add up the discounts.
+- Pass the original total to every rule, not the reduced one.
+- `std::max(0L, …)` handles both negative rules and a negative total.
 --- explain.vi
-Đây là nguyên tắc open/closed: thêm `Circle` không phải mở file của factory. Cái giá là lỗi gõ sai tên chỉ lộ ra khi chạy, nên nơi gọi phải kiểm tra `nullptr`.
+Thêm luật mới chỉ là một lambda ở nơi khác, `Cart` không phải mở ra. Interviewer thường hỏi tiếp: nếu có hai luật không được dùng chung thì sao? Khi đó cần một lớp chọn luật, và việc giữ `Cart` đơn giản sẽ có giá trị.
 --- explain.en
-This is the open/closed principle: adding `Circle` does not touch the factory's file. The price is that a misspelled name shows up only at run time, so callers must check for `nullptr`.
-
-=== sp-build-signal
-level: 5
-time: 35
-title.vi: Signal có kết nối tự gỡ
-title.en: A signal with self-removing connections
---- desc.vi
-Viết `Signal` và `Connection`:
-
-- `Connection c = signal.connect(f);` đăng ký hàm `f(int)`;
-- `signal.emit(v)` gọi mọi hàm đang kết nối theo thứ tự đăng ký;
-- khi `Connection` bị hủy hoặc gọi `disconnect()`, hàm đó không được gọi nữa;
-- `Connection` chỉ move được. `disconnect()` gọi nhiều lần vẫn an toàn;
-- hàm có thể tự gỡ mình hoặc gỡ hàm khác ngay trong lúc `emit`;
-- `Signal` có thể bị hủy trước `Connection`.
---- desc.en
-Write `Signal` and `Connection`:
-
-- `Connection c = signal.connect(f);` registers a function `f(int)`;
-- `signal.emit(v)` calls every connected function in registration order;
-- when a `Connection` is destroyed or `disconnect()` is called, its function is no longer called;
-- `Connection` is move-only, and calling `disconnect()` repeatedly is safe;
-- a function may disconnect itself or another one during `emit`;
-- the `Signal` may be destroyed before the `Connection`.
---- starter
-#include <functional>
-#include <iostream>
-#include <map>
-#include <memory>
-#include <utility>
-
-class Connection {
-public:
-    Connection() = default;
-    void disconnect() {}
-    // viết ở đây / write here
-};
-
-class Signal {
-public:
-    Connection connect(std::function<void(int)> f) { (void)f; return {}; }
-    void emit(int value) { (void)value; }
-    // viết ở đây / write here
-};
-
-int main() {
-    Signal s;
-    {
-        Connection c = s.connect([](int v) { std::cout << v << "\n"; });
-        s.emit(1);    // 1
-    }
-    s.emit(2);        // không in gì / prints nothing
-}
---- solution
-#include <functional>
-#include <iostream>
-#include <map>
-#include <memory>
-#include <utility>
-
-using Slots = std::map<int, std::function<void(int)>>;    // id tăng dần nên giữ đúng thứ tự đăng ký / growing ids keep the order
-
-class Connection {
-public:
-    Connection() = default;
-    Connection(std::weak_ptr<Slots> slots, int id) : slots_(std::move(slots)), id_(id) {}
-    Connection(Connection&& o) noexcept : slots_(std::move(o.slots_)), id_(o.id_) { o.slots_.reset(); }
-    Connection& operator=(Connection&& o) noexcept {
-        if (this != &o) {
-            disconnect();                                 // gỡ kết nối đang giữ / drop the current one first
-            slots_ = std::move(o.slots_);
-            id_ = o.id_;
-            o.slots_.reset();
-        }
-        return *this;
-    }
-    ~Connection() { disconnect(); }
-
-    void disconnect() {
-        if (auto s = slots_.lock()) s->erase(id_);        // Signal đã bị hủy thì thôi / nothing to do if the Signal is gone
-        slots_.reset();
-    }
-
-private:
-    std::weak_ptr<Slots> slots_;
-    int id_ = 0;
-};
-
-class Signal {
-public:
-    Connection connect(std::function<void(int)> f) {
-        slots_->emplace(next_, std::move(f));
-        return Connection(slots_, next_++);
-    }
-
-    void emit(int value) {
-        auto slots = slots_;                              // giữ sống nếu Signal bị hủy trong callback / survives if a callback destroys the Signal
-        Slots copy = *slots;                              // callback có thể sửa danh sách / callbacks may change the list
-        for (auto& [id, f] : copy)
-            if (slots->count(id)) f(value);               // bỏ qua hàm vừa bị gỡ / skip those just removed
-    }
-
-private:
-    std::shared_ptr<Slots> slots_ = std::make_shared<Slots>();
-    int next_ = 0;
-};
-
-int main() {
-    Signal s;
-    {
-        Connection c = s.connect([](int v) { std::cout << v << "\n"; });
-        s.emit(1);    // 1
-    }
-    s.emit(2);        // không in gì / prints nothing
-}
---- wrong
-#include <functional>
-#include <map>
-#include <memory>
-#include <utility>
-using Slots = std::map<int, std::function<void(int)>>;
-class Connection {
-public:
-    Connection() = default;
-    Connection(std::weak_ptr<Slots> s, int id) : slots_(std::move(s)), id_(id) {}
-    Connection(Connection&&) = default;
-    Connection& operator=(Connection&&) = default;
-    ~Connection() { disconnect(); }
-    void disconnect() { if (auto s = slots_.lock()) s->erase(id_); slots_.reset(); }
-private:
-    std::weak_ptr<Slots> slots_; int id_ = 0;
-};
-class Signal {
-public:
-    Connection connect(std::function<void(int)> f) { slots_->emplace(next_, std::move(f)); return Connection(slots_, next_++); }
-    void emit(int v) { Slots copy = *slots_; for (auto& p : copy) p.second(v); }
-private:
-    std::shared_ptr<Slots> slots_ = std::make_shared<Slots>(); int next_ = 0;
-};
---- tests
-#include <string>
-#include <type_traits>
-#include <vector>
-TEST("Gọi theo thứ tự đăng ký|Called in order") { Signal s; std::string out; auto a = s.connect([&](int v) { out += "a" + std::to_string(v); }); auto b = s.connect([&](int v) { out += "b" + std::to_string(v); }); s.emit(1); s.emit(2); CHECK_EQ(out, "a1b1a2b2"); }
-TEST("Hết khối thì tự gỡ|Removed when the block ends") { Signal s; int n = 0; { auto c = s.connect([&](int) { ++n; }); s.emit(0); } s.emit(0); CHECK_EQ(n, 1); }
-HIDDEN("Move giữ nguyên kết nối|Moving keeps the connection") { Signal s; int n = 0; Connection keep; { auto c = s.connect([&](int) { ++n; }); keep = std::move(c); } s.emit(0); CHECK_EQ(n, 1); keep.disconnect(); keep.disconnect(); s.emit(0); CHECK_EQ(n, 1); CHECK(!std::is_copy_constructible_v<Connection>); }
-HIDDEN("Gán đè thì gỡ kết nối cũ|Assignment drops the old one") { Signal s; int a = 0, b = 0; auto c = s.connect([&](int) { ++a; }); c = s.connect([&](int) { ++b; }); s.emit(0); CHECK_EQ(a, 0); CHECK_EQ(b, 1); }
-HIDDEN("Gỡ trong lúc emit|Disconnecting during emit") { Signal s; int self = 0, other = 0; Connection a, b; a = s.connect([&](int) { ++self; a.disconnect(); b.disconnect(); }); b = s.connect([&](int) { ++other; }); s.emit(0); s.emit(0); CHECK_EQ(self, 1); CHECK_EQ(other, 0); }
-HIDDEN("Signal bị hủy trước|The Signal dies first") { Connection c; { Signal s; c = s.connect([](int) {}); } c.disconnect(); CHECK(true); }
---- hints.vi
-- Đặt danh sách hàm trong một `shared_ptr` do `Signal` giữ; `Connection` giữ `weak_ptr` và một số id.
-- Trong `emit`, duyệt trên bản copy, và trước khi gọi thì kiểm tra id còn trong danh sách thật không.
-- Phép gán move phải gỡ kết nối đang giữ trước. Bản `= default` không làm việc đó.
---- hints.en
-- Keep the functions in a `shared_ptr` owned by `Signal`; `Connection` holds a `weak_ptr` and an id.
-- In `emit`, iterate over a copy, and before each call check that the id is still in the real list.
-- Move assignment must first drop the connection it holds. The `= default` version does not.
---- explain.vi
-Bài này gom gần hết những gì đã học: RAII, move, `weak_ptr`, iterator mất hiệu lực. Boost.Signals2 và Qt làm cùng ý tưởng.
-
-Khi hàm tự gỡ mình, bản copy giữ lambda sống cho tới hết `emit`. Nếu duyệt trực tiếp trên danh sách thật, lambda sẽ bị hủy trong lúc đang chạy.
---- explain.en
-This exercise combines most of what you have learned: RAII, moves, `weak_ptr` and iterator invalidation. Boost.Signals2 and Qt use the same idea.
-
-When a function disconnects itself, the copy keeps the lambda alive until `emit` ends. If you iterated over the real list, the lambda would be destroyed while running.
+A new rule is just a lambda somewhere else; `Cart` stays closed. A common follow-up: what if two rules must not be combined? Then you need something that picks rules, and having kept `Cart` simple pays off.

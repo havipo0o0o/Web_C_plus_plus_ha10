@@ -1,0 +1,416 @@
+=== ci-predict-crtp
+level: 1
+time: 10
+title.vi: Mỗi class một bộ đếm
+title.en: One counter per class
+--- desc.vi
+`Counted` là một class cha CRTP có biến `static`. Viết ra những gì chương trình in.
+--- desc.en
+`Counted` is a CRTP base with a `static` variable. Write down what the program prints.
+--- code
+#include <iostream>
+
+template <class T> struct Counted {
+    static inline int alive = 0;
+    Counted() { ++alive; }
+    Counted(const Counted&) { ++alive; }
+    ~Counted() { --alive; }
+};
+
+struct A : Counted<A> {};
+struct B : Counted<B> {};
+
+int main() {
+    A a1, a2;
+    B b;
+    {
+        A a3 = a1;
+        std::cout << A::alive << B::alive << " ";
+    }
+    std::cout << A::alive << B::alive << " ";
+    std::cout << sizeof(A) << "\n";
+}
+--- expected
+31 21 1
+--- hints.vi
+- `Counted<A>` và `Counted<B>` là hai kiểu khác nhau, nên có hai biến `alive`.
+- Copy cũng tạo ra một object mới.
+- Biến `static` không nằm trong object.
+--- hints.en
+- `Counted<A>` and `Counted<B>` are different types, so there are two `alive` variables.
+- A copy is a new object too.
+- A `static` variable is not stored in the object.
+--- explain.vi
+Nếu `Counted` là class thường, A và B sẽ dùng chung một bộ đếm. CRTP làm mỗi class con có bản riêng. `sizeof(A)` là 1 vì object rỗng vẫn cần một địa chỉ riêng. Quên copy constructor là lỗi kinh điển: bộ đếm sẽ xuống âm.
+--- explain.en
+If `Counted` were an ordinary class, A and B would share one counter. CRTP gives each derived class its own. `sizeof(A)` is 1 because even an empty object needs its own address. Forgetting the copy constructor is a classic bug: the counter would go negative.
+
+=== ci-fix-pimpl
+level: 3
+time: 20
+title.vi: Pimpl copy mà vẫn dính nhau
+title.en: Pimpl copies that stay connected
+--- desc.vi
+`Account` dùng Pimpl với `shared_ptr<Impl>` cho dễ copy. Nhưng nạp tiền vào bản copy thì bản gốc cũng tăng.
+
+Sửa để:
+
+- copy và gán tạo ra dữ liệu riêng;
+- tự gán an toàn;
+- move vẫn rẻ, không cấp phát;
+- `Impl` vẫn chỉ được định nghĩa **sau** class `Account`, như trong file .cpp.
+--- desc.en
+`Account` uses Pimpl with a `shared_ptr<Impl>` to make copying easy. But a deposit into the copy also shows up in the original.
+
+Fix it so that:
+
+- copying and assigning create separate data;
+- self-assignment is safe;
+- moving stays cheap, without allocation;
+- `Impl` is still defined only **after** the class `Account`, as in a .cpp file.
+--- starter
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+// ===== account.h =====
+class Account {
+public:
+    explicit Account(std::string owner);
+    void deposit(long amount);
+    long balance() const;
+    std::string owner() const;
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> p_;
+};
+
+// ===== account.cpp =====
+struct Account::Impl {
+    std::string owner;
+    long balance = 0;
+};
+
+Account::Account(std::string owner) : p_(std::make_shared<Impl>()) { p_->owner = std::move(owner); }
+void Account::deposit(long amount) { p_->balance += amount; }
+long Account::balance() const { return p_->balance; }
+std::string Account::owner() const { return p_->owner; }
+
+int main() {
+    Account a("an");
+    Account b = a;
+    b.deposit(50);
+    std::cout << a.balance() << " " << b.balance() << "\n";    // 0 50
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+// ===== account.h =====
+class Account {
+public:
+    explicit Account(std::string owner);
+    ~Account();
+    Account(const Account& o);
+    Account& operator=(const Account& o);
+    Account(Account&&) noexcept;
+    Account& operator=(Account&&) noexcept;
+
+    void deposit(long amount);
+    long balance() const;
+    std::string owner() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> p_;    // mỗi object một Impl / one Impl per object
+};
+
+// ===== account.cpp =====
+struct Account::Impl {
+    std::string owner;
+    long balance = 0;
+};
+
+Account::Account(std::string owner) : p_(std::make_unique<Impl>()) { p_->owner = std::move(owner); }
+Account::~Account() = default;                                                // ở đây Impl đã đầy đủ / Impl is complete here
+Account::Account(const Account& o) : p_(std::make_unique<Impl>(*o.p_)) {}     // copy nội dung, không copy con trỏ / copy the content
+Account& Account::operator=(const Account& o) {
+    p_ = std::make_unique<Impl>(*o.p_);                                       // tạo bản mới xong mới bỏ bản cũ / the new one is made first
+    return *this;
+}
+Account::Account(Account&&) noexcept = default;
+Account& Account::operator=(Account&&) noexcept = default;
+
+void Account::deposit(long amount) { p_->balance += amount; }
+long Account::balance() const { return p_->balance; }
+std::string Account::owner() const { return p_->owner; }
+
+int main() {
+    Account a("an");
+    Account b = a;
+    b.deposit(50);
+    std::cout << a.balance() << " " << b.balance() << "\n";    // 0 50
+}
+--- wrong
+#include <memory>
+#include <string>
+#include <utility>
+class Account {
+public:
+    explicit Account(std::string owner);
+    Account(const Account& o);
+    Account& operator=(const Account& o) = default;
+    void deposit(long amount);
+    long balance() const;
+    std::string owner() const;
+private:
+    struct Impl;
+    std::shared_ptr<Impl> p_;
+};
+struct Account::Impl { std::string owner; long balance = 0; };
+Account::Account(std::string owner) : p_(std::make_shared<Impl>()) { p_->owner = std::move(owner); }
+Account::Account(const Account& o) : p_(std::make_shared<Impl>(*o.p_)) {}
+void Account::deposit(long amount) { p_->balance += amount; }
+long Account::balance() const { return p_->balance; }
+std::string Account::owner() const { return p_->owner; }
+--- tests
+#include <type_traits>
+TEST("Bản copy tách riêng|Copies are separate") { Account a("an"); a.deposit(10); Account b = a; b.deposit(50); CHECK_EQ(a.balance(), 10); CHECK_EQ(b.balance(), 60); CHECK_EQ(b.owner(), "an"); }
+TEST("Gán cũng tách riêng|Assignment is separate too") { Account a("an"), b("binh"); b = a; b.deposit(5); CHECK_EQ(a.balance(), 0); CHECK_EQ(b.owner(), "an"); }
+HIDDEN("Tự gán|Self-assignment") { Account a("an"); a.deposit(7); Account& same = a; a = same; CHECK_EQ(a.balance(), 7); CHECK_EQ(a.owner(), "an"); }
+HIDDEN("Move rẻ|Cheap moves") { CHECK(std::is_nothrow_move_constructible_v<Account>); CHECK(std::is_nothrow_move_assignable_v<Account>); Account a("an"); a.deposit(3); Account b = std::move(a); CHECK_EQ(b.balance(), 3); Account c("x"); c = std::move(b); CHECK_EQ(c.balance(), 3); }
+--- hints.vi
+- Đổi sang `std::unique_ptr<Impl>` rồi viết copy constructor: `std::make_unique<Impl>(*o.p_)`.
+- Khai báo destructor và hai hàm move trong class, viết `= default` **sau** khi `Impl` được định nghĩa.
+- Phép gán: tạo `Impl` mới rồi mới thay cái cũ.
+--- hints.en
+- Switch to `std::unique_ptr<Impl>` and write the copy constructor: `std::make_unique<Impl>(*o.p_)`.
+- Declare the destructor and both moves in the class, and write `= default` **after** `Impl` is defined.
+- Assignment: create the new `Impl` before replacing the old one.
+--- explain.vi
+Đây là Rule of 5 trong thực tế: dùng `unique_ptr` mà cần copy thì phải tự viết. Nếu bỏ dòng `~Account()` trong class, compiler báo `incomplete type`, đúng lỗi mà interviewer hay hỏi.
+--- explain.en
+This is the Rule of 5 in practice: a class with a `unique_ptr` that needs copies must write them. Remove the `~Account()` line from the class and the compiler reports an `incomplete type`, exactly the error interviewers ask about.
+
+=== ci-write-guard
+level: 4
+time: 15
+title.vi: Scope guard
+title.en: A scope guard
+--- desc.vi
+Viết class template `ScopeGuard<F>`:
+
+- nhận một hàm, và gọi hàm đó **đúng một lần** khi object bị hủy, kể cả khi có exception;
+- `dismiss()`: hủy bỏ, không gọi nữa;
+- move được: guard cũ không gọi nữa. Không copy được.
+
+`ScopeGuard g([&] { ... });` phải tự suy ra kiểu.
+--- desc.en
+Write a class template `ScopeGuard<F>`:
+
+- it takes a function and calls it **exactly once** when the object is destroyed, even during an exception;
+- `dismiss()`: cancels, so it is not called any more;
+- it can be moved, after which the old guard no longer calls. It cannot be copied.
+
+`ScopeGuard g([&] { ... });` must deduce the type by itself.
+--- starter
+#include <iostream>
+#include <utility>
+
+template <class F>
+class ScopeGuard {
+public:
+    explicit ScopeGuard(F f) : f_(std::move(f)) {}
+    void dismiss() {}
+    // viết ở đây / write here
+
+private:
+    F f_;
+};
+
+int main() {
+    ScopeGuard g([] { std::cout << "clean up\n"; });
+    std::cout << "work\n";
+}
+--- solution
+#include <iostream>
+#include <utility>
+
+template <class F>
+class [[nodiscard]] ScopeGuard {
+public:
+    explicit ScopeGuard(F f) : f_(std::move(f)) {}
+    ScopeGuard(ScopeGuard&& o) noexcept : f_(std::move(o.f_)), on_(std::exchange(o.on_, false)) {}    // guard cũ thôi gọi / the old one stops
+    ScopeGuard(const ScopeGuard&) = delete;
+    ScopeGuard& operator=(const ScopeGuard&) = delete;
+    ~ScopeGuard() { if (on_) f_(); }
+    void dismiss() noexcept { on_ = false; }
+
+private:
+    F f_;
+    bool on_ = true;
+};
+
+int main() {
+    ScopeGuard g([] { std::cout << "clean up\n"; });
+    std::cout << "work\n";
+}
+--- wrong
+#include <utility>
+template <class F>
+class ScopeGuard {
+public:
+    explicit ScopeGuard(F f) : f_(std::move(f)) {}
+    ~ScopeGuard() { if (on_) f_(); }
+    void dismiss() { on_ = false; }
+private:
+    F f_; bool on_ = true;
+};
+--- tests
+#include <stdexcept>
+#include <type_traits>
+TEST("Gọi khi hết khối|Runs when the block ends") { int n = 0; { ScopeGuard g([&] { ++n; }); CHECK_EQ(n, 0); } CHECK_EQ(n, 1); }
+TEST("dismiss|dismiss") { int n = 0; { ScopeGuard g([&] { ++n; }); g.dismiss(); } CHECK_EQ(n, 0); }
+HIDDEN("Có exception|With an exception") { int n = 0; try { ScopeGuard g([&] { ++n; }); throw std::runtime_error("x"); } catch (const std::runtime_error&) {} CHECK_EQ(n, 1); }
+HIDDEN("Move chỉ gọi một lần|A move still runs once") { int n = 0; { ScopeGuard a([&] { ++n; }); ScopeGuard b(std::move(a)); CHECK_EQ(n, 0); } CHECK_EQ(n, 1); }
+HIDDEN("Không copy được|Not copyable") { auto f = [] {}; CHECK(!std::is_copy_constructible_v<ScopeGuard<decltype(f)>>); }
+--- hints.vi
+- Giữ thêm một biến `bool` cho biết còn phải gọi không.
+- Move constructor: `std::exchange(o.on_, false)`.
+- Xóa copy bằng `= delete`.
+--- hints.en
+- Keep a `bool` that says whether the call is still due.
+- Move constructor: `std::exchange(o.on_, false)`.
+- Remove copying with `= delete`.
+--- explain.vi
+Không dùng `std::function` nên không tốn heap và lời gọi được inline. `[[nodiscard]]` cảnh báo khi quên đặt tên: `ScopeGuard([&]{…});` bị hủy ngay. Hàm dọn dẹp không được ném exception, vì destructor là `noexcept`.
+--- explain.en
+There is no `std::function`, so no heap, and the call can be inlined. `[[nodiscard]]` warns when you forget a name: `ScopeGuard([&]{…});` is destroyed at once. The cleanup must not throw, because destructors are `noexcept`.
+
+=== ci-build-any-printable
+level: 5
+time: 35
+title.vi: Tự viết type erasure
+title.en: Build your own type erasure
+--- desc.vi
+Viết class `Printable` giữ được **mọi kiểu** có hàm `std::string text() const`, không cần kế thừa:
+
+- `Printable p = Dog{};` rồi `p.text()` gọi hàm của `Dog`;
+- copy sâu: sửa hay hủy bản gốc không ảnh hưởng bản copy;
+- copy từ một `Printable` **không const** không được bọc thêm một lớp;
+- move không gọi copy constructor của kiểu bên trong;
+- `p.get<T>()` trả về con trỏ tới giá trị nếu đúng kiểu `T`, ngược lại `nullptr`.
+--- desc.en
+Write a class `Printable` that holds **any type** with a `std::string text() const` function, without inheritance:
+
+- `Printable p = Dog{};` and then `p.text()` calls the function of `Dog`;
+- deep copy: changing or destroying the original does not affect the copy;
+- copying from a **non-const** `Printable` must not wrap it once more;
+- moving must not call the copy constructor of the type inside;
+- `p.get<T>()` returns a pointer to the value if the type is `T`, otherwise `nullptr`.
+--- starter
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+class Printable {
+public:
+    template <class T> Printable(T value) { (void)value; }
+    std::string text() const { return ""; }
+    template <class T> const T* get() const { return nullptr; }
+    // viết ở đây / write here
+};
+
+struct Dog { std::string text() const { return "dog"; } };
+
+int main() {
+    Printable p = Dog{};
+    std::cout << p.text() << "\n";    // dog
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+class Printable {
+    struct Concept {
+        virtual ~Concept() = default;
+        virtual std::string text() const = 0;
+        virtual std::unique_ptr<Concept> clone() const = 0;
+    };
+    template <class T> struct Model : Concept {
+        T value;
+        explicit Model(T v) : value(std::move(v)) {}
+        std::string text() const override { return value.text(); }
+        std::unique_ptr<Concept> clone() const override { return std::make_unique<Model>(value); }
+    };
+
+public:
+    template <class T> Printable(T value) : self_(std::make_unique<Model<T>>(std::move(value))) {}    // nhận theo giá trị / by value
+    Printable(const Printable& o) : self_(o.self_ ? o.self_->clone() : nullptr) {}
+    Printable& operator=(const Printable& o) { return *this = Printable(o); }
+    Printable(Printable&&) noexcept = default;
+    Printable& operator=(Printable&&) noexcept = default;
+
+    std::string text() const { return self_->text(); }
+    template <class T> const T* get() const {
+        auto* m = dynamic_cast<const Model<T>*>(self_.get());
+        return m ? &m->value : nullptr;
+    }
+
+private:
+    std::unique_ptr<Concept> self_;
+};
+
+struct Dog { std::string text() const { return "dog"; } };
+
+int main() {
+    Printable p = Dog{};
+    std::cout << p.text() << "\n";    // dog
+}
+--- wrong
+#include <memory>
+#include <string>
+#include <utility>
+class Printable {
+    struct Concept { virtual ~Concept() = default; virtual std::string text() const = 0; };
+    template <class T> struct Model : Concept { T value; explicit Model(T v) : value(std::move(v)) {} std::string text() const override { return value.text(); } };
+public:
+    template <class T> Printable(T value) : self_(std::make_shared<Model<T>>(value)) {}
+    std::string text() const { return self_->text(); }
+    template <class T> T* get() const { auto* m = dynamic_cast<Model<T>*>(self_.get()); return m ? &m->value : nullptr; }
+private:
+    std::shared_ptr<Concept> self_;
+};
+struct Dog { std::string text() const { return "dog"; } };
+--- tests
+#include <vector>
+struct Word { std::string s; std::string text() const { return s; } };
+struct Spy { int* copies; explicit Spy(int* c) : copies(c) {} Spy(const Spy& o) : copies(o.copies) { ++*copies; } Spy(Spy&&) = default; std::string text() const { return "spy"; } };
+TEST("Giữ nhiều kiểu|Holds different types") { std::vector<Printable> v; v.push_back(Dog{}); v.push_back(Word{"hi"}); std::string out; for (const auto& p : v) out += p.text() + ","; CHECK_EQ(out, "dog,hi,"); }
+TEST("get đúng kiểu|get with the right type") { Printable p = Word{"x"}; CHECK(p.get<Word>() != nullptr); CHECK_EQ(p.get<Word>()->s, "x"); CHECK(p.get<Dog>() == nullptr); }
+HIDDEN("Copy từ object không const|Copy of a non-const object") { Printable a = Word{"x"}; Printable b = a; CHECK_EQ(b.text(), "x"); CHECK(b.get<Word>() != nullptr); CHECK(b.get<Word>() != a.get<Word>()); }
+HIDDEN("Gán đè kiểu khác|Assigning another type") { Printable a = Word{"x"}; Printable b = Dog{}; a = b; CHECK_EQ(a.text(), "dog"); b = Word{"y"}; CHECK_EQ(a.text(), "dog"); CHECK_EQ(b.text(), "y"); Printable& same = a; a = same; CHECK_EQ(a.text(), "dog"); }
+HIDDEN("Move không copy|Moving does not copy") { int n = 0; Printable a = Spy(&n); CHECK_EQ(n, 0); Printable b = std::move(a); CHECK_EQ(n, 0); Printable c = b; CHECK_EQ(n, 1); CHECK_EQ(c.text(), "spy"); }
+--- hints.vi
+- Ba lớp: `Concept` (giao diện ảo có `text` và `clone`), `Model<T>` cài nó, và `Printable` giữ `unique_ptr<Concept>`.
+- Constructor nhận `T value` theo giá trị rồi `std::move` vào trong.
+- `get<T>()`: `dynamic_cast` sang `const Model<T>*`.
+--- hints.en
+- Three layers: `Concept` (a virtual interface with `text` and `clone`), `Model<T>` that implements it, and `Printable` holding a `unique_ptr<Concept>`.
+- The constructor takes `T value` by value and `std::move`s it inside.
+- `get<T>()`: `dynamic_cast` to `const Model<T>*`.
+--- explain.vi
+Nếu constructor nhận `T&&`, copy từ `Printable` không const sẽ chọn nhầm template và bọc `Printable` trong `Printable`. Nhận theo giá trị thì không, vì chuẩn cấm dùng template kiểu này để copy chính class đó.
+
+Bước tiếp theo mà interviewer có thể hỏi: tránh heap cho object nhỏ, bằng một buffer nằm ngay trong `Printable`, như `std::function` làm.
+--- explain.en
+If the constructor took `T&&`, copying a non-const `Printable` would pick the template and wrap a `Printable` in a `Printable`. Taking it by value avoids this, because the standard forbids using such a template to copy the class itself.
+
+The next step an interviewer may ask for: avoid the heap for small objects with a buffer inside `Printable`, as `std::function` does.

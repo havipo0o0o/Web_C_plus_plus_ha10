@@ -1,19 +1,17 @@
-# SOLID và design pattern
-@hook Interviewer không cần bạn thuộc 23 pattern. Họ muốn nghe bạn gặp vấn đề gì, vì sao chọn cách đó, và cái giá phải trả. Bài này tập trung vào những pattern hay dùng trong C++ và các bẫy về vòng đời object.
+# SOLID
+@hook Ai cũng đọc được năm cái tên. Interviewer chỉ tin khi bạn chỉ ra được đoạn code vi phạm, nói hậu quả là gì, rồi sửa nó. Bài này đi qua từng nguyên tắc theo đúng thứ tự đó, và nói cả lúc không nên áp dụng.
 
 ## 1. Định nghĩa và cách hoạt động
 
-**SOLID** là năm nguyên tắc để code dễ thay đổi:
+**SOLID** là năm nguyên tắc có chung một mục đích: khi yêu cầu thay đổi, số chỗ phải sửa là ít nhất.
 
-| Chữ | Nguyên tắc | Nói đơn giản |
-|---|---|---|
-| **S** | Single responsibility | mỗi class chỉ có một lý do để sửa |
-| **O** | Open/closed | thêm tính năng bằng code mới, ít sửa code cũ |
-| **L** | Liskov substitution | class con dùng được ở mọi nơi cần class cha, không phá lời hứa của cha |
-| **I** | Interface segregation | nhiều giao diện nhỏ hơn một giao diện to |
-| **D** | Dependency inversion | phụ thuộc vào giao diện, không vào class cụ thể |
-
-**Design pattern** là tên gọi chung cho lời giải của những vấn đề hay lặp lại.
+| Chữ | Nguyên tắc | Nói đơn giản | Dấu hiệu vi phạm |
+|---|---|---|---|
+| **S** | Single responsibility | mỗi class chỉ có một lý do để sửa | tên class có "Manager", "And", hoặc sửa giao diện lại đụng tính tiền |
+| **O** | Open/closed | thêm tính năng bằng code mới, ít sửa code cũ | `switch` theo kiểu lặp lại ở nhiều nơi |
+| **L** | Liskov substitution | class con thay được class cha mà không phá lời hứa | class con ném "không hỗ trợ", nơi dùng phải `dynamic_cast` |
+| **I** | Interface segregation | nhiều giao diện nhỏ hơn một giao diện to | class phải viết hàm rỗng cho đủ |
+| **D** | Dependency inversion | phụ thuộc vào giao diện, không vào class cụ thể | không test được nếu thiếu DB hay mạng thật |
 
 ```diagram dependency-inversion
 1. `OrderService` tự tạo `MySqlStore`: muốn đổi hay test đều phải sửa nó.
@@ -22,120 +20,149 @@
 4. Khi test, truyền bản giả vào. `OrderService` không biết và không cần sửa.
 ```
 
+### S: một lý do để sửa
+
+"Một trách nhiệm" không có nghĩa là một hàm. Hãy hỏi: **ai sẽ yêu cầu sửa class này?** Nếu kế toán muốn đổi cách tính thuế và nhóm giao diện muốn đổi cách in đều phải sửa cùng một class `Invoice`, thì nó có hai lý do để đổi. Tách phần tính và phần in.
+
+### O: thêm kiểu mới mà không sửa nơi dùng
+
 ```cpp run
 #include <iostream>
 #include <memory>
-#include <string>
 #include <vector>
 
-struct Store {                                   // giao diện
-    virtual ~Store() = default;
-    virtual void save(const std::string& order) = 0;
+struct Discount {                                 // điểm mở rộng
+    virtual ~Discount() = default;
+    virtual double apply(double price) const = 0;
+};
+struct Percent : Discount {
+    double p;
+    explicit Percent(double x) : p(x) {}
+    double apply(double price) const override { return price * (1 - p / 100); }
+};
+struct Fixed : Discount {                         // thêm sau, không sửa total()
+    double amount;
+    explicit Fixed(double x) : amount(x) {}
+    double apply(double price) const override { return price > amount ? price - amount : 0; }
 };
 
-class OrderService {
-public:
-    explicit OrderService(Store& store) : store_(store) {}   // truyền vào, không tự tạo
-    void place(const std::string& item) { store_.save("order:" + item); }
-private:
-    Store& store_;
-};
-
-struct FakeStore : Store {                       // dùng khi test
-    std::vector<std::string> saved;
-    void save(const std::string& order) override { saved.push_back(order); }
-};
+double total(double price, const std::vector<std::unique_ptr<Discount>>& rules) {
+    for (const auto& r : rules) price = r->apply(price);
+    return price;
+}
 
 int main() {
-    FakeStore fake;
-    OrderService service(fake);
-    service.place("book");
-    std::cout << fake.saved.size() << " " << fake.saved[0] << "\n";
+    std::vector<std::unique_ptr<Discount>> rules;
+    rules.push_back(std::make_unique<Percent>(10));
+    rules.push_back(std::make_unique<Fixed>(15));
+    std::cout << total(200, rules) << "\n";       // 200 -> 180 -> 165
 }
 ```
 ```output
-1 order:book
+165
 ```
 
-### Singleton kiểu Meyers
+Không class nào "đóng" với mọi thay đổi. Bạn chọn **một hướng** hay thay đổi nhất rồi mở theo hướng đó.
+
+### L: hợp đồng, không phải hình học
+
+Class cha hứa ba thứ: điều kiện đầu vào, kết quả đầu ra, và điều luôn đúng về object. Class con **không được đòi nhiều hơn, không được đảm bảo ít hơn**.
 
 ```cpp run
 #include <iostream>
 
-class Config {
-public:
-    static Config& instance() {
-        static Config c;               // tạo ở lần gọi đầu, an toàn đa luồng từ C++11
-        return c;
-    }
-    Config(const Config&) = delete;
-    Config& operator=(const Config&) = delete;
-    int volume = 5;
-private:
-    Config() { std::cout << "created\n"; }
+struct Rectangle {
+    virtual ~Rectangle() = default;
+    virtual void setWidth(int w) { w_ = w; }
+    virtual void setHeight(int h) { h_ = h; }
+    int area() const { return w_ * h_; }
+protected:
+    int w_ = 0, h_ = 0;
+};
+struct Square : Rectangle {                       // giữ hai cạnh bằng nhau
+    void setWidth(int w) override { w_ = h_ = w; }
+    void setHeight(int h) override { w_ = h_ = h; }
 };
 
+int stretch(Rectangle& r) {                       // tin rằng hai cạnh độc lập
+    r.setWidth(5);
+    r.setHeight(4);
+    return r.area();
+}
+
 int main() {
-    Config::instance().volume = 7;
-    std::cout << Config::instance().volume << "\n";
+    Rectangle r;
+    Square s;
+    std::cout << stretch(r) << " " << stretch(s) << "\n";
 }
 ```
 ```output
-created
-7
+20 16
 ```
 
-### Bên dưới: cái giá của sự linh hoạt
+Mọi thứ biên dịch được, không cảnh báo nào. Compiler kiểm tra **chữ ký**, không kiểm tra **lời hứa**.
 
-Giao diện bằng hàm ảo thêm một con trỏ vtable cho mỗi object và một lần gọi gián tiếp, khó inline. Thường không đáng kể. Trong vòng lặp nóng, hãy cân nhắc chọn kiểu lúc biên dịch bằng template, hoặc `std::variant`.
+### I và D: giao diện thuộc về bên dùng
+
+Giao diện nên do **bên cần dùng** định nghĩa, và chỉ gồm những hàm bên đó cần. `OrderService` cần đúng một hàm `save`, vậy `Store` chỉ có `save`, dù MySQL có cả trăm chức năng khác. Làm vậy thì bản giả khi test chỉ dài vài dòng.
+
+### Bên dưới: cái giá
+
+- Mỗi giao diện ảo: thêm một con trỏ vtable (8 byte trên máy 64 bit) cho mỗi object, và lời gọi gián tiếp thường không inline được.
+- Mỗi lớp tách ra: thêm một file để người đọc phải mở.
+- Dependency inversion giúp **biên dịch nhanh hơn**: nơi dùng chỉ `#include` giao diện, nên sửa `MySqlStore` không phải biên dịch lại nó.
+
+Khi kiểu đã biết lúc biên dịch, có thể đảo phụ thuộc bằng template (`template <class Store>`) mà không tốn lời gọi ảo.
 
 ## 2. Cách dùng và lưu ý
 
-- **Factory**: nơi gọi không cần biết class cụ thể. Trả về `std::unique_ptr<Base>`.
-- **Strategy**: đổi thuật toán khi đang chạy. Trong C++ hiện đại, thường chỉ cần `std::function`.
-- **Observer**: báo cho nhiều bên khi có sự kiện.
-- **RAII, pimpl, CRTP**: pattern riêng của C++, hay được hỏi hơn cả sách GoF.
-- Chỉ thêm pattern khi có vấn đề thật. Một `if` rõ ràng tốt hơn một factory có đúng một class.
+- Bắt đầu bằng code đơn giản. Khi phải sửa **lần thứ hai hoặc thứ ba** theo cùng một hướng, hãy tách.
+- Truyền phụ thuộc qua **constructor**: nhìn chữ ký là biết class cần gì, và object tạo xong là dùng được.
+- Chọn cách giữ: tham chiếu nếu nơi khác sở hữu và sống lâu hơn, `unique_ptr` nếu class này sở hữu, `shared_ptr` chỉ khi thật sự dùng chung.
 
-### Lỗi 1: observer trỏ tới object đã hủy
+### Lỗi 1: tự tạo phụ thuộc trong thân hàm
 
-Danh sách giữ con trỏ thô, người nghe bị hủy mà quên gỡ: lần báo sau là use-after-free. Cho người nghe giữ một object kết nối kiểu RAII tự gỡ khi hủy, hoặc giữ `weak_ptr` và `lock()` trước khi gọi.
+```cpp bad
+void OrderService::place(const Order& o) {
+    MySqlStore store("prod-db:3306");             // không thay được khi test
+    if (std::time(nullptr) % 86400 < 3600) return;   // phụ thuộc giờ thật
+    store.save(o);
+}
+```
 
-### Lỗi 2: sửa danh sách trong lúc đang báo
+Đồng hồ, số ngẫu nhiên, file, mạng đều là phụ thuộc. Hãy truyền chúng vào như truyền DB.
 
-Người nghe tự gỡ mình ngay trong callback làm iterator mất hiệu lực. Duyệt trên bản copy.
+### Lỗi 2: tham chiếu tới phụ thuộc đã hủy
 
-### Lỗi 3: vi phạm Liskov
+Class giữ `Store&` nhưng `Store` bị hủy trước: use-after-free. Trong `main`, khai báo phụ thuộc **trước**, bên dùng **sau**, vì biến cục bộ hủy theo thứ tự ngược lại.
 
-Ví dụ kinh điển: `Square` kế thừa `Rectangle`, và `setWidth` âm thầm đổi cả chiều cao. Code đang đúng với `Rectangle` sẽ sai. "Là một" trong toán không có nghĩa là kế thừa được trong code.
+### Lỗi 3: giao diện cho đúng một class
 
-### Lỗi 4: singleton ở khắp nơi
+`IUserService` chỉ có một `UserService`, không test nào thay nó, và không ai định thay. Đó là thêm file mà không mua được gì.
 
-Phụ thuộc bị giấu, test ảnh hưởng lẫn nhau, và thứ tự hủy dễ sai. Tạo một object trong `main` rồi truyền xuống.
+### Lỗi 4: hiểu O là "cấm sửa code cũ"
+
+Sửa lỗi và đơn giản hóa code cũ vẫn là việc phải làm. Nguyên tắc này nói về cách **thêm biến thể mới**.
 
 ## 3. So sánh
 
-| | Vấn đề giải quyết | Cách làm trong C++ hiện đại |
-|---|---|---|
-| Factory | tạo object mà không biết class cụ thể | hàm trả `unique_ptr`, map tên → hàm tạo |
-| Strategy | đổi cách làm khi đang chạy | `std::function`, hoặc template |
-| Observer | báo cho nhiều bên | signal/slot, kết nối RAII |
-| Decorator | thêm hành vi mà không sửa class | bọc quanh cùng một giao diện |
-| Adapter | dùng thư viện có giao diện khác | class bọc |
-| Visitor | thêm phép toán cho một nhóm kiểu cố định | `std::variant` với `std::visit` |
-| Pimpl | giảm phụ thuộc biên dịch, giữ ABI | `unique_ptr<Impl>` |
+| | Dependency inversion | Dependency injection | Service locator |
+|---|---|---|---|
+| Là gì | nguyên tắc | kỹ thuật truyền từ ngoài vào | hỏi một nơi toàn cục để lấy |
+| Phụ thuộc | hướng về giao diện | thấy ở constructor | bị giấu trong thân hàm |
+| Test | dễ | dễ | phải dựng lại trạng thái toàn cục |
 
 | | Kế thừa | Ghép object (composition) |
 |---|---|---|
 | Quan hệ | là một | có một |
-| Độ dính | chặt, lúc biên dịch | lỏng, đổi được khi chạy |
-| Dùng khi | cần đa hình thật sự | mọi trường hợp còn lại |
+| Độ dính | chặt, cố định lúc biên dịch | lỏng, đổi được khi chạy |
+| Dùng khi | cần đa hình và giữ được lời hứa của cha | mọi trường hợp còn lại |
 
-| | Dependency injection | Singleton |
+| Truyền phụ thuộc bằng | Hợp khi | Cái giá |
 |---|---|---|
-| Phụ thuộc | thấy ở constructor | bị giấu trong thân hàm |
-| Test | truyền bản giả | khó thay |
-| Giá | phải truyền qua nhiều lớp | |
+| giao diện ảo | chọn lúc chạy, cần bản giả khi test | lời gọi ảo |
+| template | biết lúc biên dịch, vòng lặp nóng | code nằm ở header, biên dịch lâu |
+| `std::function` | chỉ cần một hành vi | có thể cấp phát heap |
 
 ## 4. Câu hỏi phỏng vấn
 
@@ -144,6 +171,8 @@ Phụ thuộc bị giấu, test ảnh hưởng lẫn nhau, và thứ tự hủy 
 Là năm nguyên tắc thiết kế: mỗi class một trách nhiệm; mở để mở rộng, đóng với sửa đổi; class con thay được class cha; giao diện nhỏ gọn; và phụ thuộc vào giao diện thay vì class cụ thể. Mục đích chung là khi yêu cầu đổi thì phải sửa ít chỗ. Em hay dùng nhất là nguyên tắc đầu và nguyên tắc cuối.
 @detail
 Hãy chuẩn bị một ví dụ của chính bạn cho ít nhất hai nguyên tắc. Interviewer gần như luôn hỏi tiếp "ví dụ?".
+
+Cách kể gọn: *trước đây class X làm cả A và B; mỗi lần đổi A thì hỏng B; em tách ra; từ đó sửa A không phải test lại B*.
 @follow Dependency inversion khác dependency injection thế nào? :: Inversion là nguyên tắc: phụ thuộc vào giao diện. Injection là kỹ thuật: truyền phụ thuộc từ ngoài vào, thường qua constructor.
 @trap Đọc thuộc năm cái tên mà không có ví dụ.
 @key
@@ -151,30 +180,33 @@ Hãy chuẩn bị một ví dụ của chính bạn cho ít nhất hai nguyên t
 - mục đích: dễ thay đổi
 - ví dụ của mình
 
-### [sp-singleton] [fresher] Viết Singleton an toàn đa luồng trong C++.
+### [so-srp] [fresher] Làm sao biết một class đang có quá nhiều trách nhiệm?
 @short
-Em dùng kiểu Meyers: hàm static trả về tham chiếu tới một biến static cục bộ. Từ C++11, việc khởi tạo biến này an toàn khi nhiều thread cùng gọi. Constructor để private, copy và gán thì xóa. Nó chỉ an toàn lúc tạo; dữ liệu bên trong vẫn phải tự đồng bộ.
+Em hỏi: những ai sẽ yêu cầu sửa class này. Nếu có hai nhóm người với hai lý do khác nhau, ví dụ cách tính tiền và cách in hóa đơn, thì nên tách. Dấu hiệu khác là các hàm chia thành nhóm, mỗi nhóm chỉ dùng một phần biến, hoặc test một việc nhỏ mà phải dựng cả DB.
 @detail
-Không cần double-checked locking tự viết. Bản cũ không dùng atomic là sai vì lệnh có thể bị đổi thứ tự.
-@follow Nhược điểm của singleton? :: Là trạng thái toàn cục: phụ thuộc bị giấu, khó test, và có thể bị dùng sau khi đã hủy lúc chương trình thoát.
-@trap Viết if (!p) p = new … không có đồng bộ.
+Tách quá nhỏ cũng có hại: một thay đổi phải mở mười file. Mục tiêu là những thứ **thay đổi cùng nhau thì ở cùng nhau**, tức là cohesion cao.
+@follow Class 1000 dòng có chắc là vi phạm không? :: Không chắc. Một parser dài nhưng chỉ có một lý do để đổi vẫn ổn. Độ dài chỉ là gợi ý để xem lại.
+@trap "Mỗi class chỉ nên có một hàm."
 @key
-- static cục bộ
-- C++11 an toàn khi khởi tạo
-- private, delete copy
-- dữ liệu vẫn cần khóa
+- một lý do để sửa
+- ai yêu cầu sửa
+- cohesion
+- không tách quá nhỏ
 
-### [sp-factory] [junior] Factory pattern là gì? Trong C++ nên trả về kiểu gì?
+### [so-dip] [junior] Vì sao inject phụ thuộc giúp code dễ test?
 @short
-Là hàm hoặc class chuyên tạo object, để nơi gọi chỉ biết giao diện mà không biết class cụ thể. Em trả về unique_ptr của class cha, vì nó nói rõ người gọi sở hữu object, và chuyển sang shared_ptr được nếu cần. Class cha phải có destructor ảo.
+Vì class không tự tạo DB, mạng hay đồng hồ nữa, mà nhận qua constructor dưới dạng giao diện. Khi test, em truyền một bản giả lưu trong bộ nhớ, nên test chạy nhanh, không cần server, và ép được các tình huống khó như mất kết nối. Khi chạy thật, main truyền bản thật vào.
 @detail
-Bản mở rộng: map từ tên sang hàm tạo, để module mới tự đăng ký mà không sửa factory.
-@follow Khi nào không cần factory? :: Khi chỉ có một class và không định thay. Lúc đó make_unique trực tiếp dễ đọc hơn.
-@trap Trả về con trỏ thô mà không nói ai phải xóa.
+Nơi duy nhất biết class cụ thể nên là gần `main`, hay gọi là *composition root*.
+
+Trong C++ phải nói rõ ai sở hữu: nhận `Store&` thì `Store` phải sống lâu hơn; nhận `unique_ptr<Store>` thì class này sở hữu.
+@follow Không muốn lời gọi ảo thì làm sao? :: Dùng template: `OrderService<Store>`. Kiểu chọn lúc biên dịch, inline được, đổi lại code phải nằm trong header và mỗi kiểu sinh ra một bản.
+@trap Quên nói vòng đời của phụ thuộc được truyền vào.
 @key
-- tách việc tạo
-- unique_ptr của lớp cha
-- destructor ảo
+- truyền qua constructor
+- bản giả khi test
+- main chọn class thật
+- ai sở hữu
 
 ### [sp-composition] [junior] Vì sao nói "ưu tiên composition hơn inheritance"?
 @short
@@ -187,19 +219,6 @@ Ví dụ: kế thừa `std::vector` để thêm một hàm là không nên, vì 
 - ràng buộc chặt
 - đổi lúc chạy
 - kế thừa để có đa hình, không phải lấy lại code
-
-### [sp-observer] [middle] Cài Observer trong C++ cần chú ý gì?
-@short
-Vấn đề chính là vòng đời: người nghe có thể bị hủy trước, và con trỏ thô trong danh sách thành dangling. Em trả về một object kết nối kiểu RAII, tự gỡ khi bị hủy, hoặc giữ weak_ptr và lock trước khi gọi. Ngoài ra callback có thể tự gỡ mình, nên phải duyệt trên bản copy, và nếu nhiều thread thì không giữ khóa khi gọi callback.
-@detail
-Subject cũng có thể bị hủy trước người nghe, nên object kết nối phải giữ `weak_ptr` tới danh sách, không phải con trỏ thô.
-@follow Vì sao không giữ shared_ptr tới người nghe? :: Vì khi đó danh sách giữ người nghe sống mãi, và nếu người nghe cũng giữ subject thì thành vòng tham chiếu, gây leak.
-@trap Chỉ vẽ sơ đồ class mà không nhắc tới vòng đời.
-@key
-- vòng đời, dangling
-- kết nối RAII, weak_ptr
-- duyệt bản copy
-- không giữ khóa khi gọi
 
 ### [sp-liskov] [middle] Cho ví dụ vi phạm Liskov và cách sửa.
 @short
@@ -216,18 +235,35 @@ Quy tắc: class con không được đòi hỏi nhiều hơn và không đượ
 - tách giao diện
 - không đòi thêm, không hứa ít
 
-### [sp-virtual-template] [senior] Khi nào chọn giao diện ảo, template, hay std::variant để có đa hình?
+### [so-ocp] [middle] Thấy một switch theo loại object ở nhiều nơi, bạn làm gì?
 @short
-Giao diện ảo khi tập kiểu mở, cần thêm kiểu mới hoặc nạp plugin khi đang chạy. Template khi kiểu biết lúc biên dịch và cần tốc độ, đổi lại code nằm trong header và biên dịch lâu. variant khi tập kiểu đóng và nhỏ: không cấp phát heap, và compiler báo nếu quên xử lý một kiểu. std::function khi chỉ cần đúng một hành vi.
+Nếu hay thêm loại mới, em chuyển phần khác nhau thành hàm ảo trong từng class, để thêm loại chỉ là thêm một class. Nếu các loại cố định mà hay thêm phép tính mới, em giữ kiểu đóng bằng enum class hoặc variant, vì compiler báo chỗ quên xử lý. Còn nếu switch chỉ có một chỗ và ít đổi thì em để yên.
 @detail
-Đây là *expression problem*: hàm ảo dễ thêm **kiểu**, khó thêm **phép toán**. `variant` với `visit` thì ngược lại.
-@follow Đổi từ hàm ảo sang variant có luôn nhanh hơn không? :: Không. Lợi chính là dữ liệu nằm liền nhau trong vector. Nếu các kiểu chênh cỡ nhiều thì variant phí bộ nhớ vì phải bằng kiểu lớn nhất. Phải đo.
-@trap Mặc định một cách cho mọi bài toán.
+Điểm mấu chốt là hướng thay đổi: thêm **kiểu** thì dùng hàm ảo, thêm **phép toán** thì dùng `variant` và `visit`.
+
+Với `switch` trên `enum class`, bỏ nhánh `default` để `-Wswitch` cảnh báo khi thêm giá trị mới mà quên xử lý.
+@follow Vì sao không làm sẵn điểm mở rộng cho mọi thứ? :: Vì đoán sai hướng thì vừa tốn công vừa khó đọc hơn, và khi yêu cầu thật đến vẫn phải sửa. Chờ thấy thay đổi thật rồi mới tách.
+@trap Mọi switch đều xấu.
 @key
-- tập kiểu mở, đóng
-- lúc chạy, lúc biên dịch
-- heap, inline
-- expression problem
+- hướng thay đổi nào
+- hàm ảo khi thêm kiểu
+- variant khi thêm phép toán
+- không đoán trước
+
+### [so-isp] [middle] Interface segregation giúp gì cụ thể trong C++?
+@short
+Ba điều. Class cài đặt không phải viết hàm rỗng cho những thứ nó không làm. Bản giả khi test ngắn lại. Và nơi dùng ít phụ thuộc hơn nên ít phải biên dịch lại khi giao diện thêm hàm. Một class C++ kế thừa được nhiều giao diện thuần ảo, nên tách ra không mất khả năng gì.
+@detail
+Ví dụ `Printer` có `print`, `scan`, `fax`. Máy in rẻ tiền phải ném lỗi ở `scan`, vậy là vi phạm luôn Liskov. Tách thành `Printer` và `Scanner`, máy đa năng cài cả hai.
+
+Mỗi giao diện kế thừa thêm thường tốn thêm một con trỏ vtable trong object.
+@follow Tách tới mức mỗi giao diện một hàm thì sao? :: Nếu bên dùng chỉ cần một hàm thì `std::function` gọn hơn. Còn những hàm luôn được dùng cùng nhau thì nên ở cùng một giao diện.
+@trap Chỉ nói "chia nhỏ cho dễ nhìn".
+@key
+- không viết hàm rỗng
+- bản giả ngắn
+- ít biên dịch lại
+- kế thừa nhiều giao diện
 
 ### [sp-legacy] [senior] Bạn nhận một class 5000 dòng không có test. Bạn làm gì?
 @short
@@ -244,24 +280,37 @@ Nhìn lịch sử git để biết phần nào hay đổi và hay lỗi.
 - tách phụ thuộc
 - ưu tiên chỗ hay đổi
 
+### [so-overdo] [senior] Khi nào áp dụng SOLID lại làm code tệ đi?
+@short
+Khi trừu tượng hóa trước khi có nhu cầu: giao diện chỉ có một class, factory tạo đúng một kiểu, hay chia nhỏ tới mức muốn hiểu một luồng phải mở mười file. Trong vòng lặp nóng, lời gọi ảo còn cản inline và làm dữ liệu rải rác. Em giữ code thẳng trước, và chỉ tách khi có thay đổi thật hoặc cần để test.
+@detail
+Câu hỏi để quyết định: *lớp này giúp tôi tránh được thay đổi nào đã từng xảy ra, hoặc test nào không viết được nếu thiếu nó?* Không trả lời được thì chưa cần.
+@follow Làm sao tách mà không mất tốc độ? :: Đặt ranh giới ảo ở mức thô, ví dụ một lời gọi cho cả mảng thay vì cho từng phần tử, hoặc dùng template ở phần nóng.
+@trap Coi SOLID là luật phải tuân theo ở mọi nơi.
+@key
+- giao diện một class
+- quá nhiều lớp
+- lời gọi ảo ở vòng lặp nóng
+- tách khi có nhu cầu thật
+
 ## 5. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 
-1. SOLID là để giảm số chỗ phải sửa; luôn kèm ví dụ.
-2. Phụ thuộc vào giao diện và truyền từ ngoài vào.
-3. Singleton: static cục bộ; chỉ khởi tạo là an toàn.
-4. Observer: chú ý vòng đời và duyệt trên bản copy.
-5. Nói được khi nào **không** cần pattern.
+1. Mục đích chung của SOLID: yêu cầu đổi thì sửa ít chỗ.
+2. S: hỏi "ai sẽ yêu cầu sửa class này?".
+3. L: không đòi nhiều hơn, không hứa ít hơn class cha. Compiler không kiểm tra giúp.
+4. D: giao diện do bên dùng định nghĩa, truyền qua constructor, nói rõ ai sở hữu.
+5. Nói được khi nào **không** cần tách.
 
 **Nói bằng tiếng Anh**
 
 | Thuật ngữ | Đọc gần giống | Câu mẫu |
 |---|---|---|
-| responsibility | ri-xpon-xơ-BÍ-li-ti | This class has a single responsibility. |
-| dependency injection | đi-PEN-đừn-xi in-DÉC-shừn | I use dependency injection to make it testable. |
+| responsibility | ri-xpon-xơ-BÍ-li-ti | This class has more than one reason to change. |
+| dependency injection | đi-PEN-đừn-xi in-DÉC-shừn | I inject the clock so I can test it. |
 | to decouple | đi-CÁP-pồ | The interface decouples the two modules. |
-| trade-off | TRÊY-đof | The trade-off is one more level of indirection. |
-| over-engineering | âu-vờ en-dờ-NIA-rinh | A factory here would be over-engineering. |
+| to violate | VAI-ơ-lết | Square violates the Liskov principle here. |
+| over-engineering | âu-vờ en-dờ-NIA-rinh | One interface per class would be over-engineering. |
 
-**Đọc thêm:** [Core Guidelines: Classes](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-class) · [Core Guidelines: Interfaces](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-interfaces) · [Refactoring Guru: Design patterns](https://refactoring.guru/design-patterns)
+**Đọc thêm:** [Core Guidelines: Classes](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-class) · [Core Guidelines: Interfaces](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-interfaces)

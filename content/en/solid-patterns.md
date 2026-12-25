@@ -1,19 +1,17 @@
-# SOLID and design patterns
-@hook Interviewers do not need you to recite 23 patterns. They want to hear what problem you had, why you chose that solution and what it cost. This lesson focuses on the patterns used most in C++ and their object lifetime traps.
+# SOLID
+@hook Everybody can recite the five names. Interviewers believe you only when you can point at code that breaks a principle, say what it costs, and fix it. This lesson goes through each one in that order, and also says when not to bother.
 
 ## 1. Definition and how it works
 
-**SOLID** is five principles that keep code easy to change:
+**SOLID** is five principles with one goal: when a requirement changes, as few places as possible need editing.
 
-| Letter | Principle | In plain words |
-|---|---|---|
-| **S** | Single responsibility | each class has one reason to change |
-| **O** | Open/closed | add features with new code, touching little old code |
-| **L** | Liskov substitution | a derived class works wherever the base is expected, without breaking its promises |
-| **I** | Interface segregation | several small interfaces beat one big one |
-| **D** | Dependency inversion | depend on interfaces, not on concrete classes |
-
-A **design pattern** is a shared name for the solution to a recurring problem.
+| Letter | Principle | In plain words | Sign that it is broken |
+|---|---|---|---|
+| **S** | Single responsibility | each class has one reason to change | "Manager" or "And" in the name, or a UI change that touches billing |
+| **O** | Open/closed | add features with new code, touching little old code | the same `switch` on a type in many places |
+| **L** | Liskov substitution | a derived class replaces its base without breaking promises | a derived class throws "not supported", callers need `dynamic_cast` |
+| **I** | Interface segregation | several small interfaces beat one big one | a class has to write empty functions |
+| **D** | Dependency inversion | depend on interfaces, not on concrete classes | no test runs without a real database or network |
 
 ```diagram dependency-inversion
 1. `OrderService` creates its own `MySqlStore`: changing or testing it means editing it.
@@ -22,120 +20,149 @@ A **design pattern** is a shared name for the solution to a recurring problem.
 4. In tests, pass a fake. `OrderService` does not know and does not change.
 ```
 
+### S: one reason to change
+
+"One responsibility" does not mean one function. Ask: **who will request changes to this class?** If accounting wants a new tax rule, the UI team wants a new print layout, and both edit the same `Invoice` class, it has two reasons to change. Split the calculation from the printing.
+
+### O: a new type without touching the caller
+
 ```cpp run
 #include <iostream>
 #include <memory>
-#include <string>
 #include <vector>
 
-struct Store {                                   // the interface
-    virtual ~Store() = default;
-    virtual void save(const std::string& order) = 0;
+struct Discount {                                 // the extension point
+    virtual ~Discount() = default;
+    virtual double apply(double price) const = 0;
+};
+struct Percent : Discount {
+    double p;
+    explicit Percent(double x) : p(x) {}
+    double apply(double price) const override { return price * (1 - p / 100); }
+};
+struct Fixed : Discount {                         // added later, total() is untouched
+    double amount;
+    explicit Fixed(double x) : amount(x) {}
+    double apply(double price) const override { return price > amount ? price - amount : 0; }
 };
 
-class OrderService {
-public:
-    explicit OrderService(Store& store) : store_(store) {}   // injected, not created here
-    void place(const std::string& item) { store_.save("order:" + item); }
-private:
-    Store& store_;
-};
-
-struct FakeStore : Store {                       // used in tests
-    std::vector<std::string> saved;
-    void save(const std::string& order) override { saved.push_back(order); }
-};
+double total(double price, const std::vector<std::unique_ptr<Discount>>& rules) {
+    for (const auto& r : rules) price = r->apply(price);
+    return price;
+}
 
 int main() {
-    FakeStore fake;
-    OrderService service(fake);
-    service.place("book");
-    std::cout << fake.saved.size() << " " << fake.saved[0] << "\n";
+    std::vector<std::unique_ptr<Discount>> rules;
+    rules.push_back(std::make_unique<Percent>(10));
+    rules.push_back(std::make_unique<Fixed>(15));
+    std::cout << total(200, rules) << "\n";       // 200 -> 180 -> 165
 }
 ```
 ```output
-1 order:book
+165
 ```
 
-### The Meyers singleton
+No class is closed against every change. You pick the **one direction** that changes most and open that.
+
+### L: a contract, not geometry
+
+A base class promises three things: what it needs as input, what it delivers, and what is always true about the object. A derived class **must not demand more, nor guarantee less**.
 
 ```cpp run
 #include <iostream>
 
-class Config {
-public:
-    static Config& instance() {
-        static Config c;               // created on first use, thread-safe since C++11
-        return c;
-    }
-    Config(const Config&) = delete;
-    Config& operator=(const Config&) = delete;
-    int volume = 5;
-private:
-    Config() { std::cout << "created\n"; }
+struct Rectangle {
+    virtual ~Rectangle() = default;
+    virtual void setWidth(int w) { w_ = w; }
+    virtual void setHeight(int h) { h_ = h; }
+    int area() const { return w_ * h_; }
+protected:
+    int w_ = 0, h_ = 0;
+};
+struct Square : Rectangle {                       // keeps both sides equal
+    void setWidth(int w) override { w_ = h_ = w; }
+    void setHeight(int h) override { w_ = h_ = h; }
 };
 
+int stretch(Rectangle& r) {                       // relies on independent sides
+    r.setWidth(5);
+    r.setHeight(4);
+    return r.area();
+}
+
 int main() {
-    Config::instance().volume = 7;
-    std::cout << Config::instance().volume << "\n";
+    Rectangle r;
+    Square s;
+    std::cout << stretch(r) << " " << stretch(s) << "\n";
 }
 ```
 ```output
-created
-7
+20 16
 ```
 
-### Under the hood: what flexibility costs
+It all compiles without a warning. The compiler checks **signatures**, not **promises**.
 
-An interface with virtual functions adds a vtable pointer to each object and one indirect call that is hard to inline. Usually it does not matter. In a hot loop, consider choosing the type at compile time with a template, or `std::variant`.
+### I and D: the interface belongs to the user
+
+An interface should be defined by **the side that needs it**, with only the functions that side needs. `OrderService` needs exactly one function, `save`, so `Store` has only `save`, even though MySQL can do a hundred other things. The fake used in tests is then a few lines long.
+
+### Under the hood: the price
+
+- Each virtual interface adds a vtable pointer (8 bytes on a 64-bit machine) to every object, and an indirect call that usually cannot be inlined.
+- Each extra layer is one more file for the reader to open.
+- Dependency inversion makes **builds faster**: the user includes only the interface, so changing `MySqlStore` does not recompile it.
+
+When the type is known at compile time, you can invert the dependency with a template (`template <class Store>`) and pay no virtual call.
 
 ## 2. Usage and pitfalls
 
-- **Factory**: the caller does not need to know the concrete class. Return `std::unique_ptr<Base>`.
-- **Strategy**: switch the algorithm at run time. In modern C++ a `std::function` is often enough.
-- **Observer**: tell several parties when something happens.
-- **RAII, pimpl, CRTP**: the patterns specific to C++, asked about more often than the GoF book.
-- Add a pattern only for a real problem. One clear `if` beats a factory with a single class.
+- Start with simple code. When you edit it for the **second or third time** in the same direction, split it.
+- Pass dependencies through the **constructor**: the signature shows what the class needs, and a constructed object is ready to use.
+- Choose how to hold them: a reference if someone else owns it and it lives longer, a `unique_ptr` if this class owns it, a `shared_ptr` only for real sharing.
 
-### Mistake 1: an observer pointing to a destroyed object
+### Mistake 1: creating dependencies inside a function
 
-The list holds raw pointers and a listener is destroyed without unregistering: the next notification is a use-after-free. Give the listener an RAII connection object that unregisters itself, or hold a `weak_ptr` and `lock()` before calling.
+```cpp bad
+void OrderService::place(const Order& o) {
+    MySqlStore store("prod-db:3306");             // cannot be replaced in tests
+    if (std::time(nullptr) % 86400 < 3600) return;   // depends on the real clock
+    store.save(o);
+}
+```
 
-### Mistake 2: changing the list while notifying
+The clock, random numbers, files and the network are all dependencies. Pass them in just like the database.
 
-A listener that unregisters itself inside the callback invalidates the iterator. Iterate over a copy.
+### Mistake 2: a reference to a dead dependency
 
-### Mistake 3: breaking Liskov
+The class holds a `Store&` but the `Store` is destroyed first: use-after-free. In `main`, declare the dependency **first** and its user **after**, because local variables are destroyed in reverse order.
 
-The classic example: `Square` inherits from `Rectangle`, and `setWidth` silently changes the height too. Code that was right for `Rectangle` is now wrong. "Is a" in mathematics does not mean you can inherit in code.
+### Mistake 3: an interface for a single class
 
-### Mistake 4: singletons everywhere
+`IUserService` has only `UserService`, no test replaces it and nobody plans to. That is an extra file that buys nothing.
 
-Dependencies are hidden, tests affect each other, and destruction order goes wrong easily. Create one object in `main` and pass it down.
+### Mistake 4: reading O as "never touch old code"
+
+Fixing bugs and simplifying old code is still part of the job. The principle is about how you **add new variants**.
 
 ## 3. Comparison
 
-| | Problem it solves | In modern C++ |
-|---|---|---|
-| Factory | creating objects without knowing the concrete class | a function returning `unique_ptr`, a map from name to creator |
-| Strategy | changing how something is done at run time | `std::function`, or a template |
-| Observer | telling several parties | signal/slot, RAII connections |
-| Decorator | adding behaviour without changing the class | a wrapper with the same interface |
-| Adapter | using a library with a different interface | a wrapper class |
-| Visitor | adding operations to a fixed set of types | `std::variant` with `std::visit` |
-| Pimpl | fewer compile dependencies, a stable ABI | `unique_ptr<Impl>` |
+| | Dependency inversion | Dependency injection | Service locator |
+|---|---|---|---|
+| What it is | a principle | the technique of passing things in | asking a global place for them |
+| Dependencies | point at an interface | visible in the constructor | hidden in function bodies |
+| Testing | easy | easy | global state must be rebuilt |
 
 | | Inheritance | Composition |
 |---|---|---|
 | Relationship | is a | has a |
-| Coupling | tight, at compile time | loose, can change at run time |
-| Use when | you really need polymorphism | everything else |
+| Coupling | tight, fixed at compile time | loose, can change at run time |
+| Use when | you need polymorphism and can keep the base's promises | everything else |
 
-| | Dependency injection | Singleton |
+| Injecting through | Fits when | Price |
 |---|---|---|
-| Dependencies | visible in the constructor | hidden in function bodies |
-| Testing | pass a fake | hard to replace |
-| Cost | passing it through several layers | |
+| a virtual interface | chosen at run time, fakes in tests | a virtual call |
+| a template | known at compile time, hot loops | code in headers, longer builds |
+| `std::function` | only one behaviour is needed | may allocate on the heap |
 
 ## 4. Interview questions
 
@@ -144,6 +171,8 @@ Dependencies are hidden, tests affect each other, and destruction order goes wro
 Five design principles: one responsibility per class; open for extension, closed for modification; derived classes can replace the base; small interfaces; and depending on interfaces rather than concrete classes. The common goal is that a changed requirement touches few places. The ones I use most are the first and the last.
 @detail
 Prepare an example of your own for at least two of them. Interviewers almost always follow up with "for example?".
+
+A compact way to tell it: *class X used to do both A and B; every change to A broke B; I split them; since then changing A never needs B to be retested*.
 @follow How does dependency inversion differ from dependency injection? :: Inversion is the principle: depend on an interface. Injection is the technique: pass the dependency in from outside, usually through the constructor.
 @trap Reciting the five names without an example.
 @key
@@ -151,30 +180,33 @@ Prepare an example of your own for at least two of them. Interviewers almost alw
 - goal: easy to change
 - your own example
 
-### [sp-singleton] [fresher] Write a thread-safe singleton in C++.
+### [so-srp] [fresher] How do you know a class has too many responsibilities?
 @short
-I use the Meyers style: a static function that returns a reference to a local static variable. Since C++11 its initialization is safe when several threads call it. The constructor is private, and copying and assignment are deleted. Only the creation is safe; the data inside still needs its own synchronization.
+I ask who will request changes to it. If two groups of people have two different reasons, such as how a bill is calculated and how it is printed, I split it. Other signs are functions that fall into groups using different members, or needing a whole database to test one small thing.
 @detail
-There is no need for hand-written double-checked locking. The old version without atomics is wrong because instructions can be reordered.
-@follow What are the drawbacks of a singleton? :: It is global state: hidden dependencies, hard to test, and it may be used after destruction while the program exits.
-@trap Writing if (!p) p = new … without synchronization.
+Splitting too far hurts as well: one change opens ten files. The goal is that things that **change together stay together**, which is high cohesion.
+@follow Is a 1000-line class always a violation? :: Not necessarily. A long parser with a single reason to change is fine. Length is only a hint to take a look.
+@trap "Each class should have only one function."
 @key
-- a local static
-- C++11 makes initialization safe
-- private, deleted copies
-- the data still needs a lock
+- one reason to change
+- who asks for the change
+- cohesion
+- do not split too far
 
-### [sp-factory] [junior] What is the factory pattern, and what should it return in C++?
+### [so-dip] [junior] Why does injecting dependencies make code easier to test?
 @short
-It is a function or class dedicated to creating objects, so callers know only the interface and not the concrete class. I return a unique_ptr to the base class, because it says clearly that the caller owns the object, and it can become a shared_ptr if needed. The base class must have a virtual destructor.
+Because the class no longer creates its database, network or clock, but receives them through the constructor as interfaces. In a test I pass an in-memory fake, so the test is fast, needs no server, and can force awkward situations such as a lost connection. In production, main passes in the real one.
 @detail
-An extended version: a map from a name to a creator function, so new modules register themselves without changing the factory.
-@follow When do you not need a factory? :: When there is only one class and no plan to replace it. Then a direct make_unique is easier to read.
-@trap Returning a raw pointer without saying who deletes it.
+The only place that knows concrete classes should be close to `main`, often called the *composition root*.
+
+In C++ you must also say who owns it: with a `Store&`, the `Store` must live longer; with a `unique_ptr<Store>`, this class owns it.
+@follow What if you do not want virtual calls? :: Use a template: `OrderService<Store>`. The type is chosen at compile time and can be inlined, but the code has to live in a header and each type generates its own copy.
+@trap Forgetting to mention the lifetime of the injected object.
 @key
-- separates creation
-- unique_ptr to the base
-- virtual destructor
+- through the constructor
+- a fake in tests
+- main picks the real class
+- who owns it
 
 ### [sp-composition] [junior] Why "prefer composition over inheritance"?
 @short
@@ -187,19 +219,6 @@ For example, inheriting from `std::vector` to add one function is a bad idea: it
 - tight coupling
 - can change at run time
 - inheritance for polymorphism, not reuse
-
-### [sp-observer] [middle] What needs care when implementing Observer in C++?
-@short
-The main problem is lifetime: a listener may be destroyed first, leaving a dangling raw pointer in the list. I return an RAII connection object that unregisters when destroyed, or hold a weak_ptr and lock it before calling. A callback may also unregister itself, so I iterate over a copy, and with several threads I never hold the lock while calling back.
-@detail
-The subject may also be destroyed before the listener, so the connection object must hold a `weak_ptr` to the list, not a raw pointer.
-@follow Why not hold a shared_ptr to the listener? :: Because the list would keep it alive forever, and if the listener also holds the subject you get a reference cycle and a leak.
-@trap Drawing only the class diagram without mentioning lifetime.
-@key
-- lifetime, dangling pointers
-- RAII connection, weak_ptr
-- iterate over a copy
-- no lock while calling
 
 ### [sp-liskov] [middle] Give an example of breaking Liskov and how to fix it.
 @short
@@ -216,18 +235,35 @@ The rule: a derived class must not demand more, nor guarantee less, than its bas
 - split the interface
 - demand no more, guarantee no less
 
-### [sp-virtual-template] [senior] When do you choose virtual interfaces, templates or std::variant for polymorphism?
+### [so-ocp] [middle] You see a switch on an object's type in many places. What do you do?
 @short
-A virtual interface when the set of types is open: new types or plugins loaded at run time. A template when the type is known at compile time and speed matters, at the cost of code in headers and longer builds. A variant when the set is closed and small: no heap allocation, and the compiler complains if you forget a type. A std::function when you need exactly one behaviour.
+If new types are added often, I move the varying part into a virtual function of each class, so a new type is just a new class. If the types are fixed but new operations keep coming, I keep a closed set with an enum class or a variant, because the compiler points out what I forgot. If the switch exists once and rarely changes, I leave it alone.
 @detail
-This is the *expression problem*: virtual functions make it easy to add **types** and hard to add **operations**. `variant` with `visit` is the opposite.
-@follow Is switching from virtual functions to a variant always faster? :: No. The main gain is contiguous data in a vector. If the types differ a lot in size, the variant wastes memory because it is as large as the biggest one. Measure.
-@trap Using one approach for every problem.
+What matters is the direction of change: virtual functions for new **types**, `variant` with `visit` for new **operations**.
+
+With a `switch` on an `enum class`, drop the `default` branch so `-Wswitch` warns when a new value is not handled.
+@follow Why not prepare extension points for everything? :: Because a wrong guess costs effort, makes the code harder to read, and still has to be changed when the real requirement arrives. Wait for a real change, then split.
+@trap Every switch is bad.
 @key
-- open or closed set of types
-- run time or compile time
-- heap, inlining
-- the expression problem
+- which direction changes
+- virtual functions for new types
+- variant for new operations
+- do not guess ahead
+
+### [so-isp] [middle] What does interface segregation give you in C++, concretely?
+@short
+Three things. An implementing class need not write empty functions for things it cannot do. Fakes in tests get shorter. And users depend on less, so fewer files recompile when an interface gains a function. A C++ class can inherit from several pure interfaces, so splitting loses nothing.
+@detail
+Say `Printer` has `print`, `scan` and `fax`. A cheap printer has to throw in `scan`, which also breaks Liskov. Split it into `Printer` and `Scanner`; an all-in-one device implements both.
+
+Each extra interface usually costs one more vtable pointer in the object.
+@follow What about one function per interface? :: If the user needs a single function, `std::function` is simpler. Functions that are always used together belong in the same interface.
+@trap Only saying "smaller is cleaner".
+@key
+- no empty functions
+- short fakes
+- fewer recompiles
+- several interfaces per class
 
 ### [sp-legacy] [senior] You inherit a 5000-line class with no tests. What do you do?
 @short
@@ -244,24 +280,37 @@ The git history shows which parts change and break most.
 - separate dependencies
 - start where it changes most
 
+### [so-overdo] [senior] When does applying SOLID make code worse?
+@short
+When abstraction comes before the need: an interface with one class, a factory that creates one type, or pieces so small that following one flow means opening ten files. In a hot loop, virtual calls also block inlining and scatter the data. I keep the code direct first, and split only for a real change or to make a test possible.
+@detail
+A question to decide: *which change that has already happened does this layer absorb, or which test is impossible without it?* If there is no answer, you do not need it yet.
+@follow How do you split without losing speed? :: Put the virtual boundary at a coarse level, such as one call per array instead of per element, or use a template in the hot part.
+@trap Treating SOLID as a law for every line.
+@key
+- interfaces with one class
+- too many layers
+- virtual calls in hot loops
+- split on a real need
+
 ## 5. Before you walk into the interview
 
 **Five things to remember**
 
-1. SOLID is about changing fewer places; always bring an example.
-2. Depend on interfaces and pass them in from outside.
-3. Singleton: a local static; only the initialization is safe.
-4. Observer: mind the lifetimes and iterate over a copy.
-5. Be able to say when a pattern is **not** needed.
+1. The common goal of SOLID: a changed requirement edits few places.
+2. S: ask "who will request changes to this class?".
+3. L: demand no more and promise no less than the base. The compiler does not check it for you.
+4. D: the user defines the interface, it comes in through the constructor, and ownership is clear.
+5. Be able to say when a split is **not** needed.
 
 **Useful phrases**
 
 | Term | How to use it |
 |---|---|
-| responsibility | This class has a single responsibility. |
-| dependency injection | I use dependency injection to make it testable. |
+| responsibility | This class has more than one reason to change. |
+| dependency injection | I inject the clock so I can test it. |
 | to decouple | The interface decouples the two modules. |
-| trade-off | The trade-off is one more level of indirection. |
-| over-engineering | A factory here would be over-engineering. |
+| to violate | Square violates the Liskov principle here. |
+| over-engineering | One interface per class would be over-engineering. |
 
-**Further reading:** [Core Guidelines: Classes](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-class) · [Core Guidelines: Interfaces](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-interfaces) · [Refactoring Guru: Design patterns](https://refactoring.guru/design-patterns)
+**Further reading:** [Core Guidelines: Classes](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-class) · [Core Guidelines: Interfaces](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-interfaces)

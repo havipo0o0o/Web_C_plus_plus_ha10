@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 270">
+<g class="stack"><rect class="box" x="14" y="60" width="104" height="38"/><text x="66" y="84" class="m mid">main</text></g>
+<text x="66" y="50" class="d mid" data-en="caller">nơi gọi</text>
+<text x="236" y="28" class="m mid">ShapeFactory</text>
+<g data-to="1"><g class="gray"><rect class="box" x="166" y="60" width="140" height="30"/><text x="236" y="80" class="m mid">"circle"</text></g></g><g data-from="4"><g class="gray"><rect class="box" x="166" y="60" width="140" height="30"/><text x="236" y="80" class="m mid">"circle"</text></g></g><g class="gray"><rect class="box" x="166" y="94" width="140" height="30"/><text x="236" y="114" class="m mid">"square"</text></g>
+<g><g class="stack"><path class="arr" d="M118 79h37"/><path class="tip" d="M166 79l-11-5v10z"/></g><text x="66" y="118" class="m mid">"circle"</text></g>
+<g data-from="2" data-to="3"><g class="gray"><rect class="box hot" x="166" y="60" width="140" height="30"/><text x="236" y="80" class="m mid">"circle"</text></g></g>
+<g data-from="3" data-to="3"><g class="gray"><path class="arr" d="M236 136v29"/><path class="tip" d="M236 176l-5-11h10z"/></g><g class="heap"><rect class="box hot" x="166" y="176" width="140" height="36"/><text x="236" y="199" class="m mid">Circle</text></g><text x="320" y="199" class="d" data-en="on the heap">trên heap</text></g>
+<g data-from="3" data-to="3"><g class="heap"><path class="arr" d="M166 194H66v-40"/><path class="tip" d="M66 143l-5 11h10z"/></g><text x="76" y="164" class="d">unique_ptr</text></g>
+<g data-from="4"><g class="algo"><rect class="box hot" x="166" y="128" width="140" height="30"/><text x="236" y="148" class="m mid">"star"</text></g><text x="320" y="148" class="d" data-en="just added">mới thêm</text></g>
+<g data-to="1"><text x="14" y="252" class="d" data-en="only a name, no class known">chỉ đưa tên, không biết class nào</text></g>
+<g data-from="2" data-to="2"><text x="14" y="252" class="d" data-en="look the name up in the map">tra tên trong map</text></g>
+<g data-from="3" data-to="3"><text x="14" y="252" class="d" data-en="create the object, hand over ownership">tạo object, giao quyền sở hữu</text></g>
+<g data-from="4"><text x="14" y="252" class="d" data-en="one more add(...) line, nothing else changes">thêm một dòng add(...), không sửa gì khác</text></g>
+</svg>

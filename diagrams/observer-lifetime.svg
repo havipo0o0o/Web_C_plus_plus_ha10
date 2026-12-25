@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 270">
+<g class="text"><rect class="box" x="14" y="70" width="110" height="90"/></g>
+<text x="69" y="60" class="m mid">Subject</text>
+<g class="gray"><rect class="box" x="26" y="82" width="86" height="28"/><text x="69" y="101" class="m mid">&amp;A</text></g>
+<g data-to="1"><g class="gray"><rect class="box" x="26" y="120" width="86" height="28"/><text x="69" y="139" class="m mid">&amp;B</text></g></g>
+<g data-from="2" data-to="3"><g class="red"><rect class="box" x="26" y="120" width="86" height="28"/><text x="69" y="139" class="m mid">&amp;B</text></g></g>
+<g data-from="4"><g class="gray"><rect class="box dash" x="26" y="120" width="86" height="28"/></g><text x="69" y="139" class="d mid" data-en="removed">đã gỡ</text></g>
+<g class="heap"><rect class="box" x="256" y="46" width="130" height="38"/><text x="321" y="70" class="m mid">A</text></g>
+<g class="heap"><path class="arr" d="M112 96L245.2 68.2"/><path class="tip" d="M256 66L246.3 73.1L244.2 63.3z"/></g>
+<g data-to="1"><g class="heap"><rect class="box" x="256" y="140" width="130" height="38"/><text x="321" y="164" class="m mid">B</text></g><g class="heap"><path class="arr" d="M112 134L245.1 156.2"/><path class="tip" d="M256 158L244.3 161.1L246.0 151.3z"/></g></g>
+<g data-from="2" data-to="3"><g class="red"><rect class="box dash" x="256" y="140" width="130" height="38"/></g><text x="321" y="164" class="d mid" data-en="freed">đã giải phóng</text></g>
+<g data-from="2" data-to="2"><g class="red"><path class="arr dash" d="M112 134L245.1 156.2"/><path class="tip" d="M256 158L244.3 161.1L246.0 151.3z"/></g></g>
+<g data-from="3" data-to="3"><g class="red"><path class="arr" d="M112 134L245.1 156.2"/><path class="tip" d="M256 158L244.3 161.1L246.0 151.3z"/></g></g>
+<g data-from="3" data-to="3"><text x="321" y="200" class="m mid">use-after-free</text></g>
+<g data-from="4"><g class="gray"><rect class="box dash" x="256" y="140" width="130" height="38"/></g><text x="321" y="164" class="d mid" data-en="B destroyed">B đã hủy</text><g class="stack"><rect class="box" x="150" y="190" width="130" height="32"/><text x="215" y="211" class="m mid">Connection</text></g><g class="stack"><path class="arr" d="M150 206H69v-35"/><path class="tip" d="M69 160l-5 11h10z"/></g></g>
+<g data-to="1"><text x="14" y="254" class="d" data-en="call A, then B">gọi lần lượt A rồi B</text></g>
+<g data-from="2" data-to="2"><text x="14" y="254" class="d" data-en="the list keeps the old address">danh sách vẫn giữ địa chỉ cũ</text></g>
+<g data-from="3" data-to="3"><text x="14" y="254" class="d" data-en="calling a function on a dead object">gọi hàm trên object đã chết</text></g>
+<g data-from="4"><text x="14" y="254" class="d" data-en="~Connection() unregisters">~Connection() tự gỡ đăng ký</text></g>
+</svg>

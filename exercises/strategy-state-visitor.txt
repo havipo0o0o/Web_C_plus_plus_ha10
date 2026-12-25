@@ -1,0 +1,270 @@
+=== ss-predict-dispatch
+level: 1
+time: 10
+title.vi: Hai lần chọn hàm
+title.en: Two rounds of dispatch
+--- desc.vi
+`show` có hai bản nạp chồng, còn `accept` là hàm ảo. Viết ra những gì chương trình in.
+--- desc.en
+`show` has two overloads, while `accept` is virtual. Write down what the program prints.
+--- code
+#include <iostream>
+
+struct Animal;
+struct Cat;
+void show(const Animal&) { std::cout << "animal "; }
+void show(const Cat&) { std::cout << "cat "; }
+
+struct Animal {
+    virtual ~Animal() = default;
+    virtual void accept() const { show(*this); }
+};
+struct Cat : Animal {
+    void accept() const override { show(*this); }
+};
+struct Dog : Animal {};
+
+int main() {
+    Cat c;
+    Dog d;
+    const Animal& a = c;
+    show(c);
+    show(a);
+    a.accept();
+    d.accept();
+    std::cout << "\n";
+}
+--- expected
+cat animal cat animal 
+--- hints.vi
+- Overload được chọn lúc biên dịch, theo kiểu **khai báo** của tham số.
+- Hàm ảo được chọn lúc chạy, theo kiểu thật của object.
+- Trong `Cat::accept`, `*this` có kiểu `const Cat`.
+--- hints.en
+- Overloads are chosen at compile time, by the **declared** type of the argument.
+- Virtual functions are chosen at run time, by the real type of the object.
+- In `Cat::accept`, `*this` is a `const Cat`.
+--- explain.vi
+`show(a)` in "animal" dù `a` trỏ tới con mèo. Lời gọi ảo `accept` đưa ta vào đúng class, và ở đó `*this` có kiểu tĩnh chính xác. Đó là lý do Visitor cần hai lần gọi. `Dog` quên override `accept` nên rơi về bản chung, một lỗi rất khó thấy.
+--- explain.en
+`show(a)` prints "animal" although `a` refers to a cat. The virtual call `accept` takes us into the right class, where `*this` has the exact static type. That is why Visitor needs two calls. `Dog` forgot to override `accept` and falls back to the general version, a bug that is very hard to spot.
+
+=== ss-fix-door
+level: 3
+time: 15
+title.vi: Cửa tự động đi sai trạng thái
+title.en: An automatic door in the wrong state
+--- desc.vi
+Hàm `next(state, event)` của cửa tự động đang sai. Bảng đúng:
+
+| Trạng thái | Open | Close | Lock | Unlock |
+|---|---|---|---|---|
+| Closed | Opened | Closed | Locked | Closed |
+| Opened | Opened | Closed | Opened | Opened |
+| Locked | Locked | Locked | Locked | Closed |
+
+Nghĩa là không khóa được cửa đang mở, và cửa đã khóa thì không mở được. Sửa `next` cho đúng bảng.
+--- desc.en
+The function `next(state, event)` of an automatic door is wrong. The correct table:
+
+| State | Open | Close | Lock | Unlock |
+|---|---|---|---|---|
+| Closed | Opened | Closed | Locked | Closed |
+| Opened | Opened | Closed | Opened | Opened |
+| Locked | Locked | Locked | Locked | Closed |
+
+So an open door cannot be locked, and a locked door cannot be opened. Fix `next` to match the table.
+--- starter
+#include <iostream>
+
+enum class State { Closed, Opened, Locked };
+enum class Event { Open, Close, Lock, Unlock };
+
+State next(State s, Event e) {
+    switch (e) {
+        case Event::Open:   return State::Opened;
+        case Event::Close:  return State::Closed;
+        case Event::Lock:   return State::Locked;
+        case Event::Unlock: return State::Closed;
+    }
+    return s;
+}
+
+int main() {
+    State s = next(State::Locked, Event::Open);
+    std::cout << (s == State::Locked) << "\n";    // 1
+}
+--- solution
+#include <iostream>
+
+enum class State { Closed, Opened, Locked };
+enum class Event { Open, Close, Lock, Unlock };
+
+State next(State s, Event e) {
+    switch (s) {                                  // trạng thái trước, sự kiện sau / state first, event second
+        case State::Closed:
+            if (e == Event::Open) return State::Opened;
+            if (e == Event::Lock) return State::Locked;
+            return s;
+        case State::Opened:
+            return e == Event::Close ? State::Closed : s;
+        case State::Locked:
+            return e == Event::Unlock ? State::Closed : s;
+    }
+    return s;                                     // không có default: thêm trạng thái mới thì compiler nhắc / no default: the compiler warns
+}
+
+int main() {
+    State s = next(State::Locked, Event::Open);
+    std::cout << (s == State::Locked) << "\n";    // 1
+}
+--- wrong
+enum class State { Closed, Opened, Locked };
+enum class Event { Open, Close, Lock, Unlock };
+State next(State s, Event e) {
+    if (s == State::Locked && e != Event::Unlock) return s;
+    if (e == Event::Open) return State::Opened;
+    if (e == Event::Lock) return State::Locked;
+    return State::Closed;
+}
+--- tests
+TEST("Cửa đã khóa không mở được|A locked door stays shut") { CHECK(next(State::Locked, Event::Open) == State::Locked); CHECK(next(State::Locked, Event::Close) == State::Locked); CHECK(next(State::Locked, Event::Unlock) == State::Closed); }
+TEST("Cửa đang đóng|A closed door") { CHECK(next(State::Closed, Event::Open) == State::Opened); CHECK(next(State::Closed, Event::Lock) == State::Locked); CHECK(next(State::Closed, Event::Close) == State::Closed); CHECK(next(State::Closed, Event::Unlock) == State::Closed); }
+HIDDEN("Không khóa cửa đang mở|An open door cannot be locked") { CHECK(next(State::Opened, Event::Lock) == State::Opened); CHECK(next(State::Opened, Event::Close) == State::Closed); }
+HIDDEN("Unlock khi đang mở|Unlock while open") { CHECK(next(State::Opened, Event::Unlock) == State::Opened); CHECK(next(State::Opened, Event::Open) == State::Opened); }
+HIDDEN("Khóa hai lần|Locking twice") { CHECK(next(State::Locked, Event::Lock) == State::Locked); }
+--- hints.vi
+- Kết quả phụ thuộc cả trạng thái lẫn sự kiện. `switch` theo trạng thái trước.
+- Phần lớn ô trong bảng là "giữ nguyên".
+- Ô hay bị quên: `Unlock` khi cửa đang mở.
+--- hints.en
+- The result depends on both the state and the event. `switch` on the state first.
+- Most cells of the table mean "no change".
+- The cell people forget: `Unlock` while the door is open.
+--- explain.vi
+`switch` không có `default` trên `enum class` làm `-Wswitch` cảnh báo khi thêm trạng thái mới. Khi bảng to ra, dùng luôn mảng hai chiều `State table[3][4]`: dữ liệu dễ rà soát hơn code.
+--- explain.en
+A `switch` over an `enum class` without a `default` lets `-Wswitch` warn when a state is added. When the table grows, use a two-dimensional array `State table[3][4]`: data is easier to review than code.
+
+=== ss-write-expr
+level: 4
+time: 25
+title.vi: Tính và in biểu thức bằng variant
+title.en: Evaluate and print expressions with variant
+--- desc.vi
+Biểu thức là một `std::variant` gồm `Num`, `Add`, `Mul`. Viết hai phép toán bằng `std::visit`, không sửa các kiểu:
+
+- `eval(e)`: tính giá trị;
+- `print(e)`: trả về chuỗi có ngoặc quanh **mỗi** phép toán, ví dụ `(2 + (3 * 4))`. Số âm in bình thường, ví dụ `-1`.
+--- desc.en
+An expression is a `std::variant` of `Num`, `Add` and `Mul`. Write two operations with `std::visit`, without changing the types:
+
+- `eval(e)`: computes the value;
+- `print(e)`: returns a string with parentheses around **every** operation, for example `(2 + (3 * 4))`. Negative numbers are printed as they are, for example `-1`.
+--- starter
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <variant>
+
+struct Expr;
+using Ptr = std::unique_ptr<Expr>;
+struct Num { long value; };
+struct Add { Ptr left, right; };
+struct Mul { Ptr left, right; };
+struct Expr { std::variant<Num, Add, Mul> v; };
+
+Ptr num(long n) { return std::make_unique<Expr>(Expr{Num{n}}); }
+Ptr add(Ptr a, Ptr b) { return std::make_unique<Expr>(Expr{Add{std::move(a), std::move(b)}}); }
+Ptr mul(Ptr a, Ptr b) { return std::make_unique<Expr>(Expr{Mul{std::move(a), std::move(b)}}); }
+
+long eval(const Expr& e) {
+    // viết ở đây / write here
+    (void)e;
+    return 0;
+}
+
+std::string print(const Expr& e) {
+    // viết ở đây / write here
+    (void)e;
+    return "";
+}
+
+int main() {
+    Ptr e = add(num(2), mul(num(3), num(4)));
+    std::cout << print(*e) << " = " << eval(*e) << "\n";    // (2 + (3 * 4)) = 14
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <variant>
+
+struct Expr;
+using Ptr = std::unique_ptr<Expr>;
+struct Num { long value; };
+struct Add { Ptr left, right; };
+struct Mul { Ptr left, right; };
+struct Expr { std::variant<Num, Add, Mul> v; };
+
+Ptr num(long n) { return std::make_unique<Expr>(Expr{Num{n}}); }
+Ptr add(Ptr a, Ptr b) { return std::make_unique<Expr>(Expr{Add{std::move(a), std::move(b)}}); }
+Ptr mul(Ptr a, Ptr b) { return std::make_unique<Expr>(Expr{Mul{std::move(a), std::move(b)}}); }
+
+template <class... F> struct overload : F... { using F::operator()...; };    // gom nhiều lambda làm một / several lambdas in one
+
+long eval(const Expr& e) {
+    return std::visit(overload{
+        [](const Num& n) { return n.value; },
+        [](const Add& a) { return eval(*a.left) + eval(*a.right); },
+        [](const Mul& m) { return eval(*m.left) * eval(*m.right); },
+    }, e.v);
+}
+
+std::string print(const Expr& e) {
+    return std::visit(overload{
+        [](const Num& n) { return std::to_string(n.value); },
+        [](const Add& a) { return "(" + print(*a.left) + " + " + print(*a.right) + ")"; },
+        [](const Mul& m) { return "(" + print(*m.left) + " * " + print(*m.right) + ")"; },
+    }, e.v);
+}
+
+int main() {
+    Ptr e = add(num(2), mul(num(3), num(4)));
+    std::cout << print(*e) << " = " << eval(*e) << "\n";    // (2 + (3 * 4)) = 14
+}
+--- wrong
+#include <memory>
+#include <string>
+#include <utility>
+#include <variant>
+struct Expr;
+using Ptr = std::unique_ptr<Expr>;
+struct Num { long value; };
+struct Add { Ptr left, right; };
+struct Mul { Ptr left, right; };
+struct Expr { std::variant<Num, Add, Mul> v; };
+Ptr num(long n) { return std::make_unique<Expr>(Expr{Num{n}}); }
+Ptr add(Ptr a, Ptr b) { return std::make_unique<Expr>(Expr{Add{std::move(a), std::move(b)}}); }
+Ptr mul(Ptr a, Ptr b) { return std::make_unique<Expr>(Expr{Mul{std::move(a), std::move(b)}}); }
+long eval(const Expr& e) { if (auto n = std::get_if<Num>(&e.v)) return n->value; if (auto a = std::get_if<Add>(&e.v)) return eval(*a->left) + eval(*a->right); auto& m = std::get<Mul>(e.v); return eval(*m.left) * eval(*m.right); }
+std::string print(const Expr& e) { if (auto n = std::get_if<Num>(&e.v)) return std::to_string(n->value); if (auto a = std::get_if<Add>(&e.v)) return print(*a->left) + " + " + print(*a->right); auto& m = std::get<Mul>(e.v); return print(*m.left) + " * " + print(*m.right); }
+--- tests
+TEST("Tính|Evaluate") { CHECK_EQ(eval(*num(5)), 5); CHECK_EQ(eval(*add(num(2), mul(num(3), num(4)))), 14); }
+TEST("In|Print") { CHECK_EQ(print(*num(5)), "5"); CHECK_EQ(print(*add(num(2), mul(num(3), num(4)))), "(2 + (3 * 4))"); }
+HIDDEN("Cộng nằm trong nhân|A sum inside a product") { Ptr e = mul(add(num(1), num(2)), num(4)); CHECK_EQ(eval(*e), 12); CHECK_EQ(print(*e), "((1 + 2) * 4)"); }
+HIDDEN("Số âm|Negative numbers") { Ptr e = mul(num(-1), num(7)); CHECK_EQ(eval(*e), -7); CHECK_EQ(print(*e), "(-1 * 7)"); }
+--- hints.vi
+- `struct overload` kế thừa nhiều lambda và đưa `operator()` của chúng ra bằng `using`.
+- Mỗi lambda nhận một kiểu, và gọi đệ quy `eval(*a.left)`.
+- Mọi lambda trong một `visit` phải trả về cùng một kiểu.
+--- hints.en
+- A `struct overload` inherits several lambdas and exposes their `operator()` with `using`.
+- Each lambda takes one type and calls `eval(*a.left)` recursively.
+- All lambdas in one `visit` must return the same type.
+--- explain.vi
+Thêm phép toán thứ ba, như rút gọn biểu thức, không phải sửa `Num`, `Add`, `Mul`. Ngược lại, thêm kiểu `Sub` thì mọi `visit` báo lỗi biên dịch cho tới khi được xử lý, đúng điều ta muốn. `unique_ptr` cần có vì kiểu không thể chứa chính nó.
+--- explain.en
+A third operation, such as simplifying, needs no change to `Num`, `Add` or `Mul`. Conversely, adding a `Sub` type makes every `visit` fail to compile until it is handled, which is exactly what you want. The `unique_ptr` is needed because a type cannot contain itself.

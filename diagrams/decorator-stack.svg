@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">
+<g data-to="1"><g class="stack"><rect class="box" x="14" y="80" width="70" height="40"/><text x="49" y="105" class="m mid">main</text></g><g class="stack"><path class="arr" d="M84 100h171"/><path class="tip" d="M266 100l-11-5v10z"/></g></g>
+<g data-from="2" data-to="2"><g class="stack"><rect class="box" x="14" y="80" width="70" height="40"/><text x="49" y="105" class="m mid">main</text></g><g class="stack"><path class="arr" d="M84 100h83"/><path class="tip" d="M178 100l-11-5v10z"/></g></g>
+<g data-from="3"><g class="stack"><rect class="box" x="14" y="80" width="70" height="40"/><text x="49" y="105" class="m mid">main</text></g><g class="stack"><path class="arr" d="M84 100h17"/><path class="tip" d="M112 100l-11-5v10z"/></g></g>
+<g data-from="3"><g class="ro"><rect class="box" x="112" y="30" width="276" height="140"/></g><text x="124" y="50" class="m">Encrypted</text></g>
+<g data-from="2"><g class="data"><rect class="box" x="178" y="62" width="198" height="96"/></g><text x="190" y="82" class="m">Buffered</text></g>
+<g class="heap"><rect class="box" x="266" y="92" width="100" height="46"/><text x="316" y="120" class="m mid">FileWriter</text></g>
+<g data-from="4"><g class="heap"><path class="arr" d="M178 115h77"/><path class="tip" d="M266 115l-11-5v10z"/></g><g class="data"><path class="arr" d="M112 132h55"/><path class="tip" d="M178 132l-11-5v10z"/></g></g>
+<g data-from="4"><text x="14" y="200" class="d" data-en="write(x) → encrypt → collect → to disk">ghi(x) → mã hóa → gom lại → ghi xuống đĩa</text></g>
+<g data-to="1"><text x="14" y="232" class="d" data-en="main only knows the Writer interface">main chỉ biết giao diện Writer</text></g>
+<g data-from="2" data-to="2"><text x="14" y="232" class="d" data-en="still a Writer">vẫn là một Writer</text></g>
+<g data-from="3" data-to="3"><text x="14" y="232" class="d" data-en="each layer owns the inner one with a unique_ptr">mỗi lớp giữ lớp bên trong bằng unique_ptr</text></g>
+<g data-from="4"><text x="14" y="232" class="d" data-en="a call goes from the outside in">gọi đi từ ngoài vào trong</text></g>
+</svg>
