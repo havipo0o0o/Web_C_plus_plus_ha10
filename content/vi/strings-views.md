@@ -74,7 +74,7 @@ int main() {
 
 ### Lỗi 1: string_view trỏ vào chuỗi tạm
 
-```cpp bad asan expect=AddressSanitizer
+```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
 #include <string>
 #include <string_view>

@@ -2,7 +2,7 @@
   python tools/check.py                 tất cả
   python tools/check.py memory-layout   chỉ vài chủ đề
   python tools/check.py --offline       chỉ kiểm tra cấu trúc, không gọi mạng"""
-import json, re, sys, time, urllib.request
+import json, re, sys, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,21 +13,27 @@ API = "https://godbolt.org/api/compiler/g142/compile"
 BASE = "-std=c++20 -Wall -Wextra -g -fdiagnostics-color=never"
 ASAN = " -O1 -fno-omit-frame-pointer -fsanitize=address,undefined"
 ASAN_OPT = 'extern "C" const char* __asan_default_options() { return "exitcode=77:detect_leaks=1:detect_stack_use_after_return=1:color=never"; }\n'
-JOBS = 4  # dịch vụ miễn phí dùng chung, đừng tăng
+JOBS = 4  # dịch vụ miễn phí dùng chung: đừng tăng, và đừng chạy nhiều tiến trình cùng lúc
+resume_at = 0.0  # bị báo quá nhiều yêu cầu (429) thì mọi luồng cùng chờ tới lúc này
 problems = []
 bad = lambda *a: problems.append(" ".join(map(str, a)))
 
 def lines(s): return [x.rstrip() for x in s.strip().split("\n")]   # giống cách web so sánh
 
 def run(src, flags):
+    global resume_at
     body = {"source": src, "lang": "c++", "allowStoreCodeDebug": False, "options": {"userArguments": flags, "executeParameters": {"args": [], "stdin": ""},
             "compilerOptions": {"executorRequest": True}, "filters": {"execute": True}}}
-    for turn in range(3):
+    for turn in range(4):
+        time.sleep(max(0, resume_at - time.time()))
         try:
             r = urllib.request.Request(API, json.dumps(body).encode(), {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "cpp-prep-check"})
             d = json.load(urllib.request.urlopen(r, timeout=40)); break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or turn == 3: raise
+            wait = e.headers.get("Retry-After", ""); resume_at = time.time() + (int(wait) if wait.isdigit() else 15)
         except OSError:
-            if turn == 2: raise
+            if turn == 3: raise
             time.sleep(2 * (turn + 1))
     j = lambda o, k: re.sub(r"\x1b\[[\d;]*[mK]", "", "\n".join(x["text"] for x in (o or {}).get(k) or []))
     b = d.get("buildResult") or {}
@@ -90,6 +96,7 @@ def jobs(tid):
     for l in ("vi", "en"):
         F = fences(read(f"content/{l}/{tid}.md"))
         for n, (info, code) in enumerate(F):
+            if info and info[0] == "cpp" and "run" not in info and any(x == "asan" or x.startswith("expect=") for x in info): bad(tid, l, "đoạn code có kết quả mong đợi nhưng thiếu cờ run, đoạn", n)
             if not info or info[0] != "cpp" or "run" not in info or code in seen: continue
             seen.add(code)
             want = F[n + 1][1] if n + 1 < len(F) and F[n + 1][0] == ["output"] else None

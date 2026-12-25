@@ -1,0 +1,211 @@
+=== sf-predict-lifetime
+level: 1
+time: 6
+title.vi: Object nào chết trước?
+title.en: Which object dies first?
+--- desc.vi
+Viết ra những gì chương trình in. Chú ý lúc nào mỗi object ra khỏi phạm vi của nó.
+--- desc.en
+Write down what the program prints. Watch when each object goes out of scope.
+--- code
+#include <iostream>
+
+struct T {
+    char c;
+    T(char c) : c(c) { std::cout << "+" << c; }
+    ~T() { std::cout << "-" << c; }
+};
+
+void inner(T& t) {
+    T b('b');
+    t.c = 'x';
+}
+
+int main() {
+    T a('a');
+    {
+        T s('s');
+        inner(a);
+    }
+    T e('e');
+    std::cout << "|";
+}
+--- expected
++a+s+b-b-s+e|-e-x
+--- hints.vi
+- Biến cục bộ bị hủy theo thứ tự ngược với lúc tạo, khi ra khỏi cặp ngoặc nhọn chứa nó.
+- `inner` nhận tham chiếu, nên không có object mới nào được tạo cho `t`.
+- `a` bị đổi ký tự thành `x` trước khi nó chết.
+--- hints.en
+- Locals are destroyed in reverse order of creation, when leaving the braces that contain them.
+- `inner` takes a reference, so no new object is created for `t`.
+- `a` has its character changed to `x` before it dies.
+--- explain.vi
+- `b` thuộc frame của `inner`, chết khi `inner` trả về.
+- `s` thuộc khối trong của `main`, chết ở dấu `}` của khối đó.
+- Cuối `main`: hủy `e` rồi tới `a`, lúc này `a.c` là `x`.
+--- explain.en
+- `b` belongs to `inner`'s frame and dies when `inner` returns.
+- `s` belongs to the inner block of `main` and dies at that block's `}`.
+- At the end of `main`, `e` is destroyed and then `a`, whose `c` is now `x`.
+
+=== sf-fix-return-local
+level: 3
+time: 8
+title.vi: Hàm trả về rác
+title.en: The function returns garbage
+--- desc.vi
+`label(id)` phải trả về chuỗi như `"item-7"`, nhưng nó trả về địa chỉ của mảng cục bộ. Sửa để an toàn. Hai lời gọi liên tiếp phải cho hai chuỗi độc lập. Bạn được đổi kiểu trả về.
+--- desc.en
+`label(id)` should return a string such as `"item-7"`, but it returns the address of a local array. Make it safe. Two calls in a row must give two independent strings. You may change the return type.
+--- starter
+#include <cstdio>
+#include <iostream>
+#include <string>
+
+const char* label(int id) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "item-%d", id);
+    const char* p = buf;
+    return p;
+}
+
+int main() {
+    std::cout << label(7) << "\n";   // item-7
+}
+--- solution
+#include <cstdio>
+#include <iostream>
+#include <string>
+
+std::string label(int id) {
+    return "item-" + std::to_string(id);
+}
+
+int main() {
+    std::cout << label(7) << "\n";   // item-7
+}
+--- wrong
+#include <cstdio>
+#include <string>
+const char* label(int id) {
+    static char buf[32];
+    std::snprintf(buf, sizeof buf, "item-%d", id);
+    return buf;
+}
+--- tests
+TEST("Trả về đúng chuỗi|Returns the right string") { CHECK_EQ(std::string(label(7)), "item-7"); }
+TEST("Hai chuỗi độc lập|Two independent strings") { auto a = label(1); auto b = label(2); CHECK_EQ(std::string(a), "item-1"); CHECK_EQ(std::string(b), "item-2"); }
+HIDDEN("Số âm và số lớn|Negative and large ids") { CHECK_EQ(std::string(label(-5)), "item--5"); CHECK_EQ(std::string(label(2147483647)), "item-2147483647"); }
+--- hints.vi
+- `buf` nằm trong frame của `label`. Nó còn hợp lệ sau khi hàm trả về không?
+- Thêm `static` làm mất lỗi dangling, nhưng mọi lời gọi dùng chung một mảng.
+- Trả về `std::string` theo giá trị. Nhờ RVO, không có lần copy thừa nào.
+--- hints.en
+- `buf` lives in `label`'s frame. Is it still valid after the function returns?
+- Adding `static` removes the dangling pointer, but then every call shares one array.
+- Return a `std::string` by value. Thanks to RVO there is no extra copy.
+--- explain.vi
+Ba cách và nhược điểm:
+
+- `static char buf[]`: lời gọi sau ghi đè kết quả trước, và không an toàn khi nhiều thread cùng gọi.
+- `new char[32]`: người gọi phải nhớ `delete[]`.
+- `std::string`: tự quản lý bộ nhớ. Chuỗi ngắn còn không cần cấp phát heap.
+--- explain.en
+Three options and their drawbacks:
+
+- `static char buf[]`: a later call overwrites the earlier result, and it is not safe when several threads call it.
+- `new char[32]`: the caller has to remember `delete[]`.
+- `std::string`: manages its own memory. Short strings do not even need the heap.
+
+=== sf-write-no-recursion
+level: 4
+time: 15
+title.vi: Bỏ đệ quy để khỏi tràn stack
+title.en: Remove recursion to save the stack
+--- desc.vi
+Cây thư mục được lưu bằng con trỏ `child` (con đầu tiên) và `sibling` (anh em kế tiếp). Bản đệ quy của `totalSize` làm tràn stack khi thư mục lồng nhau hàng trăm nghìn tầng.
+
+Viết lại `totalSize(root)` không dùng đệ quy, trả về tổng `size` của mọi nút.
+--- desc.en
+A folder tree is stored with the pointers `child` (first child) and `sibling` (next sibling). The recursive `totalSize` overflows the stack when folders are nested hundreds of thousands of levels deep.
+
+Rewrite `totalSize(root)` without recursion. It returns the sum of `size` over every node.
+--- starter
+#include <iostream>
+#include <vector>
+
+struct Folder {
+    long long size = 0;
+    Folder* child = nullptr;
+    Folder* sibling = nullptr;
+};
+
+long long totalSize(const Folder* root) {
+    if (!root) return 0;
+    volatile char frame[512];                 // giả lập frame lớn / simulates a large frame
+    frame[0] = 0;
+    return root->size + totalSize(root->child) + totalSize(root->sibling) + frame[0];
+}
+
+int main() {
+    Folder c{3}, b{2, nullptr, &c}, a{1, &b};
+    std::cout << totalSize(&a) << "\n";       // 6
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+struct Folder {
+    long long size = 0;
+    Folder* child = nullptr;
+    Folder* sibling = nullptr;
+};
+
+long long totalSize(const Folder* root) {
+    long long sum = 0;
+    std::vector<const Folder*> todo;          // stack tự quản lý, nằm trên heap / our own stack, on the heap
+    if (root) todo.push_back(root);
+    while (!todo.empty()) {
+        const Folder* f = todo.back();
+        todo.pop_back();
+        sum += f->size;
+        if (f->sibling) todo.push_back(f->sibling);
+        if (f->child) todo.push_back(f->child);
+    }
+    return sum;
+}
+
+int main() {
+    Folder c{3}, b{2, nullptr, &c}, a{1, &b};
+    std::cout << totalSize(&a) << "\n";       // 6
+}
+--- wrong
+struct Folder { long long size = 0; Folder* child = nullptr; Folder* sibling = nullptr; };
+long long totalSize(const Folder* root) {
+    long long sum = 0;
+    for (; root; root = root->child ? root->child : root->sibling) sum += root->size;
+    return sum;
+}
+--- tests
+#include <vector>
+TEST("Cây nhỏ|Small tree") { Folder d{4}, c{3, nullptr, &d}, e{5}, b{2, &e, &c}, a{1, &b}; CHECK_EQ(totalSize(&a), 15); }
+TEST("Cây rỗng và một nút|Empty and single") { CHECK_EQ(totalSize(nullptr), 0); Folder a{7}; CHECK_EQ(totalSize(&a), 7); }
+HIDDEN("Lồng 300 000 tầng|Nested 300,000 levels deep") { std::vector<Folder> v(300000); for (size_t i = 0; i < v.size(); ++i) { v[i].size = 1; if (i + 1 < v.size()) v[i].child = &v[i + 1]; } CHECK_EQ(totalSize(&v[0]), 300000); }
+HIDDEN("300 000 anh em|300,000 siblings") { std::vector<Folder> v(300000); for (size_t i = 0; i < v.size(); ++i) { v[i].size = 2; if (i + 1 < v.size()) v[i].sibling = &v[i + 1]; } CHECK_EQ(totalSize(&v[0]), 600000); }
+--- hints.vi
+- Đệ quy dùng stack của chương trình để nhớ "còn phải thăm những nút nào". Bạn có thể tự nhớ bằng một `std::vector`.
+- Lặp: lấy một nút ra khỏi vector, cộng `size`, đẩy `child` và `sibling` của nó vào.
+- Chỉ đẩy con trỏ khác null. Dừng khi vector rỗng.
+--- hints.en
+- Recursion uses the program's stack to remember which nodes are left to visit. You can remember them yourself in a `std::vector`.
+- Loop: take a node out of the vector, add its `size`, and push its `child` and `sibling`.
+- Push only non-null pointers. Stop when the vector is empty.
+--- explain.vi
+Vector nằm trên heap nên lớn được tới mức RAM cho phép, thay vì vài MB của stack. Mỗi phần tử chỉ tốn 8 byte, thay vì cả một frame.
+
+Đây là cách chung để bỏ mọi đệ quy: thay stack của chương trình bằng stack của mình.
+--- explain.en
+The vector lives on the heap, so it can grow as far as RAM allows instead of the stack's few megabytes. Each entry costs only 8 bytes rather than a whole frame.
+
+This is the general way to remove any recursion: replace the program's stack with your own.

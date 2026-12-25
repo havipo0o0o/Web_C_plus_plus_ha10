@@ -1,0 +1,196 @@
+=== ac-predict-ptr
+level: 1
+time: 8
+title.vi: Con trỏ đi trong mảng
+title.en: Walking an array with pointers
+--- desc.vi
+Viết ra những gì chương trình in. Hãy vẽ mảng ra giấy trước.
+--- desc.en
+Write down what the program prints. Draw the array on paper first.
+--- code
+#include <iostream>
+
+int main() {
+    int a[] = {10, 20, 30, 40, 50};
+    int* p = a + 1;
+    std::cout << *p++ << " ";
+    std::cout << *p << " ";
+    std::cout << ++*p << " ";
+    std::cout << *(p + 1) << " ";
+    std::cout << (&a[4] - p) << " ";
+    std::cout << p[-1] << " " << a[2] << "\n";
+}
+--- expected
+20 30 31 40 2 20 31
+--- hints.vi
+- `*p++` đọc giá trị trước, rồi mới tiến con trỏ.
+- `++*p` tăng giá trị mà `p` trỏ tới, `p` đứng yên.
+- Hiệu hai con trỏ tính theo số phần tử, không theo byte.
+--- hints.en
+- `*p++` reads the value first and then moves the pointer.
+- `++*p` increments the value that `p` points to; `p` stays put.
+- Subtracting pointers counts elements, not bytes.
+--- explain.vi
+- `p` bắt đầu ở `a[1]`. `*p++` cho 20, sau đó `p` ở `a[2]`.
+- `++*p` đổi `a[2]` từ 30 thành 31.
+- `&a[4] - p` là 4 − 2 = 2.
+- `p[-1]` là `*(p - 1)`, tức `a[1]`. Hợp lệ vì vẫn nằm trong mảng.
+--- explain.en
+- `p` starts at `a[1]`. `*p++` gives 20, and then `p` is at `a[2]`.
+- `++*p` changes `a[2]` from 30 to 31.
+- `&a[4] - p` is 4 − 2 = 2.
+- `p[-1]` is `*(p - 1)`, which is `a[1]`. It is valid because it is still inside the array.
+
+=== ac-write-memmove
+level: 4
+time: 15
+title.vi: Tự viết memmove
+title.en: Write memmove yourself
+--- desc.vi
+Viết `myMemmove(dst, src, n)` chép `n` byte và trả về `dst`. Phải đúng cả khi hai vùng chồng nhau. Không dùng `memmove`, `memcpy`, `std::copy` hay bộ nhớ tạm.
+--- desc.en
+Write `myMemmove(dst, src, n)`, which copies `n` bytes and returns `dst`. It must work even when the regions overlap. Do not use `memmove`, `memcpy`, `std::copy` or a temporary buffer.
+--- starter
+#include <cstddef>
+#include <functional>
+#include <iostream>
+
+void* myMemmove(void* dst, const void* src, std::size_t n) {
+    // viết ở đây / write here
+    (void)src; (void)n;
+    return dst;
+}
+
+int main() {
+    char s[] = "abcdef";
+    myMemmove(s + 2, s, 4);
+    std::cout << s << "\n";     // ababcd
+}
+--- solution
+#include <cstddef>
+#include <functional>
+#include <iostream>
+
+void* myMemmove(void* dst, const void* src, std::size_t n) {
+    auto* d = static_cast<unsigned char*>(dst);
+    auto* s = static_cast<const unsigned char*>(src);
+    if (std::less<const unsigned char*>{}(d, s)) {
+        for (std::size_t i = 0; i < n; ++i) d[i] = s[i];       // đích ở trước: chép xuôi / destination first: copy forward
+    } else {
+        for (std::size_t i = n; i-- > 0;) d[i] = s[i];         // đích ở sau: chép ngược / destination later: copy backward
+    }
+    return dst;
+}
+
+int main() {
+    char s[] = "abcdef";
+    myMemmove(s + 2, s, 4);
+    std::cout << s << "\n";     // ababcd
+}
+--- wrong
+#include <cstddef>
+void* myMemmove(void* dst, const void* src, std::size_t n) {
+    volatile unsigned char* d = static_cast<unsigned char*>(dst);
+    auto* s = static_cast<const unsigned char*>(src);
+    for (std::size_t i = 0; i < n; ++i) d[i] = s[i];
+    return dst;
+}
+--- tests
+#include <string>
+TEST("Không chồng nhau|No overlap") { char a[] = "hello", b[6] = {}; CHECK(myMemmove(b, a, 6) == b); CHECK_EQ(std::string(b), "hello"); }
+TEST("Chồng nhau, đích ở sau|Overlap, destination later") { char s[] = "abcdef"; myMemmove(s + 2, s, 4); CHECK_EQ(std::string(s), "ababcd"); }
+TEST("Chồng nhau, đích ở trước|Overlap, destination first") { char s[] = "abcdef"; myMemmove(s, s + 2, 4); CHECK_EQ(std::string(s), "cdefef"); }
+HIDDEN("n = 0|n = 0") { char s[] = "abc"; myMemmove(s, s + 1, 0); CHECK_EQ(std::string(s), "abc"); }
+HIDDEN("Chép số nguyên, cùng địa chỉ|Integers, same address") { int a[] = {1, 2, 3, 4}; myMemmove(a + 1, a, 3 * sizeof(int)); CHECK_EQ(a[3], 3); CHECK_EQ(a[1], 1); myMemmove(a, a, sizeof a); CHECK_EQ(a[2], 2); }
+--- hints.vi
+- Không cộng được trên `void*`, nên ép về `unsigned char*` trước.
+- Nếu đích nằm sau nguồn, chép từ đầu sẽ ghi đè phần nguồn chưa đọc. Chép từ cuối thì không.
+- Vòng lặp ngược với `size_t`: `for (size_t i = n; i-- > 0;)`. Viết `i >= 0` thì chạy mãi, vì số không dấu luôn ≥ 0.
+--- hints.en
+- You cannot do arithmetic on `void*`, so cast to `unsigned char*` first.
+- If the destination comes after the source, copying from the front overwrites source bytes you have not read. Copying from the back does not.
+- A backward loop with `size_t`: `for (size_t i = n; i-- > 0;)`. Writing `i >= 0` never ends, because an unsigned number is always ≥ 0.
+--- explain.vi
+`std::less` dùng thay `<` vì so sánh `<` giữa hai con trỏ không cùng mảng cho kết quả không xác định rõ; `std::less` đảm bảo có thứ tự.
+
+Bản thật của thư viện chép 16–64 byte mỗi lần bằng lệnh vector, nên nhanh hơn nhiều. Trong phỏng vấn, viết đúng chiều chép là đủ, rồi nói thêm điều này.
+--- explain.en
+`std::less` is used instead of `<` because comparing pointers from different arrays with `<` gives an unspecified result, while `std::less` guarantees an order.
+
+The real library version copies 16–64 bytes at a time with vector instructions, so it is much faster. In an interview, getting the direction right is enough; then mention this.
+
+=== ac-write-trim
+level: 4
+time: 15
+title.vi: Cắt khoảng trắng tại chỗ
+title.en: Trim spaces in place
+--- desc.vi
+Viết `trim(char* s)` xóa mọi dấu cách ở đầu và cuối chuỗi C, sửa trực tiếp trên `s`, và trả về độ dài mới. Dấu cách ở giữa giữ nguyên. Không cấp phát bộ nhớ.
+--- desc.en
+Write `trim(char* s)`, which removes every space at the start and end of a C string, edits `s` in place and returns the new length. Keep the spaces in the middle. Do not allocate memory.
+--- starter
+#include <cstddef>
+#include <cstring>
+#include <iostream>
+
+std::size_t trim(char* s) {
+    // viết ở đây / write here
+    return std::strlen(s);
+}
+
+int main() {
+    char s[] = "  hi there ";
+    std::cout << trim(s) << " [" << s << "]\n";   // 8 [hi there]
+}
+--- solution
+#include <cstddef>
+#include <cstring>
+#include <iostream>
+
+std::size_t trim(char* s) {
+    std::size_t begin = 0, end = std::strlen(s);
+    while (begin < end && s[begin] == ' ') ++begin;
+    while (end > begin && s[end - 1] == ' ') --end;
+    std::size_t n = end - begin;
+    std::memmove(s, s + begin, n);       // hai vùng có thể chồng nhau / the regions may overlap
+    s[n] = '\0';
+    return n;
+}
+
+int main() {
+    char s[] = "  hi there ";
+    std::cout << trim(s) << " [" << s << "]\n";   // 8 [hi there]
+}
+--- wrong
+#include <cstddef>
+#include <cstring>
+std::size_t trim(char* s) {
+    std::size_t b = 0, e = std::strlen(s);
+    while (s[b] == ' ') ++b;
+    while (s[e - 1] == ' ') --e;
+    std::memmove(s, s + b, e - b);
+    s[e - b] = '\0';
+    return e - b;
+}
+--- tests
+#include <string>
+TEST("Hai đầu có dấu cách|Spaces on both sides") { char s[] = "  hi there "; CHECK_EQ(trim(s), 8u); CHECK_EQ(std::string(s), "hi there"); }
+TEST("Không có gì để cắt|Nothing to trim") { char s[] = "abc"; CHECK_EQ(trim(s), 3u); CHECK_EQ(std::string(s), "abc"); }
+HIDDEN("Toàn dấu cách|Only spaces") { char s[] = "    "; CHECK_EQ(trim(s), 0u); CHECK_EQ(std::string(s), ""); }
+HIDDEN("Chuỗi rỗng|Empty string") { char s[] = ""; CHECK_EQ(trim(s), 0u); CHECK_EQ(std::string(s), ""); }
+--- hints.vi
+- Tìm vị trí ký tự đầu tiên khác dấu cách, và vị trí ngay sau ký tự cuối cùng khác dấu cách.
+- Chuỗi rỗng hoặc toàn dấu cách: cả hai vòng lặp phải dừng, không được chạy ra ngoài mảng.
+- Dời phần giữa về đầu rồi đặt `\0`. Hai vùng có chồng nhau không?
+--- hints.en
+- Find the first character that is not a space, and the position just after the last one that is not a space.
+- For an empty or all-space string both loops must stop without running outside the array.
+- Move the middle part to the front and write the `\0`. Do the regions overlap?
+--- explain.vi
+Điều kiện `begin < end` và `end > begin` bảo vệ trường hợp chuỗi rỗng, nơi `s[end - 1]` sẽ là `s[-1]`.
+
+Độ phức tạp O(n), bộ nhớ thêm O(1). Bẫy hay gặp là dùng `strcpy(s, s + begin)`: hai vùng chồng nhau nên là UB.
+--- explain.en
+The conditions `begin < end` and `end > begin` protect the empty string, where `s[end - 1]` would be `s[-1]`.
+
+Time O(n), extra memory O(1). A common trap is `strcpy(s, s + begin)`: the regions overlap, so it is UB.

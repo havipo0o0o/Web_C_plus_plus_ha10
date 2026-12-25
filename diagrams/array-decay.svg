@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230">
+<text x="14" y="24" class="m">char s[6] = "hello";</text>
+<g class="stack">
+<rect class="box" x="62" y="44" width="46" height="44"/><rect class="box" x="108" y="44" width="46" height="44"/><rect class="box" x="154" y="44" width="46" height="44"/><rect class="box" x="200" y="44" width="46" height="44"/><rect class="box" x="246" y="44" width="46" height="44"/>
+<text x="85" y="71" class="m mid">h</text><text x="131" y="71" class="m mid">e</text><text x="177" y="71" class="m mid">l</text><text x="223" y="71" class="m mid">l</text><text x="269" y="71" class="m mid">o</text><text x="54" y="71" class="m end">s</text></g>
+<g class="red"><rect class="box" x="292" y="44" width="46" height="44"/><text x="315" y="71" class="m mid">\0</text></g>
+<g data-to="1"><text x="62" y="112" class="m">sizeof(s) = 6</text><text x="62" y="134" class="m">strlen(s) = 5</text></g>
+<g data-from="2"><g class="data"><rect class="box" x="62" y="140" width="110" height="40"/><text x="117" y="165" class="m mid">&amp;s[0]</text><text x="54" y="165" class="m end">p</text><path class="arr" d="M85 140v-38"/><path class="tip" d="M85 92l-6 11h12z"/></g><text x="190" y="156" class="m">sizeof(p) = 8</text><text x="190" y="176" class="d" data-en="the length is lost">mất thông tin độ dài</text></g>
+<text x="14" y="216" class="d" data-en="\0 marks the end of a C string">\0 đánh dấu chỗ kết thúc chuỗi C</text>
+</svg>

@@ -1,0 +1,284 @@
+=== hp-fix-leaks
+level: 3
+time: 12
+title.vi: Bảng điểm bị leak
+title.en: The leaking score table
+--- desc.vi
+`Table` cấp phát mảng hai chiều `rows × cols` bằng `new[]`. Kết quả đúng nhưng bộ nhớ sai: destructor trả thiếu và dùng sai cặp. Sửa destructor. Không đổi cách lưu trữ.
+--- desc.en
+`Table` allocates a `rows × cols` two-dimensional array with `new[]`. The results are right but the memory handling is wrong: the destructor releases too little and uses the wrong pair. Fix the destructor. Do not change how the data is stored.
+--- starter
+#include <iostream>
+
+class Table {
+    int rows_, cols_;
+    int** data_;
+public:
+    Table(int rows, int cols) : rows_(rows), cols_(cols), data_(new int*[rows]) {
+        for (int r = 0; r < rows; ++r) data_[r] = new int[cols]();
+    }
+    ~Table() { delete data_; }
+    Table(const Table&) = delete;
+    Table& operator=(const Table&) = delete;
+
+    int& at(int r, int c) { return data_[r][c]; }
+    int sum() const {
+        int s = 0;
+        for (int r = 0; r < rows_; ++r)
+            for (int c = 0; c < cols_; ++c) s += data_[r][c];
+        return s;
+    }
+};
+
+int main() {
+    Table t(2, 3);
+    t.at(0, 0) = 5;
+    t.at(1, 2) = 7;
+    std::cout << t.sum() << "\n";     // 12
+}
+--- solution
+#include <iostream>
+
+class Table {
+    int rows_, cols_;
+    int** data_;
+public:
+    Table(int rows, int cols) : rows_(rows), cols_(cols), data_(new int*[rows]) {
+        for (int r = 0; r < rows; ++r) data_[r] = new int[cols]();
+    }
+    ~Table() {
+        for (int r = 0; r < rows_; ++r) delete[] data_[r];   // từng hàng trước / each row first
+        delete[] data_;                                      // rồi tới mảng con trỏ / then the pointer array
+    }
+    Table(const Table&) = delete;
+    Table& operator=(const Table&) = delete;
+
+    int& at(int r, int c) { return data_[r][c]; }
+    int sum() const {
+        int s = 0;
+        for (int r = 0; r < rows_; ++r)
+            for (int c = 0; c < cols_; ++c) s += data_[r][c];
+        return s;
+    }
+};
+
+int main() {
+    Table t(2, 3);
+    t.at(0, 0) = 5;
+    t.at(1, 2) = 7;
+    std::cout << t.sum() << "\n";     // 12
+}
+--- wrong
+class Table {
+    int rows_, cols_;
+    int** data_;
+public:
+    Table(int rows, int cols) : rows_(rows), cols_(cols), data_(new int*[rows]) {
+        for (int r = 0; r < rows; ++r) data_[r] = new int[cols]();
+    }
+    ~Table() { delete[] data_; }
+    int& at(int r, int c) { return data_[r][c]; }
+    int sum() const {
+        int s = 0;
+        for (int r = 0; r < rows_; ++r)
+            for (int c = 0; c < cols_; ++c) s += data_[r][c];
+        return s;
+    }
+};
+--- tests
+TEST("Tính tổng|Sums the table") { Table t(2, 3); t.at(0, 0) = 5; t.at(1, 2) = 7; CHECK_EQ(t.sum(), 12); }
+TEST("Bảng mới toàn số 0|A new table is all zeros") { Table t(4, 4); CHECK_EQ(t.sum(), 0); }
+HIDDEN("Bảng 0 hàng|A table with 0 rows") { Table t(0, 5); CHECK_EQ(t.sum(), 0); }
+HIDDEN("Tạo và hủy nhiều lần|Created and destroyed many times") { int s = 0; for (int i = 0; i < 100; ++i) { Table t(3, 3); t.at(2, 2) = i; s += t.sum(); } CHECK_EQ(s, 4950); }
+--- hints.vi
+- Đếm số lần gọi `new[]` trong constructor. Phải có đúng bấy nhiêu lần `delete[]`.
+- Thứ tự quan trọng: trả các hàng trước, vì địa chỉ của chúng nằm trong `data_`.
+- Bộ nhớ từ `new[]` phải trả bằng `delete[]`.
+--- hints.en
+- Count the `new[]` calls in the constructor. There must be exactly as many `delete[]` calls.
+- Order matters: release the rows first, because their addresses are stored in `data_`.
+- Memory from `new[]` must be released with `delete[]`.
+--- explain.vi
+Có `rows + 1` lần `new[]` nên cần `rows + 1` lần `delete[]`. Trả `data_` trước thì đọc `data_[r]` sau đó là use-after-free.
+
+Cách tốt hơn trong thực tế: một `std::vector<int>` dài `rows * cols`, truy cập bằng `r * cols + c`. Chỉ một lần cấp phát, dữ liệu liền nhau nên cache tốt, và không cần destructor.
+--- explain.en
+There are `rows + 1` calls to `new[]`, so you need `rows + 1` calls to `delete[]`. If you release `data_` first, reading `data_[r]` afterwards is a use-after-free.
+
+A better design in practice: one `std::vector<int>` of length `rows * cols`, accessed with `r * cols + c`. It allocates once, the data is contiguous and cache-friendly, and no destructor is needed.
+
+=== hp-write-pool
+level: 5
+time: 30
+title.vi: Pool cấp phát khối cố định
+title.en: A fixed-size block pool
+--- desc.vi
+Viết `Pool` quản lý `n` khối cùng kích thước, chỉ cấp phát heap **một lần** trong constructor:
+
+- `Pool(size_t blockSize, size_t n)`; `blockSize` luôn từ 8 trở lên và là bội số của 8.
+- `void* get()`: trả một khối trống, hoặc `nullptr` nếu hết.
+- `void put(void* p)`: trả khối về pool. `put(nullptr)` không làm gì.
+- `size_t available() const`: số khối còn trống.
+
+Khối vừa `put` phải được `get` lại trước tiên (giống stack), vì nó đang nóng trong cache.
+--- desc.en
+Write a `Pool` that manages `n` blocks of the same size and allocates from the heap **only once**, in the constructor:
+
+- `Pool(size_t blockSize, size_t n)`; `blockSize` is always at least 8 and a multiple of 8.
+- `void* get()`: returns a free block, or `nullptr` when there is none.
+- `void put(void* p)`: gives a block back. `put(nullptr)` does nothing.
+- `size_t available() const`: how many blocks are free.
+
+The block most recently `put` back must be the first one `get` returns (like a stack), because it is still hot in the cache.
+--- starter
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+class Pool {
+public:
+    Pool(std::size_t blockSize, std::size_t n) {
+        // viết ở đây / write here
+        (void)blockSize; (void)n;
+    }
+    void* get() { return nullptr; }
+    void put(void* p) { (void)p; }
+    std::size_t available() const { return 0; }
+};
+
+int main() {
+    Pool p(16, 2);
+    void* a = p.get();
+    p.put(a);
+    std::cout << (p.get() == a) << "\n";    // 1
+}
+--- solution
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+class Pool {
+    std::vector<unsigned char> memory_;
+    std::vector<void*> free_;               // đỉnh stack là khối trả gần nhất / top is the most recently returned
+public:
+    Pool(std::size_t blockSize, std::size_t n) : memory_(blockSize * n) {
+        free_.reserve(n);
+        for (std::size_t i = n; i-- > 0;) free_.push_back(memory_.data() + i * blockSize);
+    }
+    Pool(const Pool&) = delete;             // bản copy sẽ trỏ vào bộ nhớ của bản gốc / a copy would point into the original
+    Pool& operator=(const Pool&) = delete;
+
+    void* get() {
+        if (free_.empty()) return nullptr;
+        void* p = free_.back();
+        free_.pop_back();
+        return p;
+    }
+    void put(void* p) {
+        if (p) free_.push_back(p);
+    }
+    std::size_t available() const { return free_.size(); }
+};
+
+int main() {
+    Pool p(16, 2);
+    void* a = p.get();
+    p.put(a);
+    std::cout << (p.get() == a) << "\n";    // 1
+}
+--- wrong
+#include <cstddef>
+#include <vector>
+class Pool {
+    std::vector<unsigned char> m; std::vector<void*> f; std::size_t b;
+public:
+    Pool(std::size_t bs, std::size_t n) : m(bs * n), b(bs) { for (std::size_t i = 0; i < n; ++i) f.push_back(m.data() + i * b); }
+    void* get() { if (f.empty()) return nullptr; void* p = f.front(); f.erase(f.begin()); return p; }
+    void put(void* p) { if (p) f.push_back(p); }
+    std::size_t available() const { return f.size(); }
+};
+--- tests
+#include <cstdint>
+#include <cstring>
+#include <set>
+TEST("Lấy hết rồi trả null|Runs out and returns null") { Pool p(16, 3); CHECK_EQ(p.available(), 3u); for (int i = 0; i < 3; ++i) CHECK(p.get() != nullptr); CHECK(p.get() == nullptr); CHECK_EQ(p.available(), 0u); }
+TEST("Khối vừa trả được lấy lại trước|Last returned comes back first") { Pool p(16, 4); void* a = p.get(); void* b = p.get(); p.put(a); p.put(b); CHECK(p.get() == b); CHECK(p.get() == a); }
+HIDDEN("Các khối không chồng nhau|Blocks do not overlap") { Pool p(24, 50); std::set<std::uintptr_t> s; for (int i = 0; i < 50; ++i) { void* q = p.get(); CHECK(q != nullptr); if (!q) return; std::memset(q, i, 24); s.insert(reinterpret_cast<std::uintptr_t>(q)); } CHECK_EQ(s.size(), 50u); std::uintptr_t prev = 0; bool ok = true; for (auto x : s) { if (prev && x - prev < 24) ok = false; prev = x; } CHECK(ok); }
+HIDDEN("put(nullptr) và pool rỗng|put(nullptr) and an empty pool") { Pool p(8, 0); CHECK(p.get() == nullptr); p.put(nullptr); CHECK_EQ(p.available(), 0u); CHECK(p.get() == nullptr); }
+--- hints.vi
+- Giữ một vùng nhớ lớn `blockSize * n` byte, và một danh sách các khối đang trống.
+- Khối thứ `i` bắt đầu ở `memory.data() + i * blockSize`.
+- Dùng `std::vector<void*>` như một stack: `push_back` khi trả, lấy `back` khi xin.
+--- hints.en
+- Keep one large region of `blockSize * n` bytes, and a list of the blocks that are free.
+- Block number `i` starts at `memory.data() + i * blockSize`.
+- Use a `std::vector<void*>` as a stack: `push_back` when returning, take `back` when requesting.
+--- explain.vi
+`get` và `put` đều O(1), không tìm kiếm, không phân mảnh ngoài vì mọi khối cùng cỡ.
+
+Phải cấm copy: bản copy có vùng nhớ riêng nhưng danh sách lại trỏ vào vùng của bản gốc.
+
+Interviewer thường hỏi tiếp: bỏ luôn danh sách phụ được không? Được: cất con trỏ tới khối trống kế tiếp ngay **bên trong** khối trống (intrusive free list), vì lúc đó chưa ai dùng nó. Đó là lý do khối phải to ít nhất bằng một con trỏ.
+--- explain.en
+Both `get` and `put` are O(1), with no searching and no external fragmentation, because every block has the same size.
+
+Copying must be forbidden: a copy would have its own memory, but its list would point into the original's.
+
+A common follow-up: can you drop the extra list? Yes: store the pointer to the next free block **inside** the free block itself (an intrusive free list), since nobody is using it. That is why a block must be at least as large as a pointer.
+
+=== hp-predict-new
+level: 1
+time: 6
+title.vi: new, delete và exception
+title.en: new, delete and exceptions
+--- desc.vi
+Viết ra những gì chương trình in. Destructor nào **không** chạy?
+--- desc.en
+Write down what the program prints. Which destructor does **not** run?
+--- code
+#include <iostream>
+#include <stdexcept>
+
+struct Part {
+    Part() { std::cout << "P "; }
+    ~Part() { std::cout << "~P "; }
+};
+
+struct Robot {
+    Part part;
+    Robot(bool ok) {
+        if (!ok) throw std::runtime_error("bad");
+        std::cout << "R ";
+    }
+    ~Robot() { std::cout << "~R "; }
+};
+
+int main() {
+    Robot* a = new Robot(true);
+    delete a;
+    std::cout << "| ";
+    try {
+        Robot* b = new Robot(false);
+        delete b;
+    } catch (const std::exception& e) {
+        std::cout << e.what();
+    }
+}
+--- expected
+P R ~R ~P | P ~P bad
+--- hints.vi
+- Thành viên được tạo trước thân constructor, và bị hủy sau thân destructor.
+- Khi constructor ném exception, object chưa từng tồn tại nên destructor của nó không chạy.
+- Nhưng các thành viên đã tạo xong thì vẫn được hủy.
+--- hints.en
+- Members are created before the constructor body and destroyed after the destructor body.
+- When a constructor throws, the object never existed, so its destructor does not run.
+- Members that were already constructed are still destroyed.
+--- explain.vi
+Lần thứ hai: `part` tạo xong thì constructor ném. `part` được hủy, `~Robot` không chạy, và `new` **tự trả lại** bộ nhớ đã xin nên không leak.
+
+Nhưng nếu `Robot` giữ một con trỏ thô đã `new` trong constructor thì cái đó bị leak. Vì vậy hãy để thành viên tự quản lý tài nguyên.
+--- explain.en
+The second time, `part` is constructed and then the constructor throws. `part` is destroyed, `~Robot` does not run, and `new` **releases the memory by itself**, so nothing leaks.
+
+But if `Robot` held a raw pointer that it had allocated in the constructor, that would leak. So let members manage their own resources.

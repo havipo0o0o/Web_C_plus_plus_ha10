@@ -72,7 +72,7 @@ Những thuật toán nên thuộc:
 
 ### Lỗi 1: xóa trong vòng lặp
 
-```cpp bad asan expect=AddressSanitizer
+```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
 #include <list>
 

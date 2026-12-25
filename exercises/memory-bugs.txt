@@ -1,0 +1,335 @@
+=== mb-fix-list
+level: 3
+time: 12
+title.vi: Hủy linked list đúng cách
+title.en: Destroy a linked list correctly
+--- desc.vi
+Destructor của `List` đọc `n->next` sau khi đã xóa `n`. `popFront` thì làm mất nút mà không trả bộ nhớ. Sửa cả hai. `popFront` trên danh sách rỗng trả `false`.
+--- desc.en
+`List`'s destructor reads `n->next` after deleting `n`. `popFront` drops a node without releasing it. Fix both. `popFront` on an empty list returns `false`.
+--- starter
+#include <iostream>
+
+struct Node { int value; Node* next; };
+
+class List {
+    Node* head_ = nullptr;
+public:
+    List() = default;
+    List(const List&) = delete;
+    List& operator=(const List&) = delete;
+    ~List() {
+        for (Node* n = head_; n; n = n->next) delete n;
+    }
+    void pushFront(int v) { head_ = new Node{v, head_}; }
+    bool popFront(int& out) {
+        out = head_->value;
+        head_ = head_->next;
+        return true;
+    }
+};
+
+int main() {
+    List l;
+    l.pushFront(1);
+    l.pushFront(2);
+    int x = 0;
+    l.popFront(x);
+    std::cout << x << "\n";      // 2
+}
+--- solution
+#include <iostream>
+
+struct Node { int value; Node* next; };
+
+class List {
+    Node* head_ = nullptr;
+public:
+    List() = default;
+    List(const List&) = delete;
+    List& operator=(const List&) = delete;
+    ~List() {
+        while (head_) {
+            Node* next = head_->next;     // đọc trước khi xóa / read before deleting
+            delete head_;
+            head_ = next;
+        }
+    }
+    void pushFront(int v) { head_ = new Node{v, head_}; }
+    bool popFront(int& out) {
+        if (!head_) return false;
+        Node* old = head_;
+        out = old->value;
+        head_ = old->next;
+        delete old;
+        return true;
+    }
+};
+
+int main() {
+    List l;
+    l.pushFront(1);
+    l.pushFront(2);
+    int x = 0;
+    l.popFront(x);
+    std::cout << x << "\n";      // 2
+}
+--- wrong
+struct Node { int value; Node* next; };
+class List {
+    Node* head_ = nullptr;
+public:
+    ~List() { while (head_) { Node* n = head_->next; delete head_; head_ = n; } }
+    void pushFront(int v) { head_ = new Node{v, head_}; }
+    bool popFront(int& out) { if (!head_) return false; out = head_->value; head_ = head_->next; return true; }
+};
+--- tests
+TEST("Lấy theo thứ tự ngược|Pops in reverse order") { List l; l.pushFront(1); l.pushFront(2); int x = 0; CHECK(l.popFront(x)); CHECK_EQ(x, 2); CHECK(l.popFront(x)); CHECK_EQ(x, 1); }
+TEST("Danh sách rỗng|Empty list") { List l; int x = 7; CHECK(!l.popFront(x)); CHECK_EQ(x, 7); }
+HIDDEN("Hủy khi còn phần tử|Destroyed while not empty") { List l; for (int i = 0; i < 100; ++i) l.pushFront(i); int x = 0; l.popFront(x); CHECK_EQ(x, 99); }
+--- hints.vi
+- Sau `delete n`, đọc `n->next` là use-after-free. Cần cất gì trước khi xóa?
+- `popFront` cũng vậy: giữ con trỏ tới nút cũ, dời `head_`, rồi mới xóa.
+- Kiểm tra `head_` trước khi đọc nó.
+--- hints.en
+- After `delete n`, reading `n->next` is a use-after-free. What must you save first?
+- The same for `popFront`: keep a pointer to the old node, move `head_`, then delete it.
+- Check `head_` before reading it.
+--- explain.vi
+Bản cũ thường vẫn "chạy đúng" vì byte trong nút vừa xóa chưa bị ghi đè. Đó là lý do phải chạy với ASan.
+
+Thêm: nếu dùng `unique_ptr<Node> next`, danh sách dài hủy theo kiểu đệ quy và có thể tràn stack, nên vẫn cần vòng lặp như trên.
+--- explain.en
+The old version often "works", because the bytes of the node just deleted have not been overwritten. That is why you run with ASan.
+
+One more thing: with `unique_ptr<Node> next`, a long list is destroyed recursively and can overflow the stack, so you would still want a loop like this.
+
+=== mb-fix-cache
+level: 3
+time: 15
+title.vi: Cache tăng mãi không dừng
+title.en: The cache that never stops growing
+--- desc.vi
+`Cache` lưu kết quả của `slow(key)` nhưng không bao giờ xóa, nên RAM tăng mãi dù không có leak theo đúng nghĩa. Sửa để cache giữ tối đa `limit` mục: khi thêm mục mới mà đã đầy, xóa mục được **thêm vào sớm nhất**.
+
+`limit = 0` nghĩa là không lưu gì. `calls()` đếm số lần thật sự gọi `slow`.
+--- desc.en
+`Cache` stores the results of `slow(key)` but never removes any, so RAM keeps growing even though nothing leaks in the strict sense. Fix it so the cache holds at most `limit` entries: when adding a new one to a full cache, remove the entry that was **added first**.
+
+`limit = 0` means store nothing. `calls()` counts how often `slow` really ran.
+--- starter
+#include <deque>
+#include <iostream>
+#include <string>
+#include <unordered_map>
+
+class Cache {
+    std::size_t limit_;
+    std::unordered_map<int, std::string> data_;
+    int calls_ = 0;
+    std::string slow(int key) { ++calls_; return "v" + std::to_string(key); }
+public:
+    explicit Cache(std::size_t limit) : limit_(limit) {}
+    std::string get(int key) {
+        auto it = data_.find(key);
+        if (it != data_.end()) return it->second;
+        return data_[key] = slow(key);
+    }
+    std::size_t size() const { return data_.size(); }
+    std::size_t limit() const { return limit_; }
+    int calls() const { return calls_; }
+};
+
+int main() {
+    Cache c(2);
+    c.get(1); c.get(2); c.get(3);
+    std::cout << c.size() << "\n";     // 2
+}
+--- solution
+#include <deque>
+#include <iostream>
+#include <string>
+#include <unordered_map>
+
+class Cache {
+    std::size_t limit_;
+    std::unordered_map<int, std::string> data_;
+    std::deque<int> order_;                     // khóa theo thứ tự thêm vào / keys in insertion order
+    int calls_ = 0;
+    std::string slow(int key) { ++calls_; return "v" + std::to_string(key); }
+public:
+    explicit Cache(std::size_t limit) : limit_(limit) {}
+    std::string get(int key) {
+        auto it = data_.find(key);
+        if (it != data_.end()) return it->second;
+        std::string value = slow(key);
+        if (limit_ == 0) return value;
+        if (data_.size() == limit_) {
+            data_.erase(order_.front());
+            order_.pop_front();
+        }
+        data_.emplace(key, value);
+        order_.push_back(key);
+        return value;
+    }
+    std::size_t size() const { return data_.size(); }
+    std::size_t limit() const { return limit_; }
+    int calls() const { return calls_; }
+};
+
+int main() {
+    Cache c(2);
+    c.get(1); c.get(2); c.get(3);
+    std::cout << c.size() << "\n";     // 2
+}
+--- wrong
+#include <string>
+#include <unordered_map>
+class Cache {
+    std::size_t limit_;
+    std::unordered_map<int, std::string> data_;
+    int calls_ = 0;
+    std::string slow(int key) { ++calls_; return "v" + std::to_string(key); }
+public:
+    explicit Cache(std::size_t limit) : limit_(limit) {}
+    std::string get(int key) {
+        auto it = data_.find(key);
+        if (it != data_.end()) return it->second;
+        if (data_.size() >= limit_) data_.clear();
+        return data_[key] = slow(key);
+    }
+    std::size_t size() const { return data_.size(); }
+    int calls() const { return calls_; }
+};
+--- tests
+TEST("Không vượt giới hạn|Never exceeds the limit") { Cache c(3); for (int i = 0; i < 1000; ++i) { CHECK_EQ(c.get(i), "v" + std::to_string(i)); if (c.size() > 3) { CHECK(false); return; } } CHECK_EQ(c.size(), 3u); }
+TEST("Dùng lại kết quả|Reuses results") { Cache c(2); c.get(1); c.get(1); c.get(1); CHECK_EQ(c.calls(), 1); }
+TEST("Xóa mục thêm sớm nhất|Removes the first added") { Cache c(2); c.get(1); c.get(2); c.get(1); c.get(3); CHECK_EQ(c.calls(), 3); c.get(2); CHECK_EQ(c.calls(), 3); c.get(1); CHECK_EQ(c.calls(), 4); }
+HIDDEN("limit = 0|limit = 0") { Cache c(0); CHECK_EQ(c.get(5), "v5"); CHECK_EQ(c.get(5), "v5"); CHECK_EQ(c.size(), 0u); CHECK_EQ(c.calls(), 2); }
+--- hints.vi
+- `unordered_map` không nhớ thứ tự thêm vào. Cần thêm một cấu trúc nữa.
+- Hàng đợi `std::deque<int>`: thêm khóa ở cuối, xóa ở đầu.
+- Lần `get` trúng cache không làm thay đổi thứ tự (đây là FIFO, chưa phải LRU).
+--- hints.en
+- An `unordered_map` does not remember insertion order. You need one more structure.
+- A `std::deque<int>` queue: add keys at the back, remove at the front.
+- A cache hit does not change the order (this is FIFO, not LRU).
+--- explain.vi
+LeakSanitizer không báo lỗi của bản cũ, vì mọi mục vẫn còn được map trỏ tới. Đây là loại "leak" hay gặp nhất trong dịch vụ chạy lâu.
+
+Muốn bỏ mục **ít dùng gần đây nhất** thì cần LRU: `std::list` cộng `unordered_map` chứa iterator. Interviewer rất hay hỏi tiếp bài đó.
+--- explain.en
+LeakSanitizer does not report the old version, because the map still points to every entry. This is the most common kind of "leak" in long-running services.
+
+To drop the **least recently used** entry you need an LRU cache: a `std::list` plus an `unordered_map` of iterators. Interviewers often ask for that next.
+
+=== mb-write-tracker
+level: 4
+time: 20
+title.vi: Tự viết bộ dò leak
+title.en: Write your own leak detector
+--- desc.vi
+Viết `Tracker` ghi lại các lần cấp phát và trả, để báo lỗi:
+
+- `void onAlloc(const void* p, size_t n)`
+- `bool onFree(const void* p)`: trả `false` nếu `p` không đang được cấp phát (double free, hoặc địa chỉ lạ). `onFree(nullptr)` luôn trả `true`.
+- `size_t liveBytes() const`: tổng số byte chưa trả.
+- `size_t peakBytes() const`: `liveBytes` cao nhất từng đạt.
+
+Địa chỉ đã trả có thể được cấp lại sau đó.
+--- desc.en
+Write a `Tracker` that records allocations and releases so it can report bugs:
+
+- `void onAlloc(const void* p, size_t n)`
+- `bool onFree(const void* p)`: returns `false` if `p` is not currently allocated (a double free or an unknown address). `onFree(nullptr)` always returns `true`.
+- `size_t liveBytes() const`: total bytes not yet released.
+- `size_t peakBytes() const`: the highest `liveBytes` ever reached.
+
+An address that was released may be allocated again later.
+--- starter
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <unordered_map>
+
+class Tracker {
+public:
+    void onAlloc(const void* p, std::size_t n) { (void)p; (void)n; }
+    bool onFree(const void* p) { (void)p; return true; }
+    std::size_t liveBytes() const { return 0; }
+    std::size_t peakBytes() const { return 0; }
+};
+
+int main() {
+    Tracker t;
+    int x;
+    t.onAlloc(&x, 4);
+    std::cout << t.onFree(&x) << t.onFree(&x) << "\n";    // 10
+}
+--- solution
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <unordered_map>
+
+class Tracker {
+    std::unordered_map<const void*, std::size_t> live_;
+    std::size_t bytes_ = 0, peak_ = 0;
+public:
+    void onAlloc(const void* p, std::size_t n) {
+        live_[p] = n;
+        bytes_ += n;
+        peak_ = std::max(peak_, bytes_);
+    }
+    bool onFree(const void* p) {
+        if (!p) return true;
+        auto it = live_.find(p);
+        if (it == live_.end()) return false;       // double free hoặc địa chỉ lạ / double free or unknown address
+        bytes_ -= it->second;
+        live_.erase(it);
+        return true;
+    }
+    std::size_t liveBytes() const { return bytes_; }
+    std::size_t peakBytes() const { return peak_; }
+};
+
+int main() {
+    Tracker t;
+    int x;
+    t.onAlloc(&x, 4);
+    std::cout << t.onFree(&x) << t.onFree(&x) << "\n";    // 10
+}
+--- wrong
+#include <cstddef>
+#include <unordered_map>
+class Tracker {
+    std::unordered_map<const void*, std::size_t> live_;
+    std::size_t b_ = 0, total_ = 0;
+public:
+    void onAlloc(const void* p, std::size_t n) { live_[p] = n; b_ += n; total_ += n; }
+    bool onFree(const void* p) { auto it = live_.find(p); if (it == live_.end()) return !p; b_ -= it->second; live_.erase(it); return true; }
+    std::size_t liveBytes() const { return b_; }
+    std::size_t peakBytes() const { return total_; }
+};
+--- tests
+TEST("Cấp phát rồi trả|Allocate and release") { Tracker t; int a[2]; t.onAlloc(&a[0], 10); t.onAlloc(&a[1], 5); CHECK_EQ(t.liveBytes(), 15u); CHECK(t.onFree(&a[0])); CHECK_EQ(t.liveBytes(), 5u); }
+TEST("Bắt double free|Catches a double free") { Tracker t; int a; t.onAlloc(&a, 4); CHECK(t.onFree(&a)); CHECK(!t.onFree(&a)); CHECK_EQ(t.liveBytes(), 0u); }
+TEST("Mức cao nhất|Peak usage") { Tracker t; int a, b; t.onAlloc(&a, 100); t.onFree(&a); t.onAlloc(&b, 30); CHECK_EQ(t.peakBytes(), 100u); }
+HIDDEN("null và địa chỉ lạ|null and unknown address") { Tracker t; int a; CHECK(t.onFree(nullptr)); CHECK(!t.onFree(&a)); }
+HIDDEN("Địa chỉ được cấp lại|A reused address") { Tracker t; int a; t.onAlloc(&a, 8); t.onFree(&a); t.onAlloc(&a, 24); CHECK_EQ(t.liveBytes(), 24u); CHECK(t.onFree(&a)); CHECK_EQ(t.liveBytes(), 0u); CHECK_EQ(t.peakBytes(), 24u); }
+--- hints.vi
+- Cần tra từ địa chỉ ra kích thước. Container nào phù hợp?
+- Khi trả thì xóa khỏi bảng, nhờ đó lần trả thứ hai không tìm thấy.
+- `peak` chỉ cần cập nhật khi cấp phát.
+--- hints.en
+- You need to look up a size by address. Which container fits?
+- Remove the entry on release, so a second release does not find it.
+- `peak` only needs updating on allocation.
+--- explain.vi
+Đây là ý tưởng của các công cụ thật. Chúng chặn `malloc`/`free` hoặc nạp chồng `operator new`, và ghi thêm stack trace để chỉ ra nơi cấp phát.
+
+Hai điểm thường được hỏi tiếp: bảng băm này cũng cấp phát bộ nhớ, nên dùng trong `operator new` sẽ đệ quy vô hạn; và khi có nhiều thread thì cần khóa.
+--- explain.en
+This is the idea behind real tools. They intercept `malloc`/`free` or overload `operator new`, and also record a stack trace to show where the allocation happened.
+
+Two common follow-ups: this hash table allocates memory itself, so using it inside `operator new` would recurse forever; and with several threads it needs a lock.

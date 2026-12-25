@@ -74,7 +74,7 @@ int main() {
 
 ### Mistake 1: a string_view into a temporary string
 
-```cpp bad asan expect=AddressSanitizer
+```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
 #include <string>
 #include <string_view>

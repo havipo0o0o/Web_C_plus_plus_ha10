@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 330">
+<text x="14" y="22" class="d" data-en="high address">địa chỉ cao</text><text x="14" y="318" class="d" data-en="low address">địa chỉ thấp</text>
+<g class="stack"><rect class="box" x="100" y="32" width="190" height="60"/><text x="195" y="54" class="h tc mid" data-en="frame of main">frame của main</text><text x="195" y="78" class="m mid">int a = 2, r;</text></g>
+<g data-to="1" class="stack"><path class="arr" d="M330 92h-30"/><path class="tip" d="M291 92l10-6v12z"/><text x="334" y="96" class="m">rsp</text></g>
+<g data-from="2"><g class="red"><rect class="box" x="100" y="92" width="190" height="34"/><text x="195" y="114" class="tc mid" data-en="return address">địa chỉ trả về</text></g></g>
+<g data-from="2" data-to="2" class="stack"><path class="arr" d="M330 126h-30"/><path class="tip" d="M291 126l10-6v12z"/><text x="334" y="130" class="m">rsp</text></g>
+<g data-from="3" data-to="4"><g class="data"><rect class="box" x="100" y="126" width="190" height="82"/><text x="195" y="148" class="h tc mid" data-en="frame of square">frame của square</text><text x="195" y="172" class="m mid">saved rbp</text><text x="195" y="194" class="m mid">int tmp;</text></g></g>
+<g data-from="3" data-to="3" class="stack"><path class="arr" d="M330 208h-30"/><path class="tip" d="M291 208l10-6v12z"/><text x="334" y="212" class="m">rsp</text></g>
+<g data-from="4" data-to="4"><g class="heap"><rect class="box" x="100" y="222" width="190" height="34"/><text x="195" y="244" class="m mid">eax = 4</text></g><text x="195" y="278" class="d mid" data-en="the result goes in a register">kết quả nằm trong thanh ghi</text><g class="stack"><path class="arr" d="M330 208h-30"/><path class="tip" d="M291 208l10-6v12z"/><text x="334" y="212" class="m">rsp</text></g></g>
+<g data-from="5"><g class="gray"><rect class="box dash" x="100" y="126" width="190" height="82"/><text x="195" y="160" class="d mid" data-en="old bytes still there,">byte cũ vẫn còn đó,</text><text x="195" y="182" class="d mid" data-en="no longer yours">nhưng không còn là của bạn</text></g><g class="stack"><path class="arr" d="M330 92h-30"/><path class="tip" d="M291 92l10-6v12z"/><text x="334" y="96" class="m">rsp</text></g></g>
+<g class="gray"><path class="arr" d="M60 40v240"/><path class="tip" d="M60 290l-6-11h12z"/></g>
+</svg>

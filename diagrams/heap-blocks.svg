@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">
+<text x="14" y="24" class="d" data-en="heap, low to high address">heap, từ địa chỉ thấp tới cao</text>
+<g class="gray"><rect class="box dash" x="14" y="40" width="372" height="64"/></g>
+<g data-to="1"><text x="200" y="77" class="d mid" data-en="one large free block">một khối trống lớn</text></g>
+<g data-from="2" class="heap"><rect class="box" x="14" y="40" width="80" height="64"/><rect class="box" x="14" y="40" width="12" height="64"/><text x="58" y="70" class="h tc mid">A</text><text x="58" y="92" class="m mid">32</text></g>
+<g data-from="2" data-to="2" class="heap"><rect class="box" x="94" y="40" width="80" height="64"/><rect class="box" x="94" y="40" width="12" height="64"/><text x="138" y="70" class="h tc mid">B</text><text x="138" y="92" class="m mid">32</text></g>
+<g data-from="2" data-to="4" class="heap"><rect class="box" x="174" y="40" width="80" height="64"/><rect class="box" x="174" y="40" width="12" height="64"/><text x="218" y="70" class="h tc mid">C</text><text x="218" y="92" class="m mid">32</text></g>
+<g data-from="3" data-to="4" class="red"><rect class="box dash" x="94" y="40" width="80" height="64"/><text x="134" y="70" class="tc mid" data-en="free">trống</text><text x="134" y="92" class="m mid">32</text></g>
+<g data-from="4" class="data"><rect class="box" x="254" y="40" width="112" height="64"/><rect class="box" x="254" y="40" width="12" height="64"/><text x="316" y="70" class="h tc mid">D</text><text x="316" y="92" class="m mid">48</text></g>
+<g data-from="5" class="red"><rect class="box dash" x="94" y="40" width="160" height="64"/><text x="174" y="70" class="tc mid" data-en="free, merged">trống, đã gộp</text><text x="174" y="92" class="m mid">64</text></g>
+<g data-from="2"><g class="gray"><path class="arr" d="M20 146v-32"/><path class="tip" d="M20 106l-6 10h12z"/></g><text x="14" y="164" class="d" data-en="header: size and state of the block">header: kích thước và trạng thái của khối</text></g>
+<g data-from="3"><text x="14" y="188" class="m">free list:</text></g>
+<g data-from="3" data-to="4"><text x="100" y="188" class="m">[32]</text></g>
+<g data-from="5"><text x="100" y="188" class="m">[64]</text></g>
+</svg>

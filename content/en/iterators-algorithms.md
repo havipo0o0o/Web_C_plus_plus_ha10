@@ -72,7 +72,7 @@ Algorithms worth knowing by heart:
 
 ### Mistake 1: erasing inside a loop
 
-```cpp bad asan expect=AddressSanitizer
+```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
 #include <list>
 

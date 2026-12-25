@@ -65,7 +65,7 @@ Gán `cur->next = prev` trước khi lưu `cur->next` cũ thì phần sau không
 
 ### Lỗi 2: dùng nút sau khi xóa
 
-```cpp bad asan expect=AddressSanitizer
+```cpp bad run asan expect=AddressSanitizer
 struct Node { int val; Node* next; };
 
 void destroy(Node* p) {

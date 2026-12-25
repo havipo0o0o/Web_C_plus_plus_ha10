@@ -1,0 +1,232 @@
+=== sa-predict-sizes
+level: 1
+time: 8
+title.vi: Tính sizeof bằng tay
+title.en: Work out sizeof by hand
+--- desc.vi
+Máy 64 bit, `int` 4 byte, `double` và con trỏ 8 byte. Viết ra năm số chương trình in.
+--- desc.en
+On a 64-bit machine `int` is 4 bytes, `double` and pointers are 8. Write down the five numbers the program prints.
+--- code
+#include <iostream>
+
+struct A { int x; char c; };
+struct B { char c; A a; char d; };
+struct C { char c; double* p; int n; };
+struct D { char text[5]; short s; };
+union  E { char c[9]; int i; };
+
+int main() {
+    std::cout << sizeof(A) << " " << sizeof(B) << " " << sizeof(C) << " "
+              << sizeof(D) << " " << sizeof(E) << "\n";
+}
+--- expected
+8 16 24 8 12
+--- hints.vi
+- Mảng có alignment bằng alignment của **một phần tử**.
+- Struct lồng nhau giữ nguyên kích thước và alignment của nó.
+- Cuối cùng làm tròn lên theo alignment lớn nhất.
+--- hints.en
+- An array has the alignment of **one element**.
+- A nested struct keeps its own size and alignment.
+- Finally, round up to the largest alignment.
+--- explain.vi
+- `A`: 4 + 1 = 5, làm tròn theo 4 thành 8.
+- `B`: `c` ở 0, `a` ở 4 tới 12, `d` ở 12, tổng 13, thành 16.
+- `C`: `c` ở 0, `p` ở 8, `n` ở 16, tổng 20, làm tròn theo 8 thành 24.
+- `D`: `text` 0–5, `s` ở 6, tổng 8.
+- `E`: lớn nhất 9, làm tròn theo 4 thành 12.
+--- explain.en
+- `A`: 4 + 1 = 5, rounded to a multiple of 4 is 8.
+- `B`: `c` at 0, `a` from 4 to 12, `d` at 12, total 13, becomes 16.
+- `C`: `c` at 0, `p` at 8, `n` at 16, total 20, rounded to a multiple of 8 is 24.
+- `D`: `text` 0–5, `s` at 6, total 8.
+- `E`: the largest is 9, rounded to a multiple of 4 is 12.
+
+=== sa-fill-reorder
+level: 2
+time: 8
+title.vi: Thu nhỏ struct
+title.en: Shrink the struct
+--- desc.vi
+`Order` đang chiếm 40 byte. Điền lại các thành viên theo thứ tự khác để còn **24 byte**, không đổi tên hay kiểu, và viết toán tử so sánh do compiler sinh.
+--- desc.en
+`Order` takes 40 bytes. Put the members back in a different order so it takes **24 bytes**, without changing names or types, and have the compiler generate the comparison operator.
+--- starter
+#include <cstdint>
+#include <iostream>
+
+// Cũ / old: bool buy; double price; std::int32_t id; std::int64_t time; bool done;
+struct Order {
+    ____ = 0;
+    ____ = 0;
+    ____ = 0;
+    bool buy = false;
+    bool done = false;
+
+    bool operator==(const Order&) const = ____;
+};
+
+int main() {
+    std::cout << sizeof(Order) << "\n";     // 24
+}
+--- solution
+#include <cstdint>
+#include <iostream>
+
+// Cũ / old: bool buy; double price; std::int32_t id; std::int64_t time; bool done;
+struct Order {
+    double price = 0;
+    std::int64_t time = 0;
+    std::int32_t id = 0;
+    bool buy = false;
+    bool done = false;
+
+    bool operator==(const Order&) const = default;
+};
+
+int main() {
+    std::cout << sizeof(Order) << "\n";     // 24
+}
+--- wrong
+#include <cstdint>
+struct Order {
+    std::int32_t id = 0;
+    double price = 0;
+    std::int64_t time = 0;
+    bool buy = false;
+    bool done = false;
+    bool operator==(const Order&) const = default;
+};
+--- tests
+#include <type_traits>
+TEST("Kích thước 24 byte|24 bytes") { CHECK_EQ(sizeof(Order), 24u); }
+TEST("So sánh đúng|Compares correctly") { Order a, b; CHECK(a == b); b.done = true; CHECK(!(a == b)); a.done = true; a.price = 1.5; CHECK(!(a == b)); }
+HIDDEN("Đủ thành viên, đúng kiểu|All members, right types") { CHECK((std::is_same_v<decltype(Order::price), double>)); CHECK((std::is_same_v<decltype(Order::time), std::int64_t>)); CHECK((std::is_same_v<decltype(Order::id), std::int32_t>)); }
+--- hints.vi
+- Tính bản cũ: `price` phải ở vị trí 8, `time` ở 24, cuối cùng làm tròn.
+- Đặt các thành viên 8 byte lên đầu, rồi 4 byte, rồi 1 byte.
+- Toán tử `==` do compiler sinh dùng từ khóa `default`.
+--- hints.en
+- Work out the old version: `price` must be at 8, `time` at 24, then round up.
+- Put the 8-byte members first, then the 4-byte one, then the 1-byte ones.
+- A compiler-generated `==` uses the `default` keyword.
+--- explain.vi
+Mới: 8 + 8 + 4 + 1 + 1 = 22, làm tròn thành 24. Một cache line 64 byte giờ chứa trọn 2 object thay vì 1.
+
+Lưu ý thật: đổi thứ tự thành viên làm đổi ABI và đổi cả thứ tự khởi tạo. Nếu struct nằm trong API của thư viện đã phát hành thì không được đổi.
+--- explain.en
+New: 8 + 8 + 4 + 1 + 1 = 22, rounded to 24. One 64-byte cache line now holds 2 whole objects instead of 1.
+
+In real life: reordering members changes the ABI and also the initialization order. If the struct is part of a published library API, you cannot change it.
+
+=== sa-write-parse
+level: 4
+time: 20
+title.vi: Đọc gói tin nhị phân
+title.en: Parse a binary packet
+--- desc.vi
+Gói tin gồm: 2 byte `type`, 4 byte `length` (cả hai **big-endian**), rồi `length` byte nội dung.
+
+Viết `parse(data, size)` trả về `std::optional<Packet>`:
+
+- Thiếu header, hoặc nội dung ngắn hơn `length`: trả `std::nullopt`.
+- Thừa byte phía sau thì bỏ qua.
+
+Buffer có thể bắt đầu ở địa chỉ lẻ, nên không ép con trỏ sang struct hay `uint32_t*`.
+--- desc.en
+A packet is: 2 bytes of `type`, 4 bytes of `length` (both **big-endian**), then `length` bytes of content.
+
+Write `parse(data, size)`, returning a `std::optional<Packet>`:
+
+- An incomplete header, or content shorter than `length`: return `std::nullopt`.
+- Ignore any extra bytes at the end.
+
+The buffer may start at an odd address, so do not cast the pointer to a struct or a `uint32_t*`.
+--- starter
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <optional>
+#include <string>
+
+struct Packet {
+    std::uint16_t type;
+    std::string body;
+};
+
+std::optional<Packet> parse(const unsigned char* data, std::size_t size) {
+    // viết ở đây / write here
+    (void)data; (void)size;
+    return Packet{};
+}
+
+int main() {
+    const unsigned char raw[] = {0x01, 0x02, 0, 0, 0, 2, 'h', 'i'};
+    auto p = parse(raw, sizeof raw);
+    if (p) std::cout << p->type << " " << p->body << "\n";    // 258 hi
+}
+--- solution
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <optional>
+#include <string>
+
+struct Packet {
+    std::uint16_t type;
+    std::string body;
+};
+
+std::optional<Packet> parse(const unsigned char* data, std::size_t size) {
+    constexpr std::size_t header = 6;
+    if (size < header) return std::nullopt;
+
+    auto type = static_cast<std::uint16_t>(data[0] << 8 | data[1]);
+    std::uint32_t length = std::uint32_t{data[2]} << 24 | std::uint32_t{data[3]} << 16 |
+                           std::uint32_t{data[4]} << 8 | std::uint32_t{data[5]};
+
+    if (length > size - header) return std::nullopt;      // trừ ở vế này để không tràn / subtract here to avoid overflow
+    return Packet{type, std::string(data + header, data + header + length)};
+}
+
+int main() {
+    const unsigned char raw[] = {0x01, 0x02, 0, 0, 0, 2, 'h', 'i'};
+    auto p = parse(raw, sizeof raw);
+    if (p) std::cout << p->type << " " << p->body << "\n";    // 258 hi
+}
+--- wrong
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+struct Packet { std::uint16_t type; std::string body; };
+std::optional<Packet> parse(const unsigned char* d, std::size_t size) {
+    if (size < 6) return std::nullopt;
+    std::uint32_t n = std::uint32_t{d[2]} << 24 | std::uint32_t{d[3]} << 16 | std::uint32_t{d[4]} << 8 | d[5];
+    if (static_cast<std::uint32_t>(n + 6) > size) return std::nullopt;
+    if (n > 1000000) n = 0;
+    return Packet{static_cast<std::uint16_t>(d[0] << 8 | d[1]), std::string(d + 6, d + 6 + n)};
+}
+--- tests
+TEST("Gói hợp lệ|A valid packet") { const unsigned char r[] = {1, 2, 0, 0, 0, 2, 'h', 'i'}; auto p = parse(r, sizeof r); CHECK(p.has_value()); if (p) { CHECK_EQ(p->type, 258); CHECK_EQ(p->body, "hi"); } }
+TEST("Thiếu header|Incomplete header") { const unsigned char r[] = {1, 2, 0}; CHECK(!parse(r, 3)); CHECK(!parse(r, 0)); }
+TEST("Nội dung bị thiếu|Content too short") { const unsigned char r[] = {0, 1, 0, 0, 0, 5, 'a'}; CHECK(!parse(r, sizeof r)); }
+HIDDEN("length cực lớn|A huge length") { const unsigned char r[] = {0, 1, 0xFF, 0xFF, 0xFF, 0xFF, 'a'}; CHECK(!parse(r, sizeof r)); }
+HIDDEN("Địa chỉ lẻ, thừa byte, rỗng|Odd address, extra bytes, empty") { const unsigned char r[] = {9, 0, 7, 0, 0, 1, 0, 'x'}; (void)r; const unsigned char q[] = {9, 0, 7, 0, 0, 0, 1, 'x', 'y'}; auto p = parse(q + 1, sizeof q - 1); CHECK(p.has_value()); if (p) { CHECK_EQ(p->type, 7); CHECK_EQ(p->body, "x"); } const unsigned char e[] = {0, 3, 0, 0, 0, 0}; auto z = parse(e, 6); CHECK(z.has_value()); if (z) CHECK_EQ(z->body, ""); }
+--- hints.vi
+- Big-endian: byte đầu tiên là phần có giá trị lớn nhất, nên dịch trái nhiều nhất.
+- Đổi sang `uint32_t` **trước khi** dịch 24 bit, nếu không phép dịch làm trên `int` có dấu.
+- Viết `length > size - 6`, không viết `length + 6 > size`: với `length` gần 4 tỉ, phép cộng 32 bit bị quay vòng.
+--- hints.en
+- Big-endian: the first byte is the most significant, so it is shifted left the most.
+- Convert to `uint32_t` **before** shifting by 24, otherwise the shift happens on a signed `int`.
+- Write `length > size - 6`, not `length + 6 > size`: with `length` near 4 billion, a 32-bit addition wraps around.
+--- explain.vi
+Lỗi `length + 6` bị quay vòng là loại lỗ hổng bảo mật có thật: kẻ tấn công gửi độ dài cực lớn để vượt qua bước kiểm tra, rồi chương trình đọc ra ngoài buffer.
+
+Mọi con số đến từ bên ngoài phải được kiểm tra trước khi dùng làm kích thước hoặc chỉ số.
+--- explain.en
+The wrapping `length + 6` is a real class of security bug: an attacker sends a huge length to get past the check, and the program then reads outside the buffer.
+
+Validate every number that comes from outside before using it as a size or an index.

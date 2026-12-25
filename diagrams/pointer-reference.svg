@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">
+<text x="14" y="24" class="m">int x = 7, y = 9;</text>
+<g class="stack"><rect class="box" x="230" y="40" width="80" height="44"/><rect class="box" x="230" y="150" width="80" height="44"/><text x="230" y="30" class="m">x</text><text x="230" y="142" class="m">y</text><text x="270" y="177" class="m mid">9</text></g>
+<text x="318" y="67" class="m">0x100</text><text x="318" y="177" class="m">0x104</text>
+<g data-to="3"><text x="270" y="67" class="m mid">7</text></g><g data-from="4" class="red"><text x="270" y="67" class="m mid">9</text></g>
+<g data-from="2" class="data"><rect class="box" x="40" y="95" width="90" height="44"/><text x="34" y="122" class="m end">p</text></g>
+<g data-from="2" data-to="2" class="data"><text x="85" y="122" class="m mid">0x100</text><path class="arr" d="M130 112L214 78"/><path class="tip" d="M224 74l-9 9-4-10z"/></g>
+<g data-from="3" class="data"><text x="85" y="122" class="m mid">0x104</text><path class="arr" d="M130 122L214 164"/><path class="tip" d="M224 169l-13 0 5-10z"/></g>
+<g data-from="4" class="heap"><path class="arr dash" d="M224 38h160v52h-160z"/><text x="304" y="108" class="tc mid" data-en="r is x">r chính là x</text></g>
+<g data-to="1"><text x="14" y="234" class="d" data-en="two variables, two addresses">hai biến, hai địa chỉ</text></g>
+<g data-from="2" data-to="2"><text x="14" y="234" class="m">int* p = &amp;x;</text></g>
+<g data-from="3" data-to="3"><text x="14" y="234" class="m">p = &amp;y;</text></g>
+<g data-from="4"><text x="14" y="234" class="m">int&amp; r = x;  r = y;</text></g>
+</svg>

@@ -65,7 +65,7 @@ If you assign `cur->next = prev` before saving the old `cur->next`, nothing poin
 
 ### Mistake 2: using a node after deleting it
 
-```cpp bad asan expect=AddressSanitizer
+```cpp bad run asan expect=AddressSanitizer
 struct Node { int val; Node* next; };
 
 void destroy(Node* p) {

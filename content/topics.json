@@ -47,37 +47,43 @@
      "id": "stack-frame",
      "vi": "Stack frame và lời gọi hàm",
      "en": "Stack frames and function calls",
-     "tags": "return address recursion stack overflow rvo"
+     "tags": "return address recursion stack overflow rvo",
+     "ready": true
     },
     {
      "id": "heap-new-malloc",
      "vi": "Heap, malloc và new",
      "en": "The heap, malloc and new",
-     "tags": "delete free allocator placement fragmentation"
+     "tags": "delete free allocator placement fragmentation",
+     "ready": true
     },
     {
      "id": "pointers-references",
      "vi": "Con trỏ, tham chiếu và const",
      "en": "Pointers, references and const",
-     "tags": "pointer nullptr const tham trị"
+     "tags": "pointer nullptr const tham trị",
+     "ready": true
     },
     {
      "id": "arrays-cstrings",
      "vi": "Mảng, chuỗi C, memcpy",
      "en": "Arrays, C strings, memcpy",
-     "tags": "memmove strcpy strncpy decay sizeof"
+     "tags": "memmove strcpy strncpy decay sizeof",
+     "ready": true
     },
     {
      "id": "struct-alignment",
      "vi": "struct, union và alignment",
      "en": "struct, union and alignment",
-     "tags": "padding bit-field căn lề"
+     "tags": "padding bit-field căn lề",
+     "ready": true
     },
     {
      "id": "memory-bugs",
      "vi": "Lỗi bộ nhớ và cách dò",
      "en": "Memory bugs and how to find them",
-     "tags": "leak dangling double free asan valgrind sanitizer"
+     "tags": "leak dangling double free asan valgrind sanitizer",
+     "ready": true
     }
    ]
   },

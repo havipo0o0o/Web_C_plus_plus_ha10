@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210">
+<g data-to="4" class="stack"><rect class="box" x="24" y="44" width="70" height="40"/><text x="59" y="69" class="m mid">p</text></g>
+<g data-from="2" data-to="3" class="stack"><rect class="box" x="24" y="110" width="70" height="40"/><text x="59" y="135" class="m mid">q</text></g>
+<g data-to="2" class="heap"><rect class="box" x="230" y="44" width="110" height="40"/><text x="285" y="69" class="m mid">int 42</text></g>
+<g data-from="3" data-to="3" class="red"><rect class="box dash" x="230" y="44" width="110" height="40"/><text x="285" y="69" class="tc mid" data-en="freed">đã trả</text></g>
+<g data-from="4" data-to="4" class="heap"><rect class="box" x="230" y="44" width="110" height="40"/><text x="285" y="69" class="m mid">int 42</text></g>
+<g data-to="2" class="gray"><path class="arr" d="M94 64h124"/><path class="tip" d="M230 64l-12-6v12z"/></g>
+<g data-from="2" data-to="2" class="gray"><path class="arr" d="M94 130L220 80"/><path class="tip" d="M231 76l-9 10-4-11z"/></g>
+<g data-from="3" data-to="3" class="red"><path class="arr dash" d="M94 130L220 80"/><path class="tip" d="M231 76l-9 10-4-11z"/><text x="110" y="70" class="m">nullptr</text></g>
+<g data-from="4" data-to="4"><text x="110" y="70" class="m">nullptr</text></g>
+<g data-from="5" class="heap"><rect class="box" x="60" y="44" width="200" height="40"/><text x="160" y="69" class="m mid">int a[4]</text></g>
+<g data-from="5" class="red"><rect class="box dash" x="260" y="44" width="50" height="40"/><text x="285" y="69" class="m mid">a[4]</text></g>
+<g data-to="1"><text x="24" y="184" class="m">int* p = new int(42);</text></g>
+<g data-from="2" data-to="2"><text x="24" y="184" class="m">int* q = p;</text></g>
+<g data-from="3" data-to="3"><text x="24" y="184" class="m">delete p; p = nullptr;</text></g>
+<g data-from="4" data-to="4"><text x="24" y="184" class="m">p = nullptr;</text><text x="285" y="108" class="tc mid" data-en="nobody can free it">không ai trả được nữa</text></g>
+<g data-from="5"><text x="24" y="184" class="m">a[4] = 0;</text><text x="285" y="108" class="tc mid" data-en="not yours">không phải của bạn</text></g>
+</svg>

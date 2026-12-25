@@ -1,0 +1,258 @@
+=== pr-predict-swap
+level: 1
+time: 6
+title.vi: Ba cách truyền tham số
+title.en: Three ways to pass arguments
+--- desc.vi
+Viết ra những gì chương trình in, mỗi lời gọi một dòng.
+--- desc.en
+Write down what the program prints, one line per call.
+--- code
+#include <iostream>
+#include <utility>
+
+void f1(int* a, int* b) { std::swap(a, b); }
+void f2(int* a, int* b) { std::swap(*a, *b); }
+void f3(int*& a, int*& b) { std::swap(a, b); }
+
+int main() {
+    int x = 1, y = 2;
+    int *p = &x, *q = &y;
+
+    f1(p, q);
+    std::cout << x << y << " " << *p << *q << "\n";
+    f2(p, q);
+    std::cout << x << y << " " << *p << *q << "\n";
+    f3(p, q);
+    std::cout << x << y << " " << *p << *q << "\n";
+}
+--- expected
+12 12
+21 21
+21 12
+--- hints.vi
+- `f1` nhận bản copy của hai con trỏ. Đổi chỗ hai bản copy có ảnh hưởng gì bên ngoài?
+- `f2` đi theo con trỏ tới tận `x` và `y`.
+- `f3` nhận tham chiếu tới chính `p` và `q`.
+--- hints.en
+- `f1` gets copies of the two pointers. What does swapping the copies change outside?
+- `f2` follows the pointers all the way to `x` and `y`.
+- `f3` takes references to `p` and `q` themselves.
+--- explain.vi
+- `f1`: chỉ đổi hai biến cục bộ, bên ngoài không thấy gì.
+- `f2`: đổi giá trị của `x` và `y`. `p` vẫn trỏ `x`.
+- `f3`: `x`, `y` giữ nguyên, nhưng `p` giờ trỏ `y` và `q` trỏ `x`.
+
+Nhớ: C++ luôn truyền theo giá trị, trừ khi tham số là tham chiếu. Con trỏ cũng bị copy.
+--- explain.en
+- `f1`: swaps two local variables, so nothing changes outside.
+- `f2`: swaps the values of `x` and `y`. `p` still points to `x`.
+- `f3`: `x` and `y` stay the same, but `p` now points to `y` and `q` to `x`.
+
+Remember: C++ always passes by value unless the parameter is a reference. Pointers are copied too.
+
+=== pr-fill-minmax
+level: 2
+time: 8
+title.vi: Trả về qua con trỏ có thể null
+title.en: Output through pointers that may be null
+--- desc.vi
+`minmax(v, lo, hi)` ghi giá trị nhỏ nhất vào `*lo` và lớn nhất vào `*hi`. Người gọi có thể truyền `nullptr` cho kết quả họ không cần. Trả `false` nếu `v` rỗng, và khi đó không ghi gì.
+
+Điền các chỗ `____`.
+--- desc.en
+`minmax(v, lo, hi)` writes the smallest value to `*lo` and the largest to `*hi`. Callers may pass `nullptr` for a result they do not need. Return `false` if `v` is empty, and write nothing in that case.
+
+Fill in the `____` blanks.
+--- starter
+#include <iostream>
+#include <vector>
+
+bool minmax(const std::vector<int>& v, int* lo, int* hi) {
+    if (____) return false;
+    int a = v[0], b = v[0];
+    for (____ x : v) {
+        if (x < a) a = x;
+        if (x > b) b = x;
+    }
+    if (____) *lo = a;
+    if (____) *hi = b;
+    return true;
+}
+
+int main() {
+    int lo = 0;
+    minmax({3, 1, 2}, &lo, nullptr);
+    std::cout << lo << "\n";      // 1
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+bool minmax(const std::vector<int>& v, int* lo, int* hi) {
+    if (v.empty()) return false;
+    int a = v[0], b = v[0];
+    for (int x : v) {
+        if (x < a) a = x;
+        if (x > b) b = x;
+    }
+    if (lo) *lo = a;
+    if (hi) *hi = b;
+    return true;
+}
+
+int main() {
+    int lo = 0;
+    minmax({3, 1, 2}, &lo, nullptr);
+    std::cout << lo << "\n";      // 1
+}
+--- wrong
+#include <vector>
+bool minmax(const std::vector<int>& v, int* lo, int* hi) {
+    int a = v.empty() ? 0 : v[0], b = a;
+    for (int x : v) { if (x < a) a = x; if (x > b) b = x; }
+    if (lo) *lo = a;
+    if (hi) *hi = b;
+    return !v.empty();
+}
+--- tests
+TEST("Cả hai kết quả|Both results") { int a = 0, b = 0; CHECK(minmax({3, -1, 7}, &a, &b)); CHECK_EQ(a, -1); CHECK_EQ(b, 7); }
+TEST("Chỉ cần một kết quả|Only one result wanted") { int b = 0; CHECK(minmax({4, 9}, nullptr, &b)); CHECK_EQ(b, 9); CHECK(minmax({4, 9}, nullptr, nullptr)); }
+HIDDEN("Mảng rỗng không ghi gì|Empty input writes nothing") { int a = 42, b = 43; CHECK(!minmax({}, &a, &b)); CHECK_EQ(a, 42); CHECK_EQ(b, 43); }
+HIDDEN("Một phần tử|One element") { int a = 0, b = 0; CHECK(minmax({-5}, &a, &b)); CHECK_EQ(a, -5); CHECK_EQ(b, -5); }
+--- hints.vi
+- Kiểm tra rỗng trước khi đọc `v[0]`, vì đọc ngoài phạm vi là UB.
+- Con trỏ khác null thì đổi sang `true` trong điều kiện.
+- Kiểu của `x` là kiểu nhỏ, nên lấy theo giá trị.
+--- hints.en
+- Check for empty before reading `v[0]`, because reading out of range is UB.
+- A non-null pointer converts to `true` in a condition.
+- `x` has a small type, so take it by value.
+--- explain.vi
+Con trỏ hợp ở đây vì kết quả là **tùy chọn**. Nếu luôn cần cả hai, trả về `std::optional<std::pair<int, int>>` sẽ rõ hơn.
+
+Thư viện chuẩn có sẵn `std::minmax_element`.
+--- explain.en
+Pointers fit here because the results are **optional**. If callers always need both, returning `std::optional<std::pair<int, int>>` is clearer.
+
+The standard library already has `std::minmax_element`.
+
+=== pr-fix-dangling
+level: 3
+time: 12
+title.vi: Tham chiếu hỏng sau push_back
+title.en: The reference that breaks after push_back
+--- desc.vi
+`Library` giữ danh sách sách. `borrow(title)` tăng số lần mượn và trả về số thứ tự của sách; sách chưa có thì thêm vào. `last()` trả về tên sách được mượn gần nhất.
+
+Code giữ một con trỏ tới phần tử của vector nên hỏng khi vector cấp phát lại. Sửa bằng cách giữ thứ khác, không đổi các hàm public.
+--- desc.en
+`Library` keeps a list of books. `borrow(title)` increments the borrow count and returns the book's index; an unknown book is added. `last()` returns the title borrowed most recently.
+
+The code keeps a pointer to a vector element, which breaks when the vector reallocates. Fix it by storing something else, without changing the public functions.
+--- starter
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Book { std::string title; int borrowed = 0; };
+
+class Library {
+    std::vector<Book> books_;
+    Book* last_ = nullptr;
+public:
+    std::size_t add(const std::string& title) {
+        books_.push_back({title, 0});
+        return books_.size() - 1;
+    }
+    std::size_t borrow(const std::string& title) {
+        std::size_t i = 0;
+        while (i < books_.size() && books_[i].title != title) ++i;
+        if (i == books_.size()) add(title);
+        ++books_[i].borrowed;
+        last_ = &books_[i];
+        return i;
+    }
+    int count(std::size_t i) const { return books_[i].borrowed; }
+    std::string last() const { return last_ ? last_->title : ""; }
+};
+
+int main() {
+    Library lib;
+    lib.borrow("Dune");
+    lib.add("Emma");
+    std::cout << lib.last() << "\n";    // Dune
+}
+--- solution
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Book { std::string title; int borrowed = 0; };
+
+class Library {
+    static constexpr std::size_t none = static_cast<std::size_t>(-1);
+    std::vector<Book> books_;
+    std::size_t last_ = none;                 // chỉ số không hỏng khi vector dời chỗ / an index survives reallocation
+public:
+    std::size_t add(const std::string& title) {
+        books_.push_back({title, 0});
+        return books_.size() - 1;
+    }
+    std::size_t borrow(const std::string& title) {
+        std::size_t i = 0;
+        while (i < books_.size() && books_[i].title != title) ++i;
+        if (i == books_.size()) add(title);
+        ++books_[i].borrowed;
+        last_ = i;
+        return i;
+    }
+    int count(std::size_t i) const { return books_[i].borrowed; }
+    std::string last() const { return last_ == none ? "" : books_[last_].title; }
+};
+
+int main() {
+    Library lib;
+    lib.borrow("Dune");
+    lib.add("Emma");
+    std::cout << lib.last() << "\n";    // Dune
+}
+--- wrong
+#include <string>
+#include <vector>
+struct Book { std::string title; int borrowed = 0; };
+class Library {
+    std::vector<Book> books_;
+public:
+    std::size_t add(const std::string& t) { books_.push_back({t, 0}); return books_.size() - 1; }
+    std::size_t borrow(const std::string& t) {
+        std::size_t i = 0;
+        while (i < books_.size() && books_[i].title != t) ++i;
+        if (i == books_.size()) add(t);
+        ++books_[i].borrowed;
+        return i;
+    }
+    int count(std::size_t i) const { return books_[i].borrowed; }
+    std::string last() const { return books_.empty() ? "" : books_.back().title; }
+};
+--- tests
+TEST("Mượn rồi thêm sách khác|Borrow, then add another") { Library l; l.borrow("a long title that needs the heap"); l.add("b"); CHECK_EQ(l.last(), "a long title that needs the heap"); }
+TEST("Đếm số lần mượn|Counts borrows") { Library l; auto i = l.borrow("x"); l.borrow("y"); CHECK_EQ(l.borrow("x"), i); CHECK_EQ(l.count(i), 2); CHECK_EQ(l.last(), "x"); }
+HIDDEN("Chưa mượn gì|Nothing borrowed yet") { Library l; CHECK_EQ(l.last(), ""); l.add("z"); CHECK_EQ(l.last(), ""); }
+HIDDEN("Copy thư viện|Copying the library") { Library b; { Library a; a.borrow("one"); b = a; } b.add("two"); CHECK_EQ(b.last(), "one"); }
+--- hints.vi
+- Khi nào `last_` hết hợp lệ? Nghĩ tới `push_back` khi `capacity` đã đầy.
+- Chỉ số của phần tử vẫn đúng sau khi vector dời sang chỗ khác.
+- Cần một giá trị đặc biệt cho "chưa mượn gì".
+--- hints.en
+- When does `last_` stop being valid? Think of `push_back` when the `capacity` is full.
+- An element's index is still correct after the vector moves elsewhere.
+- You need a special value for "nothing borrowed yet".
+--- explain.vi
+Bản cũ còn một lỗi khó thấy hơn: copy `Library` thì `last_` của bản copy vẫn trỏ vào vector của bản gốc. Chỉ số giải quyết cả hai.
+
+Nhược điểm của chỉ số: xóa phần tử ở giữa làm các chỉ số phía sau lệch đi.
+--- explain.en
+The old version had a second, less obvious bug: after copying a `Library`, the copy's `last_` still pointed into the original's vector. An index solves both.
+
+The downside of an index: erasing an element in the middle shifts the ones after it.
