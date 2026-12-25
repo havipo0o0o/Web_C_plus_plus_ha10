@@ -1,0 +1,241 @@
+=== pt-predict-fork
+level: 1
+time: 8
+title.vi: Cha, con và thread
+title.en: Parent, child and thread
+--- desc.vi
+Viết ra những gì chương trình in. Process con trả kết quả về qua mã thoát.
+--- desc.en
+Write down what the program prints. The child process returns its result through the exit code.
+--- code
+#include <iostream>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+
+int main() {
+    int x = 5;
+    pid_t pid = fork();
+    if (pid == 0) {
+        x *= 2;
+        _exit(x);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    std::cout << WEXITSTATUS(status) << " " << x << " ";
+
+    std::thread t([&x] { x *= 2; });
+    t.join();
+    std::cout << x << "\n";
+}
+--- expected
+10 5 10
+--- hints.vi
+- `fork` cho process con một bản riêng của `x`.
+- `WEXITSTATUS` lấy giá trị mà con truyền cho `_exit`.
+- Thread dùng chung bộ nhớ với `main`.
+--- hints.en
+- `fork` gives the child its own copy of `x`.
+- `WEXITSTATUS` returns the value the child passed to `_exit`.
+- A thread shares memory with `main`.
+--- explain.vi
+Mã thoát chỉ có 8 bit, tức 0 tới 255. Muốn gửi nhiều hơn phải dùng pipe, socket hoặc shared memory.
+--- explain.en
+An exit code has only 8 bits, 0 to 255. To send more, use a pipe, a socket or shared memory.
+
+=== pt-fix-parallel-sum
+level: 3
+time: 15
+title.vi: Tính tổng song song bị sai
+title.en: A broken parallel sum
+--- desc.vi
+`parallelSum(v, n)` chia mảng cho `n` thread (`n >= 1`). Có hai lỗi: một lỗi làm mất phần tử, một lỗi làm các thread đọc nhầm số thứ tự. Sửa cả hai.
+--- desc.en
+`parallelSum(v, n)` splits the array between `n` threads (`n >= 1`). There are two bugs: one loses elements, the other makes threads read the wrong index. Fix both.
+--- starter
+#include <iostream>
+#include <thread>
+#include <vector>
+
+long long parallelSum(const std::vector<int>& v, std::size_t n) {
+    std::vector<long long> part(n);
+    std::vector<std::thread> threads;
+    std::size_t chunk = v.size() / n;
+    for (std::size_t i = 0; i < n; ++i)
+        threads.emplace_back([&] {
+            std::size_t id = i < n ? i : n - 1;
+            for (std::size_t k = id * chunk; k < (id + 1) * chunk; ++k) part[id] += v[k];
+        });
+    for (auto& t : threads) t.join();
+
+    long long total = 0;
+    for (long long p : part) total += p;
+    return total;
+}
+
+int main() {
+    std::cout << parallelSum(std::vector<int>(10, 1), 4) << "\n";    // 10
+}
+--- solution
+#include <iostream>
+#include <thread>
+#include <vector>
+
+long long parallelSum(const std::vector<int>& v, std::size_t n) {
+    std::vector<long long> part(n);
+    std::vector<std::thread> threads;
+    for (std::size_t i = 0; i < n; ++i)
+        threads.emplace_back([&, i] {                        // i: bản copy riêng / i: a private copy
+            std::size_t begin = v.size() * i / n;            // chia đều, không sót phần dư / even split, no remainder lost
+            std::size_t end = v.size() * (i + 1) / n;
+            long long sum = 0;                               // biến cục bộ, tránh false sharing / local variable avoids false sharing
+            for (std::size_t k = begin; k < end; ++k) sum += v[k];
+            part[i] = sum;
+        });
+    for (auto& t : threads) t.join();
+
+    long long total = 0;
+    for (long long p : part) total += p;
+    return total;
+}
+
+int main() {
+    std::cout << parallelSum(std::vector<int>(10, 1), 4) << "\n";    // 10
+}
+--- wrong
+#include <thread>
+#include <vector>
+long long parallelSum(const std::vector<int>& v, std::size_t n) {
+    std::vector<long long> part(n);
+    std::vector<std::thread> threads;
+    std::size_t chunk = v.size() / n;
+    for (std::size_t i = 0; i < n; ++i)
+        threads.emplace_back([&, i] { for (std::size_t k = i * chunk; k < (i + 1) * chunk; ++k) part[i] += v[k]; });
+    for (auto& t : threads) t.join();
+    long long total = 0;
+    for (long long p : part) total += p;
+    return total;
+}
+--- tests
+#include <numeric>
+TEST("Chia hết|Divides evenly") { CHECK_EQ(parallelSum({1, 2, 3, 4}, 2), 10); CHECK_EQ(parallelSum({1, 2, 3, 4}, 1), 10); }
+TEST("Có phần dư|With a remainder") { CHECK_EQ(parallelSum({1, 2, 3, 4, 5}, 2), 15); CHECK_EQ(parallelSum({1, 2, 3, 4, 5, 6, 7}, 4), 28); }
+HIDDEN("Ít phần tử hơn thread|Fewer elements than threads") { CHECK_EQ(parallelSum({5, 6}, 8), 11); CHECK_EQ(parallelSum({}, 3), 0); }
+HIDDEN("Lặp nhiều lần|Repeated many times") { std::vector<int> v(1003); std::iota(v.begin(), v.end(), 1); for (int i = 0; i < 100; ++i) CHECK_EQ(parallelSum(v, 7), 503506); }
+HIDDEN("Tổng vượt int|The total exceeds int") { CHECK_EQ(parallelSum(std::vector<int>(10, 2000000000), 3), 20000000000LL); }
+--- hints.vi
+- 10 phần tử chia cho 4 thread: mỗi thread 2, còn 2 phần tử không ai cộng.
+- `[&]` khiến mọi thread đọc cùng một biến `i` đang thay đổi. Cần bản copy.
+- Đoạn của thread `i`: từ `size * i / n` tới `size * (i + 1) / n`.
+--- hints.en
+- 10 elements over 4 threads: 2 each, and 2 elements that nobody adds.
+- `[&]` makes every thread read the same changing `i`. Each needs a copy.
+- Thread `i` takes the range from `size * i / n` to `size * (i + 1) / n`.
+--- explain.vi
+Lỗi `[&]` rất khó thấy, vì phần lớn thời gian thread chạy kịp trước khi `i` tăng. Test qua không chứng minh là hết data race; công cụ đúng là ThreadSanitizer (`-fsanitize=thread`).
+--- explain.en
+The `[&]` bug is hard to notice, because most of the time the thread runs before `i` changes. Passing tests do not prove there is no data race; the right tool is ThreadSanitizer (`-fsanitize=thread`).
+
+=== pt-write-run-child
+level: 4
+time: 25
+title.vi: Chạy hàm trong process con
+title.en: Run a function in a child process
+--- desc.vi
+Viết `runInChild(f)`: chạy `f()` trong một process con, gửi kết quả `int` về qua **pipe**.
+
+- Con chạy bình thường: trả về giá trị.
+- Con chết trước khi gửi (crash hoặc `_exit`): trả về `std::nullopt`.
+- Không để lại zombie, không để lộ file descriptor.
+--- desc.en
+Write `runInChild(f)`: run `f()` in a child process and send its `int` result back through a **pipe**.
+
+- If the child finishes normally, return the value.
+- If the child dies before sending it (a crash or `_exit`), return `std::nullopt`.
+- Leave no zombie and leak no file descriptors.
+--- starter
+#include <functional>
+#include <iostream>
+#include <optional>
+#include <sys/wait.h>
+#include <unistd.h>
+
+std::optional<int> runInChild(const std::function<int()>& f) {
+    // viết ở đây / write here
+    (void)f;
+    return std::nullopt;
+}
+
+int main() {
+    std::cout << runInChild([] { return 6 * 7; }).value_or(-1) << "\n";    // 42
+}
+--- solution
+#include <functional>
+#include <iostream>
+#include <optional>
+#include <sys/wait.h>
+#include <unistd.h>
+
+std::optional<int> runInChild(const std::function<int()>& f) {
+    int fd[2];
+    if (pipe(fd) != 0) return std::nullopt;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(fd[0]);
+        close(fd[1]);
+        return std::nullopt;
+    }
+    if (pid == 0) {
+        close(fd[0]);
+        int result = f();
+        bool ok = write(fd[1], &result, sizeof result) == sizeof result;
+        _exit(ok ? 0 : 1);                       // không dùng exit: tránh flush buffer copy từ cha / not exit: avoids flushing buffers copied from the parent
+    }
+
+    close(fd[1]);                                // bắt buộc: nếu không read chờ mãi / required, otherwise read never sees the end
+    int value = 0;
+    bool got = read(fd[0], &value, sizeof value) == sizeof value;
+    close(fd[0]);
+    waitpid(pid, nullptr, 0);                    // tránh zombie / avoid a zombie
+    return got ? std::optional<int>(value) : std::nullopt;
+}
+
+int main() {
+    std::cout << runInChild([] { return 6 * 7; }).value_or(-1) << "\n";    // 42
+}
+--- wrong
+#include <functional>
+#include <optional>
+#include <sys/wait.h>
+#include <unistd.h>
+std::optional<int> runInChild(const std::function<int()>& f) {
+    pid_t pid = fork();
+    if (pid == 0) _exit(f());
+    int status = 0;
+    waitpid(pid, &status, 0);
+    if (!WIFEXITED(status)) return std::nullopt;
+    return WEXITSTATUS(status);
+}
+--- tests
+#include <cerrno>
+#include <cstdlib>
+#include <fcntl.h>
+TEST("Nhận được kết quả|Gets the result") { CHECK_EQ(runInChild([] { return 42; }).value_or(-1), 42); }
+TEST("Số âm và số lớn|Negative and large numbers") { CHECK_EQ(runInChild([] { return -7; }).value_or(0), -7); CHECK_EQ(runInChild([] { return 1000000; }).value_or(0), 1000000); }
+HIDDEN("Con chết giữa chừng|The child dies early") { CHECK(!runInChild([]() -> int { std::abort(); })); CHECK(!runInChild([]() -> int { _exit(3); })); }
+HIDDEN("Bộ nhớ của cha không đổi|The parent's memory is untouched") { int x = 1; auto r = runInChild([&] { return x = 99; }); CHECK_EQ(r.value_or(0), 99); CHECK_EQ(x, 1); }
+HIDDEN("Không để lại zombie|No zombie left") { runInChild([] { return 1; }); CHECK(waitpid(-1, nullptr, WNOHANG) == -1 && errno == ECHILD); }
+HIDDEN("Không lộ file descriptor|No leaked descriptors") { runInChild([] { return 1; }); int before = dup(0); close(before); for (int i = 0; i < 20; ++i) runInChild([] { return 1; }); int after = dup(0); close(after); CHECK_EQ(after, before); }
+--- hints.vi
+- Thứ tự: `pipe`, `fork`, con `write` rồi `_exit`, cha `read` rồi `waitpid`.
+- Cha phải đóng đầu ghi ngay. Nếu không, `read` chờ mãi khi con chết mà chưa gửi gì.
+- `read` trả về 0 nghĩa là mọi đầu ghi đã đóng: con không gửi gì.
+--- hints.en
+- The order: `pipe`, `fork`, the child does `write` then `_exit`, the parent does `read` then `waitpid`.
+- The parent must close the write end at once. Otherwise `read` waits forever if the child dies without sending.
+- `read` returning 0 means every write end is closed: the child sent nothing.
+--- explain.vi
+Đây là cách trình duyệt và hệ thống chấm bài cô lập code không tin cậy, kể cả trang bạn đang dùng: mỗi test chạy trong một process con, nên một test crash không làm hỏng các test khác.
+--- explain.en
+Browsers and online judges isolate untrusted code this way, including the page you are using: each test runs in a child process, so one crashing test does not break the others.

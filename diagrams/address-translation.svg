@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+<text x="14" y="20" class="d" data-en="virtual address">địa chỉ ảo</text>
+<g class="text"><rect class="box" x="14" y="28" width="86" height="30"/><text x="57" y="48" class="m mid">0x12</text></g><g class="gray"><rect class="box" x="100" y="28" width="60" height="30"/><text x="130" y="48" class="m mid">345</text></g>
+<text x="57" y="74" class="d mid" data-en="page">số trang</text><text x="130" y="74" class="d mid" data-en="offset">vị trí</text>
+<text x="314" y="20" class="d">RAM</text>
+<g class="data"><rect class="box" x="290" y="28" width="96" height="30"/><rect class="box" x="290" y="58" width="96" height="30"/><rect class="box" x="290" y="88" width="96" height="30"/><rect class="box" x="290" y="118" width="96" height="30"/></g>
+<text x="338" y="48" class="m mid">0x7A</text><text x="338" y="78" class="m mid">0x7B</text><text x="338" y="108" class="m mid">0x7C</text><text x="338" y="138" class="m mid" data-to="3">0x7D</text>
+<g data-from="2"><g class="heap"><rect class="box" x="14" y="104" width="146" height="30"/><text x="87" y="124" class="m mid">TLB 0x12 → 0x7B</text></g></g>
+<g data-from="2" data-to="2"><g class="gray"><path class="arr" d="M160 119C215 119 230 73 278 73"/><path class="tip" d="M289 73l-11-5v10z"/></g><text x="14" y="272" class="d" data-en="found in the TLB: no extra cost">có trong TLB: gần như miễn phí</text></g>
+<g data-from="3"><g class="ro"><rect class="box" x="14" y="164" width="146" height="30"/><text x="87" y="184" class="m mid">0x12 → 0x7B</text><rect class="box" x="14" y="194" width="146" height="30"/><text x="87" y="214" class="m mid">0x13 → -</text></g><text x="14" y="242" class="d" data-en="page table (in RAM)">page table (nằm trong RAM)</text></g>
+<g data-from="3" data-to="3"><g class="gray"><path class="arr" d="M57 164v-19"/><path class="tip" d="M57 135l-5 10h10z"/></g><text x="14" y="272" class="d" data-en="TLB miss: the CPU walks the table, then fills the TLB">TLB miss: CPU tra bảng, rồi ghi vào TLB</text></g>
+<g data-from="4"><g class="red"><path class="arr" d="M160 209C230 209 240 133 278 133"/><path class="tip" d="M289 133l-11-5v10z"/><rect class="box" x="290" y="118" width="96" height="30"/><text x="338" y="138" class="m mid">0x7D</text></g><text x="14" y="272" class="d" data-en="page fault: the OS finds a frame and updates the table">page fault: OS tìm khung trống, ghi vào bảng</text></g>
+<g data-to="1"><text x="14" y="272" class="d" data-en="4 KB page: the last 12 bits are kept as they are">trang 4 KB: 12 bit cuối giữ nguyên</text></g>
+</svg>

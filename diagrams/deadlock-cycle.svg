@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 270">
+<g class="text"><rect class="box" x="20" y="24" width="110" height="40"/><text x="75" y="49" class="m mid">Thread A</text><rect class="box" x="270" y="164" width="110" height="40"/><text x="325" y="189" class="m mid">Thread B</text></g>
+<g class="data"><rect class="box" x="270" y="24" width="110" height="40"/><text x="325" y="49" class="m mid">mutex 1</text><rect class="box" x="20" y="164" width="110" height="40"/><text x="75" y="189" class="m mid">mutex 2</text></g>
+<g data-to="3"><g class="heap"><path class="arr" d="M130 44h129"/><path class="tip" d="M269 44l-11-5v10z"/></g><text x="200" y="36" class="d mid" data-en="holds">đang giữ</text></g>
+<g data-from="2" data-to="3"><g class="heap"><path class="arr" d="M270 184h-129"/><path class="tip" d="M131 184l11-5v10z"/></g><text x="200" y="202" class="d mid" data-en="holds">đang giữ</text></g>
+<g data-from="3" data-to="3"><g class="red"><path class="arr dash" d="M75 64v89"/><path class="tip" d="M75 163l-5-11h10z"/><path class="arr dash" d="M325 164v-89"/><path class="tip" d="M325 65l-5 11h10z"/></g><text x="86" y="118" class="d" data-en="waits for 2">chờ khóa 2</text><text x="314" y="118" class="d end" data-en="waits for 1">chờ khóa 1</text></g>
+<g data-from="4"><g class="heap"><path class="arr" d="M130 44h129"/><path class="tip" d="M269 44l-11-5v10z"/><path class="arr" d="M75 64v89"/><path class="tip" d="M75 163l-5-11h10z"/></g><text x="200" y="36" class="d mid" data-en="1st">trước</text><text x="86" y="118" class="d" data-en="2nd">sau</text><g class="gray"><path class="arr dash" d="M325 164v-89"/><path class="tip" d="M325 65l-5 11h10z"/></g><text x="314" y="118" class="d end" data-en="waits, holds nothing">chờ, không giữ gì</text></g>
+<g data-to="1"><text x="20" y="248" class="d" data-en="A locks mutex 1">A khóa mutex 1</text></g>
+<g data-from="2" data-to="2"><text x="20" y="248" class="d" data-en="B locks mutex 2 at the same time">B khóa mutex 2 cùng lúc đó</text></g>
+<g data-from="3" data-to="3"><text x="20" y="248" class="d" data-en="a cycle: nobody can continue">vòng tròn chờ: không ai chạy tiếp được</text></g>
+<g data-from="4"><text x="20" y="248" class="d" data-en="same order for everyone: no cycle is possible">cùng một thứ tự khóa: không thể có vòng tròn</text></g>
+</svg>

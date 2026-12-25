@@ -1,0 +1,223 @@
+=== cc-predict-lines
+level: 1
+time: 8
+title.vi: Chạm vào bao nhiêu cache line?
+title.en: How many cache lines are touched?
+--- desc.vi
+Hàm `lines` đếm số cache line 64 byte khác nhau khi đọc `count` số `int`, cách nhau `step` phần tử. Mảng bắt đầu đúng đầu một line. Viết ra những gì chương trình in.
+--- desc.en
+The function `lines` counts the distinct 64-byte cache lines touched when reading `count` `int`s that are `step` elements apart. The array starts exactly at the beginning of a line. Write down what the program prints.
+--- code
+#include <iostream>
+#include <set>
+
+int lines(int count, int step) {
+    std::set<int> seen;
+    for (int i = 0; i < count; ++i) seen.insert(i * step * 4 / 64);
+    return static_cast<int>(seen.size());
+}
+
+int main() {
+    std::cout << lines(16, 1) << " ";
+    std::cout << lines(17, 1) << " ";
+    std::cout << lines(16, 2) << " ";
+    std::cout << lines(16, 16) << " ";
+    std::cout << lines(16, 1000) << "\n";
+}
+--- expected
+1 2 2 16 16
+--- hints.vi
+- Một line chứa 64 / 4 = 16 số `int`.
+- Bước 2: 16 số trải trên 32 vị trí.
+- Từ bước 16 trở lên, mỗi lần đọc là một line mới.
+--- hints.en
+- One line holds 64 / 4 = 16 `int`s.
+- With step 2, 16 numbers spread over 32 positions.
+- From step 16 on, every read is a new line.
+--- explain.vi
+Bước 16 và bước 1000 chạm cùng số line. Nhưng trong thực tế bước 1000 còn chậm hơn: prefetcher khó theo, và mỗi lần đọc có thể ở một trang nhớ khác, gây thêm TLB miss.
+--- explain.en
+Steps 16 and 1000 touch the same number of lines. In practice step 1000 is slower still: the prefetcher struggles to follow, and each read may be on a different memory page, causing TLB misses too.
+
+=== cc-fix-column-sums
+level: 3
+time: 12
+title.vi: Tính tổng từng cột mà không phí cache
+title.en: Column sums without wasting cache
+--- desc.vi
+`columnSums` tính đúng, nhưng duyệt theo cột. `Grid` đếm số lần phải đổi cache line qua `misses`.
+
+Sửa lại để kết quả vẫn đúng và mỗi line chỉ được nạp một lần. Đừng sửa `Grid`.
+--- desc.en
+`columnSums` is correct but walks column by column. `Grid` counts how often it has to switch cache lines in `misses`.
+
+Change it so the result stays right and each line is loaded only once. Do not change `Grid`.
+--- starter
+#include <iostream>
+#include <vector>
+
+struct Grid {
+    int rows, cols;
+    std::vector<int> data;
+    mutable int line = -1, misses = 0;
+
+    Grid(int r, int c) : rows(r), cols(c), data(static_cast<std::size_t>(r) * c, 1) {}
+    int at(int r, int c) const {
+        int i = r * cols + c;
+        if (i / 16 != line) { line = i / 16; ++misses; }
+        return data[i];
+    }
+};
+
+std::vector<long long> columnSums(const Grid& g) {
+    std::vector<long long> sum(g.cols);
+    for (int c = 0; c < g.cols; ++c)
+        for (int r = 0; r < g.rows; ++r)
+            sum[c] += g.at(r, c);
+    return sum;
+}
+
+int main() {
+    Grid g(64, 64);
+    std::cout << columnSums(g)[0] << " " << g.misses << "\n";    // 64 256
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+struct Grid {
+    int rows, cols;
+    std::vector<int> data;
+    mutable int line = -1, misses = 0;
+
+    Grid(int r, int c) : rows(r), cols(c), data(static_cast<std::size_t>(r) * c, 1) {}
+    int at(int r, int c) const {
+        int i = r * cols + c;
+        if (i / 16 != line) { line = i / 16; ++misses; }
+        return data[i];
+    }
+};
+
+std::vector<long long> columnSums(const Grid& g) {
+    std::vector<long long> sum(g.cols);
+    for (int r = 0; r < g.rows; ++r)          // đi theo hàng, cộng dồn vào từng cột / walk rows, accumulate per column
+        for (int c = 0; c < g.cols; ++c)
+            sum[c] += g.at(r, c);
+    return sum;
+}
+
+int main() {
+    Grid g(64, 64);
+    std::cout << columnSums(g)[0] << " " << g.misses << "\n";    // 64 256
+}
+--- wrong
+#include <vector>
+struct Grid {
+    int rows, cols; std::vector<int> data; mutable int line = -1, misses = 0;
+    Grid(int r, int c) : rows(r), cols(c), data(static_cast<std::size_t>(r) * c, 1) {}
+    int at(int r, int c) const { int i = r * cols + c; if (i / 16 != line) { line = i / 16; ++misses; } return data[i]; }
+};
+std::vector<long long> columnSums(const Grid& g) {
+    std::vector<long long> sum(g.cols);
+    for (int r = 0; r < g.rows; ++r) for (int c = 0; c < g.cols; ++c) sum[r % g.cols] += g.at(r, c);
+    return sum;
+}
+--- tests
+TEST("Kết quả vẫn đúng|The result stays right") { Grid g(2, 3); g.data = {1, 2, 3, 4, 5, 6}; auto s = columnSums(g); CHECK_EQ(s.size(), 3u); CHECK_EQ(s[0], 5); CHECK_EQ(s[1], 7); CHECK_EQ(s[2], 9); }
+TEST("Mỗi line nạp một lần|Each line loaded once") { Grid g(64, 64); columnSums(g); CHECK_EQ(g.misses, 256); }
+HIDDEN("Số cột không chia hết cho 16|Columns not a multiple of 16") { Grid g(100, 37); auto s = columnSums(g); CHECK_EQ(s[36], 100); CHECK_EQ(g.misses, 232); }
+HIDDEN("Lưới rỗng|An empty grid") { Grid g(0, 4); CHECK_EQ(columnSums(g).size(), 4u); }
+--- hints.vi
+- Không bắt buộc phải xong một cột rồi mới tới cột sau.
+- Giữ một mảng tổng, mỗi hàng cộng thêm vào cả mảng.
+- Chỉ cần đổi chỗ hai vòng `for`.
+--- hints.en
+- You do not have to finish one column before starting the next.
+- Keep an array of sums and add each row to all of it.
+- Swapping the two `for` loops is enough.
+--- explain.vi
+Bộ đếm ở đây chỉ nhớ một line, còn cache thật nhớ hàng trăm line. Nhưng với ma trận lớn, kết luận vẫn vậy. Ví dụ đổi vòng lặp i, j, k thành i, k, j trong nhân ma trận cũng dùng đúng ý này.
+--- explain.en
+The counter here remembers a single line, while a real cache holds hundreds. For large matrices the conclusion is the same. Reordering i, j, k to i, k, j in matrix multiplication uses exactly this idea.
+
+=== cc-write-simulator
+level: 4
+time: 20
+title.vi: Mô phỏng cache
+title.en: Simulate a cache
+--- desc.vi
+Viết `countMisses(addresses, lineSize, slots)` cho cache kiểu *direct-mapped*:
+
+- địa chỉ `a` thuộc line số `a / lineSize`;
+- line số `n` chỉ được nằm ở ô `n % slots`;
+- nếu ô đó đang giữ line khác hoặc còn trống thì là một miss, và line mới thay vào.
+
+Trả về số lần miss.
+--- desc.en
+Write `countMisses(addresses, lineSize, slots)` for a *direct-mapped* cache:
+
+- address `a` belongs to line number `a / lineSize`;
+- line `n` may only be stored in slot `n % slots`;
+- if that slot holds another line or is empty, it is a miss and the new line replaces it.
+
+Return the number of misses.
+--- starter
+#include <iostream>
+#include <vector>
+
+int countMisses(const std::vector<std::size_t>& addresses, std::size_t lineSize, std::size_t slots) {
+    // viết ở đây / write here
+    return static_cast<int>(addresses.size() * 0 + lineSize * 0 + slots * 0);
+}
+
+int main() {
+    std::cout << countMisses({0, 4, 8, 64, 0}, 64, 4) << "\n";    // 2
+}
+--- solution
+#include <iostream>
+#include <optional>
+#include <vector>
+
+int countMisses(const std::vector<std::size_t>& addresses, std::size_t lineSize, std::size_t slots) {
+    std::vector<std::optional<std::size_t>> cache(slots);    // optional để phân biệt ô trống với line 0 / tells an empty slot from line 0
+    int misses = 0;
+    for (std::size_t a : addresses) {
+        std::size_t line = a / lineSize;
+        auto& slot = cache[line % slots];
+        if (slot != line) {
+            ++misses;
+            slot = line;
+        }
+    }
+    return misses;
+}
+
+int main() {
+    std::cout << countMisses({0, 4, 8, 64, 0}, 64, 4) << "\n";    // 2
+}
+--- wrong
+#include <vector>
+int countMisses(const std::vector<std::size_t>& addresses, std::size_t lineSize, std::size_t slots) {
+    std::vector<std::size_t> cache(slots, 0);
+    int misses = 0;
+    for (std::size_t a : addresses) { std::size_t line = a / lineSize; if (cache[line % slots] != line) { ++misses; cache[line % slots] = line; } }
+    return misses;
+}
+--- tests
+TEST("Ví dụ trong đề|Example from the task") { CHECK_EQ(countMisses({0, 4, 8, 64, 0}, 64, 4), 2); }
+TEST("Hai line giành một ô|Two lines fight for one slot") { CHECK_EQ(countMisses({0, 256, 0, 256}, 64, 4), 4); }
+HIDDEN("Không đọc gì|No accesses") { CHECK_EQ(countMisses({}, 64, 4), 0); }
+HIDDEN("Ô trống khác với line 0|An empty slot is not line 0") { CHECK_EQ(countMisses({0}, 64, 4), 1); CHECK_EQ(countMisses({0, 1, 2}, 64, 1), 1); }
+HIDDEN("Duyệt liên tục và nhảy bước|Sequential and strided walks") { std::vector<std::size_t> seq, jump; for (std::size_t i = 0; i < 1024; ++i) { seq.push_back(i * 4); jump.push_back(i * 64); } CHECK_EQ(countMisses(seq, 64, 8), 64); CHECK_EQ(countMisses(jump, 64, 8), 1024); }
+--- hints.vi
+- Mỗi ô chỉ cần nhớ số line đang giữ.
+- Ô trống không được nhầm với line số 0: dùng `std::optional` hoặc một giá trị đặc biệt.
+- Với mỗi địa chỉ: tính line, tính ô, so sánh, thay nếu khác.
+--- hints.en
+- Each slot only needs to remember which line it holds.
+- An empty slot must not look like line 0: use `std::optional` or a special value.
+- For each address: compute the line, compute the slot, compare, replace if different.
+--- explain.vi
+Test "hai line giành một ô" là **conflict miss**: cache còn trống nhiều nhưng vẫn miss mãi. Cache thật giảm việc này bằng cách cho mỗi line vài chỗ để chọn (8-way, 16-way). Nó cũng là lý do ma trận có cỡ đúng lũy thừa của 2 đôi khi chậm bất thường.
+--- explain.en
+The "two lines fight for one slot" test is a **conflict miss**: the cache is mostly empty yet keeps missing. Real caches reduce this by giving each line several possible places (8-way, 16-way). It is also why matrices whose size is an exact power of two are sometimes strangely slow.

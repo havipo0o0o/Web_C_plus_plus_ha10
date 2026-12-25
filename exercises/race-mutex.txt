@@ -1,0 +1,289 @@
+=== rm-predict-trylock
+level: 1
+time: 8
+title.vi: Khóa đang ở trạng thái nào?
+title.en: Who holds the lock?
+--- desc.vi
+`isFree` cho một thread khác thử khóa mutex. Viết ra những gì chương trình in (1 là đang trống).
+--- desc.en
+`isFree` lets another thread try to lock the mutex. Write down what the program prints (1 means free).
+--- code
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+std::mutex m;
+
+bool isFree() {
+    bool got = false;
+    std::thread t([&] {
+        got = m.try_lock();
+        if (got) m.unlock();
+    });
+    t.join();
+    return got;
+}
+
+int main() {
+    {
+        std::lock_guard<std::mutex> lock(m);
+        std::cout << isFree() << " ";
+    }
+    std::cout << isFree() << " ";
+
+    std::lock_guard<std::mutex>{m};
+    std::cout << isFree() << " ";
+
+    std::unique_lock<std::mutex> u(m);
+    std::cout << isFree() << " ";
+    u.unlock();
+    std::cout << isFree() << "\n";
+}
+--- expected
+0 1 1 0 1
+--- hints.vi
+- `lock_guard` mở khóa khi hết khối `{ }`.
+- `std::lock_guard<std::mutex>{m};` không có tên biến, nên bị hủy ở cuối dòng.
+- `unique_lock` cho phép mở khóa sớm.
+--- hints.en
+- `lock_guard` unlocks at the end of the `{ }` block.
+- `std::lock_guard<std::mutex>{m};` has no variable name, so it is destroyed at the end of the line.
+- `unique_lock` can be unlocked early.
+--- explain.vi
+Dòng không có tên biến là lỗi rất hay gặp và không báo lỗi biên dịch. Compiler mới có cảnh báo nhờ `[[nodiscard]]` trên constructor, nhưng đừng dựa vào nó.
+--- explain.en
+The line without a variable name is a common bug that compiles silently. Newer compilers may warn thanks to `[[nodiscard]]` on the constructor, but do not rely on it.
+
+=== rm-fix-account
+level: 3
+time: 12
+title.vi: Tài khoản bị âm tiền
+title.en: An account that goes negative
+--- desc.vi
+Nhiều thread cùng rút tiền. `withdraw` phải trả về `false` nếu không đủ tiền, và số dư không bao giờ âm hay sai.
+
+Sửa class `Account` để an toàn khi nhiều thread dùng chung. Giữ nguyên `nap()`: nó giả lập việc bị ngắt giữa chừng.
+--- desc.en
+Several threads withdraw money at once. `withdraw` must return `false` when there is not enough, and the balance must never be negative or wrong.
+
+Make the class `Account` safe for several threads. Keep `nap()`: it simulates being interrupted in the middle.
+--- starter
+#include <atomic>
+#include <chrono>
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+inline void nap() { std::this_thread::sleep_for(std::chrono::microseconds(50)); }
+
+class Account {
+public:
+    explicit Account(int start) : balance_(start) {}
+
+    bool withdraw(int amount) {
+        if (balance_ < amount) return false;
+        nap();
+        balance_ -= amount;
+        return true;
+    }
+
+    void deposit(int amount) {
+        int old = balance_;
+        nap();
+        balance_ = old + amount;
+    }
+
+    int balance() const { return balance_; }
+
+private:
+    std::atomic<int> balance_;
+};
+
+int main() {
+    Account a(100);
+    std::thread t1([&] { a.withdraw(80); }), t2([&] { a.withdraw(80); });
+    t1.join();
+    t2.join();
+    std::cout << a.balance() << "\n";    // 20
+}
+--- solution
+#include <chrono>
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+inline void nap() { std::this_thread::sleep_for(std::chrono::microseconds(50)); }
+
+class Account {
+public:
+    explicit Account(int start) : balance_(start) {}
+
+    bool withdraw(int amount) {
+        std::lock_guard<std::mutex> lock(m_);      // khóa cả kiểm tra lẫn trừ / covers both the check and the update
+        if (balance_ < amount) return false;
+        nap();
+        balance_ -= amount;
+        return true;
+    }
+
+    void deposit(int amount) {
+        std::lock_guard<std::mutex> lock(m_);
+        int old = balance_;
+        nap();
+        balance_ = old + amount;
+    }
+
+    int balance() const {
+        std::lock_guard<std::mutex> lock(m_);      // đọc cũng phải khóa / reading needs the lock too
+        return balance_;
+    }
+
+private:
+    mutable std::mutex m_;
+    int balance_;
+};
+
+int main() {
+    Account a(100);
+    std::thread t1([&] { a.withdraw(80); }), t2([&] { a.withdraw(80); });
+    t1.join();
+    t2.join();
+    std::cout << a.balance() << "\n";    // 20
+}
+--- wrong
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
+inline void nap() { std::this_thread::sleep_for(std::chrono::microseconds(50)); }
+class Account {
+public:
+    explicit Account(int start) : balance_(start) {}
+    bool withdraw(int amount) {
+        { std::lock_guard<std::mutex> lock(m_); if (balance_ < amount) return false; }
+        nap();
+        std::lock_guard<std::mutex> lock(m_);
+        balance_ -= amount;
+        return true;
+    }
+    void deposit(int amount) { balance_ += amount; nap(); }
+    int balance() const { return balance_; }
+private:
+    std::mutex m_;
+    std::atomic<int> balance_;
+};
+--- tests
+#include <vector>
+template <class F> void together(int n, F f) { std::vector<std::thread> ts; for (int i = 0; i < n; ++i) ts.emplace_back(f); for (auto& t : ts) t.join(); }
+TEST("Một thread|One thread") { Account a(100); CHECK(a.withdraw(30)); CHECK(!a.withdraw(80)); a.deposit(10); CHECK_EQ(a.balance(), 80); }
+TEST("Hai thread cùng rút|Two threads withdraw") { for (int i = 0; i < 20; ++i) { Account a(100); std::atomic<int> ok{0}; together(2, [&] { ok += a.withdraw(80); }); CHECK_EQ(ok.load(), 1); CHECK_EQ(a.balance(), 20); } }
+HIDDEN("Nhiều thread cùng gửi|Many deposits at once") { Account a(0); together(8, [&] { for (int i = 0; i < 20; ++i) a.deposit(1); }); CHECK_EQ(a.balance(), 160); }
+HIDDEN("Không bao giờ âm|Never negative") { Account a(50); std::atomic<int> ok{0}; together(8, [&] { for (int i = 0; i < 20; ++i) ok += a.withdraw(1); }); CHECK_EQ(ok.load(), 50); CHECK_EQ(a.balance(), 0); }
+--- hints.vi
+- `balance_` đã là `atomic`, vậy mà vẫn sai. Vì sao?
+- Kiểm tra và trừ phải nằm trong **cùng một** lần khóa.
+- Hàm `const` muốn khóa thì mutex phải là `mutable`.
+--- hints.en
+- `balance_` is already `atomic`, yet it is still wrong. Why?
+- The check and the subtraction must happen under **the same** lock.
+- For a `const` function to lock, the mutex must be `mutable`.
+--- explain.vi
+Đây là race condition mà không có data race: từng lần đọc ghi đều atomic, nhưng cả chuỗi thì không. Đây cũng là câu hỏi quen thuộc: "đã dùng atomic rồi, sao vẫn sai?".
+--- explain.en
+This is a race condition without a data race: each read and write is atomic, but the sequence is not. It is also a classic question: "it is already atomic, so why is it wrong?"
+
+=== rm-write-spinlock
+level: 4
+time: 15
+title.vi: Tự viết spinlock
+title.en: Write a spinlock
+--- desc.vi
+Viết class `SpinLock` có `lock()`, `unlock()` và `try_lock()`, chỉ dùng `std::atomic`. Nó phải dùng được với `std::lock_guard`.
+--- desc.en
+Write a class `SpinLock` with `lock()`, `unlock()` and `try_lock()` using only `std::atomic`. It must work with `std::lock_guard`.
+--- starter
+#include <atomic>
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+class SpinLock {
+public:
+    void lock() {}
+    void unlock() {}
+    bool try_lock() { return true; }
+    // viết ở đây / write here
+};
+
+int main() {
+    SpinLock s;
+    std::cout << s.try_lock() << s.try_lock() << "\n";    // 10
+}
+--- solution
+#include <atomic>
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+class SpinLock {
+public:
+    void lock() {
+        while (busy_.exchange(true, std::memory_order_acquire))     // true: người khác đang giữ / true: somebody else holds it
+            while (busy_.load(std::memory_order_relaxed))           // chỉ đọc khi chờ, đỡ giành cache line / only read while waiting
+                std::this_thread::yield();
+    }
+    void unlock() { busy_.store(false, std::memory_order_release); }
+    bool try_lock() { return !busy_.exchange(true, std::memory_order_acquire); }
+
+private:
+    std::atomic<bool> busy_{false};
+};
+
+int main() {
+    SpinLock s;
+    std::cout << s.try_lock() << s.try_lock() << "\n";    // 10
+}
+--- wrong
+#include <atomic>
+#include <mutex>
+#include <thread>
+class SpinLock {
+public:
+    void lock() { while (busy_.load()) std::this_thread::yield(); std::this_thread::yield(); busy_.store(true); }
+    void unlock() { busy_.store(false); }
+    bool try_lock() { if (busy_.load()) return false; busy_.store(true); return true; }
+private:
+    std::atomic<bool> busy_{false};
+};
+--- tests
+#include <chrono>
+#include <vector>
+TEST("Khóa rồi thì không khóa được nữa|Locked means locked") { SpinLock s; CHECK(s.try_lock()); CHECK(!s.try_lock()); s.unlock(); CHECK(s.try_lock()); s.unlock(); }
+TEST("Chỉ một thread ở trong|Only one thread inside") {
+    SpinLock s; std::atomic<int> inside{0}, worst{0}; std::vector<std::thread> ts;
+    for (int i = 0; i < 4; ++i) ts.emplace_back([&] { for (int k = 0; k < 100; ++k) { std::lock_guard<SpinLock> g(s); int n = ++inside; if (n > worst) worst = n; std::this_thread::sleep_for(std::chrono::microseconds(20)); --inside; } });
+    for (auto& t : ts) t.join();
+    CHECK_EQ(worst.load(), 1);
+}
+HIDDEN("Đếm không mất lần nào|No lost increments") {
+    SpinLock s; long long n = 0; std::vector<std::thread> ts;
+    for (int i = 0; i < 4; ++i) ts.emplace_back([&] { for (int k = 0; k < 5000; ++k) { std::lock_guard<SpinLock> g(s); ++n; } });
+    for (auto& t : ts) t.join();
+    CHECK_EQ(n, 20000);
+}
+--- hints.vi
+- Đọc rồi mới ghi là hai bước: hai thread có thể cùng thấy "trống".
+- `exchange(true)` vừa ghi vừa trả về giá trị cũ trong một bước.
+- Giá trị cũ là `false` nghĩa là bạn vừa lấy được khóa.
+--- hints.en
+- Reading and then writing is two steps: two threads can both see "free".
+- `exchange(true)` writes and returns the old value in one step.
+- An old value of `false` means you just got the lock.
+--- explain.vi
+`acquire` khi khóa và `release` khi mở đảm bảo dữ liệu ghi trong khóa được thread sau nhìn thấy. Bài atomic giải thích kỹ phần này.
+
+`yield()` nhường CPU để không phí lượt chạy khi máy ít nhân. Trong code thật cứ dùng `std::mutex`.
+--- explain.en
+`acquire` when locking and `release` when unlocking make sure data written under the lock is visible to the next thread. The atomics lesson explains this in detail.
+
+`yield()` gives up the CPU so the time slice is not wasted on machines with few cores. In real code just use `std::mutex`.

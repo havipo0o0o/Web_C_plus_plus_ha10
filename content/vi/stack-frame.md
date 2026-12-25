@@ -74,7 +74,7 @@ Mặc định hãy để biến trên stack. Chỉ dùng heap khi object phải 
 
 ### Lỗi 1: trả về địa chỉ biến cục bộ
 
-```cpp bad run asan expect=AddressSanitizer
+```cpp bad run asan expect=null
 #include <iostream>
 
 int* broken() {
@@ -85,7 +85,7 @@ int* broken() {
 int main() { std::cout << *broken() << "\n"; }
 ```
 
-Đôi khi chương trình vẫn in 42 vì byte cũ chưa bị ghi đè. Đó vẫn là UB. Hãy trả về theo giá trị.
+GCC thấy lỗi ngay lúc biên dịch nên trả về con trỏ null, vì vậy ở đây chương trình báo đọc con trỏ null. Compiler khác có thể trả về địa chỉ cũ và vẫn in 42 vì byte cũ chưa bị ghi đè. Cả hai đều là UB. Hãy trả về theo giá trị.
 
 ### Lỗi 2: tràn stack
 

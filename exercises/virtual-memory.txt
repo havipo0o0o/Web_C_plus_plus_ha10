@@ -1,0 +1,203 @@
+=== vm-predict-split
+level: 1
+time: 8
+title.vi: Tách địa chỉ thành trang và vị trí
+title.en: Split an address into page and offset
+--- desc.vi
+Trang 4 KB, tức 12 bit cuối là vị trí trong trang. Chương trình in số ở hệ 16. Viết ra kết quả.
+--- desc.en
+Pages are 4 KB, so the last 12 bits are the offset. The program prints in hexadecimal. Write down the output.
+--- code
+#include <cstdint>
+#include <iostream>
+
+int main() {
+    std::uint64_t address = 0x12345;
+    std::cout << std::hex;
+    std::cout << (address >> 12) << " " << (address & 0xFFF) << "\n";
+
+    std::uint64_t frame = 0x7B;                          // page table: 0x12 -> 0x7B
+    std::cout << ((frame << 12) | (address & 0xFFF)) << "\n";
+
+    std::cout << ((address + 0xFFF) & ~std::uint64_t{0xFFF}) << "\n";
+    std::cout << ((address + 0x1000) >> 12) << "\n";
+}
+--- expected
+12 345
+7b345
+13000
+13
+--- hints.vi
+- Mỗi chữ số hệ 16 là 4 bit, nên 12 bit là đúng 3 chữ số cuối.
+- Địa chỉ vật lý: thay số trang, giữ nguyên vị trí.
+- Cộng `0xFFF` rồi xóa 12 bit cuối là làm tròn **lên** đầu trang kế tiếp.
+--- hints.en
+- Each hexadecimal digit is 4 bits, so 12 bits are exactly the last 3 digits.
+- The physical address replaces the page number and keeps the offset.
+- Adding `0xFFF` and clearing the last 12 bits rounds **up** to the next page start.
+--- explain.vi
+Vì cỡ trang là lũy thừa của 2, phần cứng chỉ việc tách bit chứ không phải chia. Mẹo làm tròn lên này cũng dùng khi viết allocator.
+--- explain.en
+Because the page size is a power of 2, hardware just splits bits instead of dividing. The rounding trick is also used when writing allocators.
+
+=== vm-fix-pages
+level: 3
+time: 12
+title.vi: Đếm trang bị sai một
+title.en: Off by one page
+--- desc.vi
+Sửa hai hàm (trang 4096 byte):
+
+- `pagesNeeded(bytes)`: số trang tối thiểu để chứa `bytes` byte.
+- `pagesTouched(address, length)`: số trang mà vùng `[address, address + length)` chạm tới. Vùng rỗng chạm 0 trang.
+--- desc.en
+Fix the two functions (4096-byte pages):
+
+- `pagesNeeded(bytes)`: the minimum number of pages to hold `bytes` bytes.
+- `pagesTouched(address, length)`: how many pages the range `[address, address + length)` touches. An empty range touches 0 pages.
+--- starter
+#include <cstdint>
+#include <iostream>
+
+const std::uint64_t kPage = 4096;
+
+std::uint64_t pagesNeeded(std::uint64_t bytes) {
+    return bytes / kPage + 1;
+}
+
+std::uint64_t pagesTouched(std::uint64_t address, std::uint64_t length) {
+    return pagesNeeded(length) + (address * 0);
+}
+
+int main() {
+    std::cout << pagesNeeded(4096) << " " << pagesTouched(4090, 10) << "\n";    // 1 2
+}
+--- solution
+#include <cstdint>
+#include <iostream>
+
+const std::uint64_t kPage = 4096;
+
+std::uint64_t pagesNeeded(std::uint64_t bytes) {
+    return (bytes + kPage - 1) / kPage;                  // chia làm tròn lên / division rounded up
+}
+
+std::uint64_t pagesTouched(std::uint64_t address, std::uint64_t length) {
+    if (length == 0) return 0;
+    std::uint64_t first = address / kPage;
+    std::uint64_t last = (address + length - 1) / kPage; // byte cuối cùng thật sự thuộc vùng / the last byte really in the range
+    return last - first + 1;
+}
+
+int main() {
+    std::cout << pagesNeeded(4096) << " " << pagesTouched(4090, 10) << "\n";    // 1 2
+}
+--- wrong
+#include <cstdint>
+const std::uint64_t kPage = 4096;
+std::uint64_t pagesNeeded(std::uint64_t bytes) { return (bytes + kPage - 1) / kPage; }
+std::uint64_t pagesTouched(std::uint64_t address, std::uint64_t length) { return length ? (address + length) / kPage - address / kPage + 1 : 0; }
+--- tests
+TEST("Số trang cần|Pages needed") { CHECK_EQ(pagesNeeded(1), 1u); CHECK_EQ(pagesNeeded(4096), 1u); CHECK_EQ(pagesNeeded(4097), 2u); }
+TEST("Vùng nằm vắt qua hai trang|A range across two pages") { CHECK_EQ(pagesTouched(4090, 10), 2u); CHECK_EQ(pagesTouched(0, 10), 1u); }
+HIDDEN("Không có byte nào|Zero bytes") { CHECK_EQ(pagesNeeded(0), 0u); CHECK_EQ(pagesTouched(5000, 0), 0u); }
+HIDDEN("Kết thúc đúng ranh giới|Ends exactly on a boundary") { CHECK_EQ(pagesTouched(0, 4096), 1u); CHECK_EQ(pagesTouched(4096, 4096), 1u); CHECK_EQ(pagesTouched(4095, 2), 2u); CHECK_EQ(pagesTouched(1, 8192), 3u); }
+--- hints.vi
+- Chia làm tròn lên: `(n + d - 1) / d`.
+- Số trang chạm tới phụ thuộc cả vị trí bắt đầu, không chỉ độ dài.
+- Byte cuối của vùng là `address + length - 1`.
+--- hints.en
+- Division rounded up: `(n + d - 1) / d`.
+- The number of pages touched depends on the start, not only on the length.
+- The last byte of the range is `address + length - 1`.
+--- explain.vi
+Đọc 2 byte nằm vắt qua ranh giới trang có thể gây tới hai TLB miss, thậm chí hai page fault. Đó là một lý do allocator cố căn dữ liệu lớn theo trang.
+--- explain.en
+Reading 2 bytes across a page boundary can cause two TLB misses or even two page faults. That is one reason allocators align large blocks to pages.
+
+=== vm-write-lru
+level: 4
+time: 25
+title.vi: Thay trang kiểu LRU
+title.en: LRU page replacement
+--- desc.vi
+RAM chỉ có `frames` khung. Cho dãy số trang được truy cập, viết `countFaults(pages, frames)` trả về số page fault, khi hệ điều hành luôn đuổi trang **lâu nhất chưa dùng** (LRU).
+
+Ví dụ `{1, 2, 3, 1, 4, 2}` với 3 khung: 1, 2, 3 fault; 1 có sẵn; 4 fault và đuổi 2; 2 lại fault. Tổng 5.
+--- desc.en
+RAM has only `frames` frames. Given the sequence of accessed page numbers, write `countFaults(pages, frames)` returning the number of page faults when the operating system always evicts the **least recently used** page (LRU).
+
+Example `{1, 2, 3, 1, 4, 2}` with 3 frames: 1, 2, 3 fault; 1 is present; 4 faults and evicts 2; 2 faults again. Total 5.
+--- starter
+#include <iostream>
+#include <vector>
+
+int countFaults(const std::vector<int>& pages, std::size_t frames) {
+    // viết ở đây / write here
+    return static_cast<int>(pages.size() * 0 + frames * 0);
+}
+
+int main() {
+    std::cout << countFaults({1, 2, 3, 1, 4, 2}, 3) << "\n";    // 5
+}
+--- solution
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int countFaults(const std::vector<int>& pages, std::size_t frames) {
+    std::vector<int> ram;                       // đầu: lâu chưa dùng nhất, cuối: vừa dùng / front: least recent, back: most recent
+    int faults = 0;
+    for (int page : pages) {
+        auto it = std::find(ram.begin(), ram.end(), page);
+        if (it != ram.end()) {
+            ram.erase(it);                      // có sẵn: chỉ đưa về cuối / present: just move it to the back
+        } else {
+            ++faults;
+            if (frames == 0) continue;
+            if (ram.size() == frames) ram.erase(ram.begin());
+        }
+        ram.push_back(page);
+    }
+    return faults;
+}
+
+int main() {
+    std::cout << countFaults({1, 2, 3, 1, 4, 2}, 3) << "\n";    // 5
+}
+--- wrong
+#include <algorithm>
+#include <vector>
+int countFaults(const std::vector<int>& pages, std::size_t frames) {
+    std::vector<int> ram; int faults = 0;
+    for (int page : pages) {
+        if (std::find(ram.begin(), ram.end(), page) != ram.end()) continue;
+        ++faults;
+        if (frames == 0) continue;
+        if (ram.size() == frames) ram.erase(ram.begin());
+        ram.push_back(page);
+    }
+    return faults;
+}
+--- tests
+TEST("Ví dụ trong đề|Example from the task") { CHECK_EQ(countFaults({1, 2, 3, 1, 4, 2}, 3), 5); }
+TEST("Đủ chỗ cho tất cả|Room for everything") { CHECK_EQ(countFaults({1, 2, 1, 2, 1}, 2), 2); }
+HIDDEN("Dùng lại làm trang mới lên|Reuse makes a page recent") { CHECK_EQ(countFaults({1, 2, 1, 3, 1}, 2), 3); CHECK_EQ(countFaults({7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2}, 3), 9); }
+HIDDEN("Một khung hoặc không khung nào|One frame or none") { CHECK_EQ(countFaults({1, 1, 2, 1}, 1), 3); CHECK_EQ(countFaults({1, 1}, 0), 2); }
+HIDDEN("Quay vòng hơn số khung một trang|A loop one page larger than RAM") { std::vector<int> v; for (int i = 0; i < 40; ++i) v.push_back(i % 4); CHECK_EQ(countFaults(v, 3), 40); CHECK_EQ(countFaults(v, 4), 4); }
+--- hints.vi
+- Giữ một danh sách xếp theo thứ tự dùng: lâu nhất ở đầu.
+- Trang có sẵn vẫn phải được đưa về cuối, vì nó vừa được dùng.
+- Quên bước đó thì thành FIFO, không phải LRU.
+--- hints.en
+- Keep a list ordered by use, with the oldest at the front.
+- A page that is present must still move to the back, because it was just used.
+- Without that step you get FIFO, not LRU.
+--- explain.vi
+Cách này O(n × frames). Muốn O(n) thì dùng `list` cộng `unordered_map` như bài LRU cache.
+
+Test cuối cho thấy điểm yếu của LRU: vòng lặp chỉ lớn hơn RAM một trang mà lần nào cũng fault. Hệ điều hành thật dùng bản gần đúng (thuật toán đồng hồ), vì ghi lại mọi lần truy cập thì quá đắt.
+--- explain.en
+This is O(n × frames). For O(n), use a `list` plus an `unordered_map` as in the LRU cache exercise.
+
+The last test shows a weakness of LRU: a loop just one page larger than RAM faults every time. Real operating systems use an approximation (the clock algorithm), because recording every access would be too expensive.

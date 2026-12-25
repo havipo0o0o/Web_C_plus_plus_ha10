@@ -74,7 +74,7 @@ Keep variables on the stack by default. Use the heap only when the object must o
 
 ### Mistake 1: returning the address of a local variable
 
-```cpp bad run asan expect=AddressSanitizer
+```cpp bad run asan expect=null
 #include <iostream>
 
 int* broken() {
@@ -85,7 +85,7 @@ int* broken() {
 int main() { std::cout << *broken() << "\n"; }
 ```
 
-Sometimes the program still prints 42 because the old bytes have not been overwritten yet. It is still UB. Return by value instead.
+GCC spots this while compiling and returns a null pointer instead, so here the program reports a null pointer read. Another compiler may return the old address and still print 42 because the old bytes have not been overwritten yet. Both are UB. Return by value instead.
 
 ### Mistake 2: stack overflow
 

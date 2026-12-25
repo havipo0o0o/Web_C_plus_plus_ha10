@@ -268,37 +268,43 @@
      "id": "cpu-cache",
      "vi": "Cache, pipeline, branch prediction",
      "en": "Caches, pipelines, branch prediction",
-     "tags": "cache line locality prefetch"
+     "tags": "cache line locality prefetch",
+     "ready": true
     },
     {
      "id": "virtual-memory",
      "vi": "Virtual memory, page table, TLB",
      "en": "Virtual memory, page tables, the TLB",
-     "tags": "page fault mmap swap"
+     "tags": "page fault mmap swap",
+     "ready": true
     },
     {
      "id": "process-thread-ipc",
      "vi": "Process, thread và IPC",
      "en": "Processes, threads and IPC",
-     "tags": "fork context switch shared memory pipe"
+     "tags": "fork context switch shared memory pipe",
+     "ready": true
     },
     {
      "id": "race-mutex",
      "vi": "Race condition, mutex, semaphore",
      "en": "Races, mutexes, semaphores",
-     "tags": "spinlock lock_guard data race"
+     "tags": "spinlock lock_guard data race",
+     "ready": true
     },
     {
      "id": "deadlock-condvar",
      "vi": "Deadlock và condition_variable",
      "en": "Deadlock and condition_variable",
-     "tags": "producer consumer spurious wakeup"
+     "tags": "producer consumer spurious wakeup",
+     "ready": true
     },
     {
      "id": "atomics-memory-order",
      "vi": "atomic và memory order",
      "en": "Atomics and memory order",
-     "tags": "volatile false sharing cas acquire release"
+     "tags": "volatile false sharing cas acquire release",
+     "ready": true
     }
    ]
   },

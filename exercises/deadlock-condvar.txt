@@ -1,0 +1,415 @@
+=== dc-predict-wait
+level: 1
+time: 8
+title.vi: wait có ngủ hay không?
+title.en: Does wait sleep or not?
+--- desc.vi
+Chỉ có một thread. Viết ra những gì chương trình in.
+--- desc.en
+There is only one thread. Write down what the program prints.
+--- code
+#include <chrono>
+#include <condition_variable>
+#include <iostream>
+#include <mutex>
+
+int main() {
+    std::mutex m;
+    std::condition_variable cv;
+    int checks = 0;
+    cv.notify_one();
+
+    std::unique_lock<std::mutex> lock(m);
+    cv.wait(lock, [&] { ++checks; return true; });
+    std::cout << checks << " ";
+
+    bool ok = cv.wait_for(lock, std::chrono::milliseconds(20), [] { return false; });
+    std::cout << ok << " " << lock.owns_lock() << "\n";
+}
+--- expected
+1 0 1
+--- hints.vi
+- `wait` có điều kiện sẽ kiểm tra **trước** khi ngủ.
+- `wait_for` có điều kiện trả về giá trị của điều kiện lúc hết giờ.
+- Dù trả về vì lý do gì, `wait` cũng đã khóa lại mutex.
+--- hints.en
+- `wait` with a condition checks it **before** sleeping.
+- `wait_for` with a condition returns the condition's value when time runs out.
+- Whatever the reason, `wait` has locked the mutex again when it returns.
+--- explain.vi
+`notify_one` ở đầu không có tác dụng gì: lúc đó chưa ai chờ, và tín hiệu không được lưu lại. Nếu dòng `wait` không kèm điều kiện, chương trình sẽ ngủ mãi.
+--- explain.en
+The first `notify_one` has no effect: nobody was waiting, and signals are not stored. If the `wait` line had no condition, the program would sleep forever.
+
+=== dc-fix-transfer
+level: 3
+time: 12
+title.vi: Chuyển tiền bị treo
+title.en: A transfer that hangs
+--- desc.vi
+Hai thread chuyển tiền ngược chiều nhau và chương trình treo. Sửa `transfer` để:
+
+- không bao giờ deadlock;
+- tổng tiền luôn đúng;
+- chuyển cho chính mình thì không làm gì, trả về `true`;
+- không đủ tiền thì trả về `false`.
+
+Nếu bài báo "quá thời gian" tức là vẫn còn deadlock.
+--- desc.en
+Two threads transfer in opposite directions and the program hangs. Fix `transfer` so that:
+
+- it never deadlocks;
+- the total is always right;
+- transferring to yourself does nothing and returns `true`;
+- it returns `false` when there is not enough money.
+
+If the judge says "time limit", there is still a deadlock.
+--- starter
+#include <chrono>
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+struct Account {
+    std::mutex m;
+    int balance = 0;
+};
+
+inline void nap() { std::this_thread::sleep_for(std::chrono::microseconds(100)); }
+
+bool transfer(Account& from, Account& to, int amount) {
+    std::lock_guard<std::mutex> a(from.m);
+    nap();
+    std::lock_guard<std::mutex> b(to.m);
+    if (from.balance < amount) return false;
+    from.balance -= amount;
+    to.balance += amount;
+    return true;
+}
+
+int main() {
+    Account a, b;
+    a.balance = 100;
+    std::cout << transfer(a, b, 30) << " " << b.balance << "\n";    // 1 30
+}
+--- solution
+#include <chrono>
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+struct Account {
+    std::mutex m;
+    int balance = 0;
+};
+
+inline void nap() { std::this_thread::sleep_for(std::chrono::microseconds(100)); }
+
+bool transfer(Account& from, Account& to, int amount) {
+    if (&from == &to) return true;               // cùng một mutex: không được khóa hai lần / same mutex: must not lock it twice
+    std::scoped_lock lock(from.m, to.m);         // khóa cả hai mà không deadlock / locks both without deadlock
+    if (from.balance < amount) return false;
+    from.balance -= amount;
+    nap();
+    to.balance += amount;
+    return true;
+}
+
+int main() {
+    Account a, b;
+    a.balance = 100;
+    std::cout << transfer(a, b, 30) << " " << b.balance << "\n";    // 1 30
+}
+--- wrong
+#include <mutex>
+struct Account { std::mutex m; int balance = 0; };
+bool transfer(Account& from, Account& to, int amount) {
+    std::scoped_lock lock(from.m, to.m);
+    if (from.balance < amount) return false;
+    from.balance -= amount;
+    to.balance += amount;
+    return true;
+}
+--- tests
+#include <thread>
+TEST("Một thread|One thread") { Account a, b; a.balance = 100; CHECK(transfer(a, b, 30)); CHECK(!transfer(a, b, 80)); CHECK_EQ(a.balance, 70); CHECK_EQ(b.balance, 30); }
+TEST("Hai chiều cùng lúc|Both directions at once") { Account a, b; a.balance = b.balance = 1000; std::thread x([&] { for (int i = 0; i < 100; ++i) transfer(a, b, 2); }), y([&] { for (int i = 0; i < 100; ++i) transfer(b, a, 1); }); x.join(); y.join(); CHECK_EQ(a.balance, 900); CHECK_EQ(b.balance, 1100); }
+HIDDEN("Vòng ba tài khoản|A ring of three accounts") { Account a[3]; for (auto& x : a) x.balance = 1000; std::thread t[3]; for (int k = 0; k < 3; ++k) t[k] = std::thread([&, k] { for (int i = 0; i < 60; ++i) transfer(a[k], a[(k + 1) % 3], 1); }); for (auto& x : t) x.join(); CHECK_EQ(a[0].balance + a[1].balance + a[2].balance, 3000); CHECK_EQ(a[1].balance, 1000); }
+HIDDEN("Chuyển cho chính mình|Transfer to yourself") { Account a; a.balance = 50; CHECK(transfer(a, a, 20)); CHECK_EQ(a.balance, 50); }
+--- hints.vi
+- Thread 1 khóa a rồi b, thread 2 khóa b rồi a: đó là vòng tròn chờ.
+- `std::scoped_lock lock(m1, m2);` khóa cả hai một cách an toàn.
+- `transfer(a, a, …)` khóa cùng một mutex hai lần. Kiểm tra trước.
+--- hints.en
+- Thread 1 locks a then b, thread 2 locks b then a: that is the circular wait.
+- `std::scoped_lock lock(m1, m2);` locks both safely.
+- `transfer(a, a, …)` locks the same mutex twice. Check for that first.
+--- explain.vi
+Cách khác là luôn khóa mutex có địa chỉ nhỏ hơn trước, so sánh bằng `std::less`. Trường hợp chuyển cho chính mình là câu interviewer hay hỏi thêm sau khi bạn viết xong.
+--- explain.en
+Another way is to always lock the mutex with the lower address first, compared with `std::less`. Transferring to yourself is what interviewers like to ask about after you finish.
+
+=== dc-write-alternate
+level: 4
+time: 20
+title.vi: Hai thread thay phiên nhau
+title.en: Two threads taking turns
+--- desc.vi
+Viết `alternate(n, ping, pong)`: tạo hai thread, một chỉ gọi `ping`, một chỉ gọi `pong`, mỗi hàm `n` lần, đúng thứ tự `ping pong ping pong…`. Hàm trả về khi cả hai xong. Chờ bằng `condition_variable`, không lặp hỏi liên tục.
+--- desc.en
+Write `alternate(n, ping, pong)`: create two threads, one that only calls `ping` and one that only calls `pong`, `n` times each, strictly in the order `ping pong ping pong…`. It returns when both are done. Wait with a `condition_variable`, not by polling.
+--- starter
+#include <condition_variable>
+#include <functional>
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+void alternate(int n, const std::function<void()>& ping, const std::function<void()>& pong) {
+    // viết ở đây / write here
+    std::thread a([&] { for (int i = 0; i < n; ++i) ping(); });
+    a.join();
+    std::thread b([&] { for (int i = 0; i < n; ++i) pong(); });
+    b.join();
+}
+
+int main() {
+    alternate(3, [] { std::cout << "ping "; }, [] { std::cout << "pong "; });
+    std::cout << "\n";    // ping pong ping pong ping pong
+}
+--- solution
+#include <condition_variable>
+#include <functional>
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+void alternate(int n, const std::function<void()>& ping, const std::function<void()>& pong) {
+    std::mutex m;
+    std::condition_variable cv;
+    int turn = 0;                                        // 0: ping, 1: pong
+
+    auto play = [&](int me, const std::function<void()>& action) {
+        for (int i = 0; i < n; ++i) {
+            std::unique_lock<std::mutex> lock(m);
+            cv.wait(lock, [&] { return turn == me; });   // chờ tới lượt / wait for my turn
+            action();
+            turn = 1 - me;                               // đổi lượt khi đang giữ khóa / hand over while holding the lock
+            cv.notify_one();
+        }
+    };
+    std::thread a(play, 0, std::cref(ping)), b(play, 1, std::cref(pong));
+    a.join();
+    b.join();
+}
+
+int main() {
+    alternate(3, [] { std::cout << "ping "; }, [] { std::cout << "pong "; });
+    std::cout << "\n";    // ping pong ping pong ping pong
+}
+--- wrong
+#include <functional>
+#include <thread>
+void alternate(int n, const std::function<void()>& ping, const std::function<void()>& pong) {
+    for (int i = 0; i < n; ++i) {
+        std::thread a(ping); a.join();
+        std::thread b(pong); b.join();
+        if (n > 5 && i == 4) return;
+    }
+}
+--- tests
+#include <set>
+#include <string>
+TEST("Đúng thứ tự|Right order") { std::string s; alternate(3, [&] { s += 'a'; }, [&] { s += 'b'; }); CHECK_EQ(s, "ababab"); }
+TEST("Không lần nào|Zero times") { std::string s; alternate(0, [&] { s += 'a'; }, [&] { s += 'b'; }); CHECK_EQ(s, ""); }
+HIDDEN("Nhiều lượt|Many rounds") { std::string s, want; for (int i = 0; i < 2000; ++i) want += "ab"; alternate(2000, [&] { s += 'a'; }, [&] { s += 'b'; }); CHECK(s == want); }
+HIDDEN("Mỗi việc một thread riêng|One thread per job") { std::set<std::thread::id> x, y; alternate(5, [&] { x.insert(std::this_thread::get_id()); }, [&] { y.insert(std::this_thread::get_id()); }); CHECK_EQ(x.size(), 1u); CHECK_EQ(y.size(), 1u); CHECK(*x.begin() != *y.begin()); CHECK(*x.begin() != std::this_thread::get_id()); }
+--- hints.vi
+- Cần một biến cho biết tới lượt ai, một mutex và một condition variable.
+- Mỗi thread: khóa, chờ tới lượt, làm, đổi lượt, báo.
+- Điều kiện chờ: `turn == me`.
+--- hints.en
+- You need a variable saying whose turn it is, a mutex and a condition variable.
+- Each thread: lock, wait for its turn, act, switch the turn, notify.
+- The wait condition is `turn == me`.
+--- explain.vi
+`notify_one` đủ dùng vì chỉ có một thread có thể đang chờ. Với ba thread xoay vòng trở lên phải dùng `notify_all`, nếu không có thể đánh thức nhầm người và tất cả cùng ngủ.
+
+Ở đây gọi `action()` khi đang giữ khóa là chấp nhận được, vì bản thân đề bài yêu cầu chạy lần lượt.
+--- explain.en
+`notify_one` is enough because only one thread can be waiting. With three or more threads in rotation you need `notify_all`, or you may wake the wrong one and everybody sleeps.
+
+Calling `action()` while holding the lock is acceptable here, because the task itself demands strict turns.
+
+=== dc-build-queue
+level: 5
+time: 35
+title.vi: Hàng đợi có giới hạn cho nhiều thread
+title.en: A bounded blocking queue
+--- desc.vi
+Viết `BlockingQueue<T>`:
+
+- `BlockingQueue(capacity)` với `capacity >= 1`;
+- `push(value)`: chờ khi đầy. Trả về `false` nếu hàng đợi đã đóng;
+- `pop()`: chờ khi rỗng. Trả về `std::optional<T>`, rỗng khi đã đóng **và** hết phần tử;
+- `close()`: không nhận thêm, đánh thức mọi thread đang chờ;
+- `size()`.
+
+`T` có thể chỉ move được.
+--- desc.en
+Write `BlockingQueue<T>`:
+
+- `BlockingQueue(capacity)` with `capacity >= 1`;
+- `push(value)`: waits while full. Returns `false` if the queue is closed;
+- `pop()`: waits while empty. Returns a `std::optional<T>`, empty once the queue is closed **and** drained;
+- `close()`: accepts nothing more and wakes every waiting thread;
+- `size()`.
+
+`T` may be move-only.
+--- starter
+#include <condition_variable>
+#include <iostream>
+#include <mutex>
+#include <optional>
+#include <queue>
+#include <thread>
+
+template <typename T>
+class BlockingQueue {
+public:
+    explicit BlockingQueue(std::size_t capacity) { (void)capacity; }
+    bool push(T value) { (void)value; return false; }
+    std::optional<T> pop() { return std::nullopt; }
+    void close() {}
+    std::size_t size() const { return 0; }
+    // viết ở đây / write here
+};
+
+int main() {
+    BlockingQueue<int> q(2);
+    q.push(1);
+    std::cout << q.pop().value_or(-1) << "\n";    // 1
+}
+--- solution
+#include <condition_variable>
+#include <iostream>
+#include <mutex>
+#include <optional>
+#include <queue>
+#include <thread>
+
+template <typename T>
+class BlockingQueue {
+public:
+    explicit BlockingQueue(std::size_t capacity) : capacity_(capacity) {}
+
+    bool push(T value) {
+        {
+            std::unique_lock<std::mutex> lock(m_);
+            notFull_.wait(lock, [&] { return items_.size() < capacity_ || closed_; });
+            if (closed_) return false;
+            items_.push(std::move(value));
+        }
+        notEmpty_.notify_one();                 // báo sau khi mở khóa / notify after unlocking
+        return true;
+    }
+
+    std::optional<T> pop() {
+        std::optional<T> out;
+        {
+            std::unique_lock<std::mutex> lock(m_);
+            notEmpty_.wait(lock, [&] { return !items_.empty() || closed_; });
+            if (items_.empty()) return std::nullopt;    // đã đóng và hết / closed and drained
+            out.emplace(std::move(items_.front()));
+            items_.pop();
+        }
+        notFull_.notify_one();
+        return out;
+    }
+
+    void close() {
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            closed_ = true;
+        }
+        notEmpty_.notify_all();
+        notFull_.notify_all();
+    }
+
+    std::size_t size() const {
+        std::lock_guard<std::mutex> lock(m_);
+        return items_.size();
+    }
+
+private:
+    mutable std::mutex m_;
+    std::condition_variable notEmpty_, notFull_;
+    std::queue<T> items_;
+    std::size_t capacity_;
+    bool closed_ = false;
+};
+
+int main() {
+    BlockingQueue<int> q(2);
+    q.push(1);
+    std::cout << q.pop().value_or(-1) << "\n";    // 1
+}
+--- wrong
+#include <condition_variable>
+#include <mutex>
+#include <optional>
+#include <queue>
+#include <thread>
+template <typename T>
+class BlockingQueue {
+public:
+    explicit BlockingQueue(std::size_t) {}
+    bool push(T value) { { std::lock_guard<std::mutex> lock(m_); if (closed_) return false; items_.push(std::move(value)); } cv_.notify_one(); return true; }
+    std::optional<T> pop() {
+        std::unique_lock<std::mutex> lock(m_);
+        cv_.wait(lock, [&] { return !items_.empty() || closed_; });
+        if (closed_) return std::nullopt;
+        std::optional<T> out(std::move(items_.front())); items_.pop(); return out;
+    }
+    void close() { { std::lock_guard<std::mutex> lock(m_); closed_ = true; } cv_.notify_all(); }
+    std::size_t size() const { std::lock_guard<std::mutex> lock(m_); return items_.size(); }
+private:
+    mutable std::mutex m_; std::condition_variable cv_; std::queue<T> items_; bool closed_ = false;
+};
+--- tests
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <vector>
+inline void rest() { std::this_thread::sleep_for(std::chrono::milliseconds(30)); }
+TEST("Vào trước ra trước|First in, first out") { BlockingQueue<int> q(5); q.push(1); q.push(2); CHECK_EQ(q.size(), 2u); CHECK_EQ(q.pop().value_or(0), 1); CHECK_EQ(q.pop().value_or(0), 2); }
+TEST("pop chờ có phần tử|pop waits for an element") { BlockingQueue<int> q(1); std::thread t([&] { rest(); q.push(7); }); CHECK_EQ(q.pop().value_or(0), 7); t.join(); }
+TEST("push chờ khi đầy|push waits while full") { BlockingQueue<int> q(1); q.push(1); std::atomic<bool> pushed{false}; std::thread t([&] { q.push(2); pushed = true; }); rest(); CHECK(!pushed); CHECK_EQ(q.pop().value_or(0), 1); t.join(); CHECK(pushed.load()); CHECK_EQ(q.pop().value_or(0), 2); }
+HIDDEN("Đóng rồi vẫn lấy hết phần còn lại|Drains after closing") { BlockingQueue<int> q(5); q.push(1); q.push(2); q.close(); CHECK(!q.push(3)); CHECK_EQ(q.pop().value_or(0), 1); CHECK_EQ(q.pop().value_or(0), 2); CHECK(!q.pop()); }
+HIDDEN("close đánh thức mọi người|close wakes everybody") { BlockingQueue<int> q(1), full(1); full.push(1); std::atomic<int> woke{0}; std::vector<std::thread> ts; for (int i = 0; i < 3; ++i) { ts.emplace_back([&] { if (!q.pop()) ++woke; }); ts.emplace_back([&] { if (!full.push(9)) ++woke; }); } rest(); q.close(); full.close(); for (auto& t : ts) t.join(); CHECK_EQ(woke.load(), 6); }
+HIDDEN("Kiểu chỉ move được|A move-only type") { BlockingQueue<std::unique_ptr<int>> q(1); q.push(std::make_unique<int>(5)); auto p = q.pop(); CHECK(p && *p && **p == 5); }
+HIDDEN("Nhiều producer, nhiều consumer|Many producers and consumers") {
+    BlockingQueue<int> q(4); std::atomic<long long> sum{0}; std::vector<std::thread> in, out;
+    for (int c = 0; c < 3; ++c) out.emplace_back([&] { while (auto x = q.pop()) sum += *x; });
+    for (int p = 0; p < 3; ++p) in.emplace_back([&] { for (int i = 1; i <= 1000; ++i) q.push(i); });
+    for (auto& t : in) t.join();
+    q.close();
+    for (auto& t : out) t.join();
+    CHECK_EQ(sum.load(), 1501500);
+}
+--- hints.vi
+- Hai condition variable: `notEmpty_` cho người lấy, `notFull_` cho người thêm.
+- Cả hai điều kiện chờ đều phải có `|| closed_`, nếu không `close` không đánh thức được ai.
+- Trong `pop`, kiểm tra `items_.empty()` chứ không phải `closed_`: đã đóng nhưng còn phần tử thì vẫn trả về.
+--- hints.en
+- Two condition variables: `notEmpty_` for takers, `notFull_` for adders.
+- Both wait conditions need `|| closed_`, otherwise `close` cannot wake anyone.
+- In `pop`, test `items_.empty()`, not `closed_`: a closed queue with elements still returns them.
+--- explain.vi
+Đây là đề code đa luồng hay gặp nhất. Interviewer nhìn bốn điểm: chờ kèm điều kiện, đổi trạng thái trong khóa, cách dừng, và không giữ khóa khi `notify`.
+
+Test qua chưa chứng minh code đúng hoàn toàn. Trên máy bạn, chạy thêm với `-fsanitize=thread`.
+--- explain.en
+This is the most common threading exercise. Interviewers look at four things: waiting with a condition, changing state under the lock, shutdown, and not holding the lock during `notify`.
+
+Passing tests do not prove the code is fully correct. On your own machine, also run it with `-fsanitize=thread`.

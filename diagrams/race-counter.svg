@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 290">
+<text x="74" y="20" class="h mid">Thread A</text><text x="326" y="20" class="h mid">Thread B</text><text x="200" y="20" class="h mid">counter</text>
+<g class="gray"><path class="arr dash" d="M74 28v216M326 28v216"/></g>
+<g class="data"><rect class="box" x="170" y="30" width="60" height="28"/></g><text x="200" y="49" class="m mid">5</text>
+<g data-from="2"><g class="text"><rect class="box" x="14" y="70" width="120" height="28"/><text x="74" y="89" class="m mid">load → 5</text></g></g>
+<g data-from="3"><g class="heap"><rect class="box" x="266" y="104" width="120" height="28"/><text x="326" y="123" class="m mid">load → 5</text><rect class="box" x="266" y="138" width="120" height="28"/><text x="326" y="157" class="m mid">store 6</text></g><g class="data"><rect class="box" x="170" y="138" width="60" height="28"/></g><text x="200" y="157" class="m mid">6</text><g class="gray"><path class="arr" d="M266 152h-25"/><path class="tip" d="M230 152l11-5v10z"/></g></g>
+<g data-from="4"><g class="red"><rect class="box" x="14" y="200" width="120" height="28"/><text x="74" y="219" class="m mid">store 6</text><rect class="box" x="170" y="200" width="60" height="28"/><text x="200" y="219" class="m mid">6</text></g><g class="gray"><path class="arr" d="M134 214h25"/><path class="tip" d="M170 214l-11-5v10z"/></g></g>
+<g data-to="1"><text x="14" y="272" class="d" data-en="both threads want to run counter++">cả hai thread sắp chạy counter++</text></g>
+<g data-from="2" data-to="2"><text x="14" y="272" class="d" data-en="A reads 5, then loses the CPU">A đọc được 5 rồi bị dừng</text></g>
+<g data-from="3" data-to="3"><text x="14" y="272" class="d" data-en="B also reads 5 and writes 6">B cũng đọc 5, ghi 6</text></g>
+<g data-from="4"><text x="14" y="272" class="d" data-en="two increments, but the value grew by one">hai lần cộng, giá trị chỉ tăng một</text></g>
+</svg>

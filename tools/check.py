@@ -168,4 +168,4 @@ def main():
     print(f"{len(ready)} chủ đề, {len(J)} lần chạy code, {len(problems)} lỗi, {time.time() - t0:.0f} giây")
     sys.exit(bool(problems))
 
-main()
+if __name__ == "__main__": main()

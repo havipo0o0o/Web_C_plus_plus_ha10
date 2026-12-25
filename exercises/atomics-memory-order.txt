@@ -1,0 +1,252 @@
+=== am-predict-cas
+level: 1
+time: 8
+title.vi: Giá trị trả về của atomic
+title.en: What atomic operations return
+--- desc.vi
+Chỉ có một thread. Viết ra những gì chương trình in.
+--- desc.en
+There is only one thread. Write down what the program prints.
+--- code
+#include <atomic>
+#include <iostream>
+
+int main() {
+    std::atomic<int> x{5};
+    int a = x.fetch_add(3);
+    int b = x++;
+    int c = ++x;
+    std::cout << a << " " << b << " " << c << "\n";
+
+    int expected = 7;
+    bool ok = x.compare_exchange_strong(expected, 100);
+    std::cout << ok << " " << expected << " " << x << "\n";
+
+    ok = x.compare_exchange_strong(expected, 100);
+    std::cout << ok << " " << expected << " " << x << "\n";
+}
+--- expected
+5 8 10
+0 10 10
+1 10 100
+--- hints.vi
+- `fetch_add` và `x++` trả về giá trị **cũ**; `++x` trả về giá trị mới.
+- CAS thất bại thì ghi giá trị hiện tại vào `expected`.
+- Lần thứ hai `expected` đã đúng nên thành công.
+--- hints.en
+- `fetch_add` and `x++` return the **old** value; `++x` returns the new one.
+- A failed CAS writes the current value into `expected`.
+- The second time `expected` is right, so it succeeds.
+--- explain.vi
+Việc CAS tự cập nhật `expected` là lý do vòng lặp CAS không cần đọc lại biến. Cũng vì vậy, truyền một hằng số hay dùng lại `expected` cũ mà quên nó đã bị đổi là lỗi hay gặp.
+--- explain.en
+CAS refreshing `expected` is why a CAS loop does not need to read the variable again. It also explains a common bug: reusing `expected` and forgetting that it was changed.
+
+=== am-fix-acquire
+level: 3
+time: 15
+title.vi: Phát quá số vé
+title.en: Too many tickets
+--- desc.vi
+`takeTicket` lấy một vé nếu còn, trả về `true` khi lấy được. Biến đếm đã là `atomic`, nhưng khi nhiều thread cùng lấy thì vẫn phát quá số vé.
+
+Sửa lại, chỉ dùng `atomic`, không dùng mutex. Giữ `nap()` ở giữa bước đọc và bước ghi: nó giả lập việc bị ngắt.
+--- desc.en
+`takeTicket` takes a ticket if any are left and returns `true` on success. The counter is already `atomic`, yet with several threads too many tickets are handed out.
+
+Fix it using only `atomic`, no mutex. Keep `nap()` between reading and writing: it simulates being interrupted.
+--- starter
+#include <atomic>
+#include <chrono>
+#include <iostream>
+#include <thread>
+
+inline void nap() { std::this_thread::sleep_for(std::chrono::microseconds(30)); }
+
+bool takeTicket(std::atomic<int>& left) {
+    if (left > 0) {
+        nap();
+        --left;
+        return true;
+    }
+    return false;
+}
+
+int main() {
+    std::atomic<int> left{1};
+    std::cout << takeTicket(left) << takeTicket(left) << " " << left << "\n";    // 10 0
+}
+--- solution
+#include <atomic>
+#include <chrono>
+#include <iostream>
+#include <thread>
+
+inline void nap() { std::this_thread::sleep_for(std::chrono::microseconds(30)); }
+
+bool takeTicket(std::atomic<int>& left) {
+    int cur = left.load();
+    while (cur > 0) {
+        nap();
+        if (left.compare_exchange_weak(cur, cur - 1)) return true;    // chỉ trừ nếu chưa ai đổi / only if nobody changed it
+        // thất bại: cur đã là giá trị mới / failed: cur now holds the new value
+    }
+    return false;
+}
+
+int main() {
+    std::atomic<int> left{1};
+    std::cout << takeTicket(left) << takeTicket(left) << " " << left << "\n";    // 10 0
+}
+--- wrong
+#include <atomic>
+#include <thread>
+bool takeTicket(std::atomic<int>& left) { return left.fetch_sub(1) > 0; }
+--- tests
+#include <vector>
+template <class F> void together(int n, F f) { std::vector<std::thread> ts; for (int i = 0; i < n; ++i) ts.emplace_back(f); for (auto& t : ts) t.join(); }
+TEST("Một thread|One thread") { std::atomic<int> left{2}; CHECK(takeTicket(left)); CHECK(takeTicket(left)); CHECK(!takeTicket(left)); CHECK_EQ(left.load(), 0); }
+TEST("Tám thread, ít vé|Eight threads, few tickets") { for (int r = 0; r < 20; ++r) { std::atomic<int> left{3}, got{0}; together(8, [&] { got += takeTicket(left); }); CHECK_EQ(got.load(), 3); CHECK_EQ(left.load(), 0); } }
+HIDDEN("Hết vé thì số còn lại vẫn là 0|Stays at 0 when sold out") { std::atomic<int> left{0}; for (int i = 0; i < 5; ++i) CHECK(!takeTicket(left)); CHECK_EQ(left.load(), 0); }
+HIDDEN("Lấy hết không sót|Every ticket gets sold") { std::atomic<int> left{200}, got{0}; together(4, [&] { while (takeTicket(left)) ++got; }); CHECK_EQ(got.load(), 200); CHECK_EQ(left.load(), 0); }
+--- hints.vi
+- Kiểm tra và trừ là hai thao tác, thread khác chen vào giữa được.
+- `compare_exchange_weak(cur, cur - 1)` chỉ trừ khi giá trị vẫn bằng `cur`.
+- Thất bại thì `cur` đã được cập nhật; quay lại kiểm tra `cur > 0`.
+--- hints.en
+- The check and the decrement are two operations; another thread can get in between.
+- `compare_exchange_weak(cur, cur - 1)` subtracts only if the value is still `cur`.
+- On failure `cur` has been refreshed; go back to checking `cur > 0`.
+--- explain.vi
+Cách `fetch_sub` rồi kiểm tra trả đúng `true`/`false`, nhưng làm bộ đếm xuống âm khi hết vé, và chạy mãi thì tràn số. C++20 có sẵn `std::counting_semaphore` với `try_acquire()` làm đúng việc này.
+--- explain.en
+Using `fetch_sub` and then checking returns the right `true`/`false`, but the counter goes negative once sold out and eventually overflows. C++20 has `std::counting_semaphore` with `try_acquire()` for exactly this.
+
+=== am-build-spsc
+level: 5
+time: 35
+title.vi: Hàng đợi vòng một producer, một consumer
+title.en: A single-producer single-consumer ring
+--- desc.vi
+Viết `SpscQueue<T, N>` chứa được **đúng N** phần tử, dùng cho đúng một thread thêm và một thread lấy, không khóa:
+
+- `tryPush(value)`: trả về `false` nếu đầy;
+- `tryPop()`: trả về `std::optional<T>`, rỗng nếu không có gì.
+
+Dùng `acquire` và `release` ở đúng chỗ và ghi chú vì sao. Bộ chấm chạy trên x86 nên **không** phát hiện được mọi lỗi memory order; hãy tự lý giải.
+--- desc.en
+Write `SpscQueue<T, N>` that holds **exactly N** elements, for exactly one pushing thread and one popping thread, without locks:
+
+- `tryPush(value)`: returns `false` when full;
+- `tryPop()`: returns a `std::optional<T>`, empty when there is nothing.
+
+Use `acquire` and `release` in the right places and comment on why. The judge runs on x86, so it **cannot** detect every memory-order mistake; reason about it yourself.
+--- starter
+#include <array>
+#include <atomic>
+#include <iostream>
+#include <optional>
+#include <thread>
+
+template <typename T, std::size_t N>
+class SpscQueue {
+public:
+    bool tryPush(T value) { (void)value; return false; }
+    std::optional<T> tryPop() { return std::nullopt; }
+    // viết ở đây / write here
+};
+
+int main() {
+    SpscQueue<int, 2> q;
+    q.tryPush(1);
+    std::cout << q.tryPop().value_or(-1) << "\n";    // 1
+}
+--- solution
+#include <array>
+#include <atomic>
+#include <iostream>
+#include <optional>
+#include <thread>
+
+template <typename T, std::size_t N>
+class SpscQueue {
+public:
+    bool tryPush(T value) {
+        std::size_t tail = tail_.load(std::memory_order_relaxed);        // chỉ mình ghi tail / we are its only writer
+        if (tail - head_.load(std::memory_order_acquire) == N) return false;   // acquire: ô đã được lấy xong / the slot was really emptied
+        items_[tail % N] = std::move(value);
+        tail_.store(tail + 1, std::memory_order_release);                // đăng: phần tử phải ghi xong trước / publish after the element is written
+        return true;
+    }
+
+    std::optional<T> tryPop() {
+        std::size_t head = head_.load(std::memory_order_relaxed);
+        if (head == tail_.load(std::memory_order_acquire)) return std::nullopt;  // acquire: thấy phần tử đã ghi / sees the written element
+        std::optional<T> out(std::move(items_[head % N]));
+        head_.store(head + 1, std::memory_order_release);                // báo ô này đã trống / the slot is free again
+        return out;
+    }
+
+private:
+    std::array<T, N> items_{};
+    alignas(64) std::atomic<std::size_t> head_{0};                       // hai cache line riêng / separate cache lines
+    alignas(64) std::atomic<std::size_t> tail_{0};
+};
+
+int main() {
+    SpscQueue<int, 2> q;
+    q.tryPush(1);
+    std::cout << q.tryPop().value_or(-1) << "\n";    // 1
+}
+--- wrong
+#include <array>
+#include <atomic>
+#include <optional>
+#include <thread>
+template <typename T, std::size_t N>
+class SpscQueue {
+public:
+    bool tryPush(T value) {
+        std::size_t t = tail_.load(), next = (t + 1) % N;
+        if (next == head_.load()) return false;
+        items_[t] = std::move(value); tail_.store(next); return true;
+    }
+    std::optional<T> tryPop() {
+        std::size_t h = head_.load();
+        if (h == tail_.load()) return std::nullopt;
+        std::optional<T> out(std::move(items_[h])); head_.store((h + 1) % N); return out;
+    }
+private:
+    std::array<T, N> items_{};
+    std::atomic<std::size_t> head_{0}, tail_{0};
+};
+--- tests
+#include <memory>
+TEST("Vào trước ra trước|First in, first out") { SpscQueue<int, 4> q; CHECK(q.tryPush(1)); CHECK(q.tryPush(2)); CHECK_EQ(q.tryPop().value_or(0), 1); CHECK_EQ(q.tryPop().value_or(0), 2); CHECK(!q.tryPop()); }
+TEST("Chứa đúng N phần tử|Holds exactly N") { SpscQueue<int, 3> q; CHECK(q.tryPush(1)); CHECK(q.tryPush(2)); CHECK(q.tryPush(3)); CHECK(!q.tryPush(4)); CHECK_EQ(q.tryPop().value_or(0), 1); CHECK(q.tryPush(4)); CHECK(!q.tryPush(5)); }
+HIDDEN("Quay vòng nhiều lần|Wraps around many times") { SpscQueue<int, 3> q; for (int i = 0; i < 100; ++i) { CHECK(q.tryPush(i)); CHECK(q.tryPush(i + 1000)); CHECK_EQ(q.tryPop().value_or(-1), i); CHECK_EQ(q.tryPop().value_or(-1), i + 1000); } }
+HIDDEN("Sức chứa bằng 1|Capacity of one") { SpscQueue<int, 1> q; CHECK(q.tryPush(7)); CHECK(!q.tryPush(8)); CHECK_EQ(q.tryPop().value_or(0), 7); CHECK(!q.tryPop()); }
+HIDDEN("Kiểu chỉ move được|A move-only type") { SpscQueue<std::unique_ptr<int>, 2> q; q.tryPush(std::make_unique<int>(5)); auto p = q.tryPop(); CHECK(p && *p && **p == 5); }
+HIDDEN("Hai thread, đúng thứ tự|Two threads, order kept") {
+    SpscQueue<int, 8> q; const int n = 20000; int bad = 0;
+    std::thread in([&] { for (int i = 0; i < n; ++i) while (!q.tryPush(i)) std::this_thread::yield(); });
+    for (int i = 0; i < n; ++i) { std::optional<int> x; while (!(x = q.tryPop())) std::this_thread::yield(); if (*x != i) ++bad; }
+    in.join();
+    CHECK_EQ(bad, 0);
+}
+--- hints.vi
+- Hai chỉ số: `head` (chỗ lấy) do consumer ghi, `tail` (chỗ thêm) do producer ghi.
+- Cho chỉ số tăng mãi: rỗng khi `head == tail`, đầy khi `tail - head == N`, vị trí là `index % N`.
+- Ghi phần tử **trước**, rồi mới `tail.store(…, release)`.
+--- hints.en
+- Two indices: `head` (where to take) written by the consumer, `tail` (where to add) written by the producer.
+- Let them grow forever: empty when `head == tail`, full when `tail - head == N`, position `index % N`.
+- Write the element **first**, then `tail.store(…, release)`.
+--- explain.vi
+Cách cho chỉ số quay vòng ngay (`% N`) chỉ chứa được N - 1 phần tử, vì phải chừa một ô để phân biệt đầy với rỗng.
+
+Chỉ số `size_t` 64 bit tăng mãi không lo tràn trong thực tế: một tỷ lần mỗi giây cũng mất hơn 500 năm. Trên máy 32 bit thì `N` nên là lũy thừa của 2 để phép dư vẫn đúng khi quay vòng.
+--- explain.en
+Wrapping the indices right away (`% N`) holds only N - 1 elements, because one slot must stay empty to tell full from empty.
+
+A 64-bit `size_t` that only grows will not overflow in practice: at a billion operations per second it takes more than 500 years. On a 32-bit machine make `N` a power of two so the remainder stays right after wrap-around.

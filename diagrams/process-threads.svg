@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+<g class="gray"><rect class="box" x="10" y="26" width="220" height="190" fill-opacity=".35"/></g><text x="10" y="18" class="h">Process A</text>
+<g class="text"><rect class="box" x="22" y="38" width="62" height="28"/><text x="53" y="57" class="m mid">code</text></g>
+<g class="data"><rect class="box" x="89" y="38" width="62" height="28"/><text x="120" y="57" class="m mid">data</text></g>
+<g class="heap"><rect class="box" x="156" y="38" width="62" height="28"/><text x="187" y="57" class="m mid">heap</text></g>
+<g class="stack"><rect class="box" x="22" y="100" width="92" height="28"/><text x="68" y="119" class="m mid">stack 1</text></g><g class="ro"><rect class="box" x="22" y="134" width="92" height="28"/><text x="68" y="153" class="m mid">regs 1</text></g><text x="68" y="186" class="d mid">thread 1</text>
+<g data-from="2"><g class="stack"><rect class="box" x="126" y="100" width="92" height="28"/><text x="172" y="119" class="m mid">stack 2</text></g><g class="ro"><rect class="box" x="126" y="134" width="92" height="28"/><text x="172" y="153" class="m mid">regs 2</text></g><text x="172" y="186" class="d mid">thread 2</text></g>
+<g data-from="3"><g class="gray"><rect class="box" x="256" y="26" width="134" height="190" fill-opacity=".35"/></g><text x="256" y="18" class="h">Process B</text><g class="text"><rect class="box" x="268" y="38" width="110" height="28"/><text x="323" y="57" class="m mid">code</text></g><g class="data"><rect class="box" x="268" y="72" width="110" height="28"/><text x="323" y="91" class="m mid">data, heap</text></g><g class="stack"><rect class="box" x="268" y="106" width="110" height="28"/><text x="323" y="125" class="m mid">stack, regs</text></g></g>
+<g data-from="4"><g class="heap"><rect class="box hot" x="150" y="236" width="160" height="28"/><text x="230" y="255" class="m mid">shared memory</text></g><g class="gray"><path class="arr" d="M180 216v10M290 216v10"/><path class="tip" d="M180 235l-5-10h10zM290 235l-5-10h10z"/></g></g>
+<g data-to="1"><text x="10" y="288" class="d" data-en="one process, one thread">một tiến trình, một thread</text></g>
+<g data-from="2" data-to="2"><text x="10" y="288" class="d" data-en="shared: code, data, heap; private: stack, registers">chung: code, data, heap; riêng: stack, thanh ghi</text></g>
+<g data-from="3" data-to="3"><text x="10" y="288" class="d" data-en="another process sees none of A's memory">tiến trình khác không thấy bộ nhớ của A</text></g>
+<g data-from="4"><text x="10" y="288" class="d" data-en="IPC: the OS maps the same RAM into both">IPC: OS gắn cùng một vùng RAM vào cả hai</text></g>
+</svg>
