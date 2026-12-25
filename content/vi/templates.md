@@ -1,12 +1,29 @@
 # Template
 @hook Template là công thức để compiler viết code cho bạn. Câu "vì sao template phải để trong header" gần như chắc chắn gặp, và câu trả lời đúng cho thấy bạn hiểu cách biên dịch.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **Template**: khuôn để sinh hàm hoặc class theo kiểu. Bản thân nó **không** có lệnh máy.
-- **Instantiation**: compiler thay tham số cụ thể vào và sinh code thật.
-- **Specialization**: bản viết riêng cho một kiểu hoặc một nhóm kiểu.
-- **Concept** (C++20): điều kiện có tên cho tham số template.
+Bạn viết hàm `largest` cho `int`. Rồi cần bản cho `double`, cho `std::string`, cho ngày tháng. Chép ra bốn lần thì bốn hàm giống hệt nhau, chỉ khác tên kiểu, và sửa một lỗi phải sửa bốn chỗ.
+
+**Template** là cái khuôn: viết một lần, để trống chỗ ghi kiểu bằng chữ `T`. Khi ai đó dùng với `int`, compiler điền `int` vào chỗ trống và viết ra hàm thật. Giống khuôn bánh: khuôn không ăn được, cái bánh đổ ra mới ăn được. Bản thân template **không có lệnh máy nào** cho tới khi được dùng.
+
+```map
+Hàm template :: Một hàm viết một lần cho nhiều kiểu.
+Class template :: Class có chỗ trống cho kiểu, như std::vector.
+Instantiation và header :: Code thật sinh ra lúc nào, và vì sao phải để ở header.
+Specialization :: Bản viết riêng cho vài kiểu đặc biệt.
+if constexpr :: Chọn nhánh ngay lúc biên dịch.
+Concepts và SFINAE :: Nói rõ kiểu nào được phép dùng.
+Variadic template :: Nhận số lượng tham số bất kỳ.
+```
+
+Ba phần đầu là nền, phỏng vấn mức nào cũng hỏi. Bốn phần sau là các công cụ thêm vào khi các kiểu cần được đối xử khác nhau.
+
+## 1. Hàm template
+
+### Là gì
+
+Hàm có một hoặc nhiều **kiểu để trống**. Dòng `template <class T>` báo rằng `T` là tên của chỗ trống. Viết `typename T` cũng được, ở đây hai từ như nhau.
 
 ```diagram template-instances
 1. Định nghĩa template: compiler mới chỉ kiểm tra cú pháp.
@@ -15,91 +32,202 @@
 4. Hai đối số cho hai kiểu khác nhau: suy ra mâu thuẫn, không biên dịch được. Viết `max<double>(1, 2.5)`.
 ```
 
+### Cách dùng
+
 ```cpp run
 #include <iostream>
+#include <string>
 
 template <class T>
 T largest(T a, T b) { return b > a ? b : a; }
 
+int main() {
+    std::cout << largest(3, 7) << "\n";                           // T = int
+    std::cout << largest(2.5, 1.5) << "\n";                       // T = double
+    std::cout << largest<std::string>("pear", "apple") << "\n";   // ghi rõ T
+    std::cout << largest<double>(1, 2.5) << "\n";  // 1 đổi thành 1.0
+}
+```
+```output
+7
+2.5
+pear
+2.5
+```
+
+### Bên dưới
+
+Hai dòng đầu không ghi `T`. Compiler nhìn đối số rồi tự đoán, gọi là **suy kiểu** (template argument deduction).
+
+Khi tham số viết theo giá trị (`T a`), compiler bỏ `const` và dấu `&`: đưa vào một `const int&` thì `T` vẫn là `int`. Muốn giữ lại thì viết `const T&` hoặc `T&&`.
+
+### Lỗi hay gặp
+
+**Hai đối số khác kiểu.** `largest(1, 2.5)`: đối số đầu bảo `T` là `int`, đối số sau bảo là `double`. Compiler không chọn thay bạn, nó báo lỗi. Ghi rõ `largest<double>`.
+
+**Đưa chuỗi ký tự vào.** `largest("pear", "apple")` suy ra `T = const char*`, nên phép `>` so sánh **địa chỉ** chứ không so chữ. Biên dịch được, chạy ra kết quả vô nghĩa. Ghi rõ `largest<std::string>`.
+
+## 2. Class template
+
+### Là gì
+
+Class có chỗ trống. `std::vector<T>` là class template, còn `std::vector<int>` mới là một class thật. `vector<int>` và `vector<double>` là **hai class khác nhau**, không họ hàng gì.
+
+Chỗ trống có thể là kiểu, cũng có thể là **con số**, như số `4` trong `std::array<int, 4>`.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
 template <class T, int N>
-struct Stack {                                 // tham số có thể là số
+class Stack {
     T data[N];
-    int size = 0;
-    static inline int pushes = 0;              // mỗi bản một biến riêng
-    void push(const T& v) { data[size++] = v; ++pushes; }
+    int count = 0;
+public:
+    static inline int pushes = 0;         // mỗi Stack<...> có một biến riêng
+    bool push(const T& v) {
+        if (count == N) return false;     // đầy
+        data[count++] = v;
+        ++pushes;
+        return true;
+    }
+    int size() const { return count; }
 };
 
 int main() {
-    std::cout << largest(3, 7) << " " << largest<double>(1, 2.5) << "\n";
-    Stack<int, 4> a;
-    Stack<int, 8> b;                           // kiểu khác với a
-    a.push(1); a.push(2); b.push(3);
-    std::cout << Stack<int, 4>::pushes << Stack<int, 8>::pushes << " " << sizeof(a) << " " << sizeof(b) << "\n";
+    Stack<int, 2> a;
+    Stack<double, 8> b;
+    a.push(1);
+    a.push(2);
+    std::cout << a.push(3) << "\n";
+    b.push(1.5);
+    std::cout << a.size() << " " << b.size() << "\n";
+    std::cout << Stack<int, 2>::pushes << " " << Stack<double, 8>::pushes << "\n";
+    std::cout << sizeof(a) << " " << sizeof(b) << "\n";
 }
 ```
 ```output
-7 2.5
-21 20 36
+0
+2 1
+2 1
+12 72
 ```
 
-### Bên dưới: vì sao code nằm ở header?
+Đọc hai dòng cuối: biến `static` đếm riêng cho từng class, và kích thước cũng khác nhau. Đó là bằng chứng `Stack<int, 2>` và `Stack<double, 8>` là hai class.
 
-Compiler xử lý từng file `.cpp` riêng. Muốn sinh `max<int>` trong `main.cpp`, nó phải **thấy thân** của template ngay lúc đó. Nếu thân nằm ở `max.cpp` thì `main.cpp` chỉ để lại một tên chưa có địa chỉ, còn `max.cpp` không biết ai cần `max<int>` nên không sinh ra. Kết quả: lỗi link `undefined reference`.
+### Bên dưới
 
-Nhiều file cùng sinh `max<int>` thì linker giữ lại một bản. Cách khác: khai báo `extern template` và sinh sẵn các kiểu cần trong một file `.cpp`.
+Hàm thành viên chỉ được sinh ra **khi có người gọi**. Nhờ vậy một kiểu thiếu phép `<` vẫn để trong `std::list` được, miễn là bạn không gọi `sort()`.
 
-### Bên dưới: chọn theo kiểu lúc biên dịch
+### Lỗi hay gặp
+
+**Thiếu `typename`.** Trong template, compiler chưa biết `T::value_type` là một kiểu hay một biến, nên phải nói cho nó:
+
+```cpp
+template <class C>
+void f(const C& c) {
+    typename C::value_type first = *c.begin();   // thiếu typename: lỗi
+}
+```
+
+C++20 cho bỏ `typename` ở những chỗ rõ ràng là kiểu, như kiểu trả về, nhưng không phải trong thân hàm. Cùng lý do đó, đôi khi phải viết `obj.template get<int>()`: nếu không, compiler hiểu dấu `<` là phép so sánh.
+
+## 3. Instantiation và header
+
+### Là gì
+
+**Instantiation** là lúc compiler thay `T` bằng kiểu thật và sinh ra code. Việc này xảy ra ở **nơi dùng**, và ngay lúc đó compiler phải **nhìn thấy toàn bộ thân** của template.
+
+Đó là lý do định nghĩa template nằm ở **header**.
+
+### Cách dùng
+
+Thử làm như hàm thường, khai báo ở `.h` và viết thân ở `.cpp`:
+
+```cpp bad
+// max.h
+template <class T> T largest(T a, T b);        // chỉ khai báo
+
+// max.cpp
+template <class T> T largest(T a, T b) { return b > a ? b : a; }
+
+// main.cpp
+#include "max.h"
+int main() { return largest(1, 2); }           // lỗi link: undefined reference
+```
+
+Sửa bằng cách chuyển thân hàm vào `max.h`. Vậy là đủ.
+
+### Bên dưới
+
+Đi theo từng file, nhớ rằng compiler xử lý **từng file `.cpp` riêng**:
+
+1. `main.cpp`: thấy khai báo nhưng không thấy thân, nên không sinh được `largest<int>`. Nó để lại cái tên và tin rằng file khác có.
+2. `max.cpp`: thấy thân, nhưng trong file này không ai dùng với `int`. Không có đơn đặt hàng thì không sinh gì.
+3. Linker: đi tìm `largest<int>` và không thấy ở đâu cả.
+
+Còn nếu nhiều file cùng sinh ra `largest<int>` thì sao? Template được miễn luật "một định nghĩa", giống hàm `inline`: linker giữ lại một bản.
+
+### Khi nào dùng
+
+Có một cách để thân nằm ở `.cpp`: khi biết trước vài kiểu cần dùng, đặt hàng sẵn trong `max.cpp` bằng dòng `template int largest<int>(int, int);`. Đó là **explicit instantiation**. Ghép với `extern template` ở header, cách này giúp dự án lớn biên dịch nhanh hơn.
+
+### Lỗi hay gặp
+
+**Code phình to.** `Matrix<double, 3, 4>` và `Matrix<double, 3, 5>` là hai bộ code riêng. Vài trăm tổ hợp thì file chạy to lên và biên dịch lâu. Thứ tự xử lý:
+
+1. Đo trước: `-ftime-trace` của Clang cho biết template nào tốn thời gian.
+2. Tách phần không phụ thuộc `T` ra hàm thường.
+3. Dùng `extern template` cho các kiểu hay gặp, bớt `#include` trong header.
+
+## 4. Specialization
+
+### Là gì
+
+Khuôn chung hợp với hầu hết kiểu, trừ vài kiểu cần cách làm riêng. **Specialization** là bản viết riêng đó:
+
+- **Full**: ấn định mọi chỗ trống, ví dụ "đúng kiểu `bool`".
+- **Partial**: ấn định một phần, ví dụ "mọi con trỏ `T*`". Chỉ class template mới có.
+
+### Cách dùng
 
 ```cpp run
-#include <concepts>
 #include <iostream>
-#include <string>
-#include <type_traits>
 
-template <class T>
-concept Number = std::integral<T> || std::floating_point<T>;
-
-template <Number T>
-std::string kind(const T&) { return "number"; }
-template <class T>
-std::string kind(const T&) { return "other"; }
-
-template <class T>
-std::string describe(const T& x) {
-    if constexpr (std::is_pointer_v<T>) return "pointer to " + std::to_string(*x);   // nhánh sai bị bỏ hẳn
-    else return kind(x);
-}
+template <class T> struct Kind       { static constexpr const char* name = "value"; };
+template <class T> struct Kind<T*>   { static constexpr const char* name = "pointer"; };
+template <>        struct Kind<bool> { static constexpr const char* name = "yes or no"; };
 
 int main() {
-    int n = 5;
-    std::cout << describe(n) << ", " << describe(&n) << ", " << describe(std::string("s")) << "\n";
+    std::cout << Kind<int>::name << "\n";       // bản chung
+    std::cout << Kind<int*>::name << "\n";      // partial: mọi con trỏ
+    std::cout << Kind<bool>::name << "\n";      // full: chỉ bool
 }
 ```
 ```output
-number, pointer to 5, other
+value
+pointer
+yes or no
 ```
 
-`if constexpr` bỏ hẳn nhánh không dùng, nên `*x` không gây lỗi khi `T` là `int`.
+Compiler luôn chọn bản **cụ thể nhất** khớp với kiểu.
 
-## 2. Cách dùng và lưu ý
+### Khi nào dùng
 
-- Bắt đầu bằng code cho một kiểu cụ thể, rồi mới tổng quát hóa khi có kiểu thứ hai.
-- Ràng buộc tham số bằng concept: lỗi ngắn hơn và hiện đúng chỗ gọi.
-- Ưu tiên overload hơn specialization cho hàm.
-- Phần code không phụ thuộc `T` thì tách ra hàm thường.
+Hay gặp nhất: viết `std::hash<MyKey>` để kiểu của bạn làm khóa cho `unordered_map`. Với **hàm** thì nên dùng overload thay vì specialization, vì lý do dưới đây.
 
-### Lỗi 1: thiếu `typename`, `template`
+### Lỗi hay gặp
 
-`typename T::value_type x;` cần `typename`, vì compiler chưa biết `T::value_type` là kiểu hay giá trị. C++20 bỏ yêu cầu này ở nhiều chỗ, như kiểu trả về, nhưng không phải trong thân hàm.
+**Specialization của hàm không tham gia chọn overload.** Kết quả trái với trực giác:
 
-### Lỗi 2: specialization hàm không tham gia overload
-
-```cpp run bad
+```cpp bad run
 #include <iostream>
 
-template <class T> void f(T)  { std::cout << "T\n"; }
-template <>        void f(int*) { std::cout << "special\n"; }     // chuyên biệt hóa của bản T
-template <class T> void f(T*) { std::cout << "T*\n"; }
+template <class T> void f(T)    { std::cout << "T\n"; }
+// bản riêng của f(T)
+template <>        void f(int*) { std::cout << "special\n"; }
+template <class T> void f(T*)   { std::cout << "T*\n"; }
 
 int main() {
     int x = 0;
@@ -110,33 +238,230 @@ int main() {
 T*
 ```
 
-Compiler chọn giữa các **template gốc** trước, thấy `f(T*)` khớp hơn, rồi mới xem bản được chọn có specialization không. Viết hàm thường `void f(int*)` thì đúng ý.
+Compiler chọn giữa các **khuôn gốc** trước: `f(T)` và `f(T*)`. Khuôn thứ hai khớp hơn nên thắng. Bản "special" thuộc về khuôn thứ nhất, vốn đã thua, nên không ai nhìn tới. Viết hàm thường `void f(int*)` thì ra đúng ý.
 
-### Lỗi 3: code phình to
+**`std::vector<bool>`.** Đây là một specialization nổi tiếng vì gây phiền. Nó nén mỗi phần tử thành một bit, nên không lấy được địa chỉ của phần tử, và `auto x = v[0];` cho một object đại diện chứ không phải `bool`.
 
-`Matrix<double, 3, 4>` và `Matrix<double, 3, 5>` là hai bộ code riêng. Hàng trăm tổ hợp làm file chạy to lên, tốn instruction cache và thời gian biên dịch.
+## 5. if constexpr
 
-### Lỗi 4: `auto` và suy kiểu bỏ mất `const`, tham chiếu
+### Là gì
 
-`template <class T> void f(T x)`: gọi với `const int&` thì `T` là `int`. Muốn giữ thì viết `const T&` hoặc `T&&`.
+Lệnh `if` có điều kiện được tính **lúc biên dịch** (C++17). Trong template, nhánh không được chọn bị **bỏ hẳn**, không sinh code, và được phép chứa code không hợp lệ với kiểu hiện tại.
 
-## 3. So sánh
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <string>
+#include <type_traits>
+
+template <class T>
+std::string text(const T& x) {
+    if constexpr (std::is_pointer_v<T>)
+        return "pointer to " + text(*x);          // *x chỉ có nghĩa với con trỏ
+    else if constexpr (std::is_arithmetic_v<T>)
+        return std::to_string(x);
+    else
+        return std::string(x);
+}
+
+int main() {
+    int n = 5;
+    std::cout << text(n) << "\n" << text(&n) << "\n" << text("hi") << "\n";
+}
+```
+```output
+5
+pointer to 5
+hi
+```
+
+### Bên dưới
+
+Bỏ chữ `constexpr` đi là không biên dịch được. Với `if` thường, **cả ba nhánh** đều phải hợp lệ cho mọi kiểu. Khi `T` là `int` thì `*x` là lỗi, dù nhánh đó không bao giờ chạy.
+
+### Khi nào dùng
+
+Khi các kiểu chỉ khác nhau một đoạn trong thân hàm. Trước C++17, chỗ này phải viết nhiều overload với những thủ thuật khó đọc.
+
+### Lỗi hay gặp
+
+**Quên `else`.** Viết `if constexpr (...) return a; return b;` thì dòng `return b;` không thuộc nhánh nào, nên nó vẫn được biên dịch với mọi kiểu. Phải có `else` thì nó mới bị bỏ.
+
+## 6. Concepts và SFINAE
+
+### Là gì
+
+Khuôn `largest` nhận mọi kiểu, kể cả kiểu không có phép `>`. Khi đó lỗi hiện ra sâu bên trong thân hàm, dài và khó hiểu. Có hai cách nói "khuôn này chỉ dành cho kiểu thỏa điều kiện":
+
+- **Concept** (C++20): một điều kiện có **tên**, ghi ngay ở khai báo.
+- **SFINAE** (*substitution failure is not an error*): thủ thuật cũ, làm cùng việc đó bằng đường vòng.
+
+### Cách dùng
+
+```cpp run
+#include <concepts>
+#include <iostream>
+#include <string>
+
+template <class T>
+concept Number = std::integral<T> || std::floating_point<T>;
+
+template <Number T>
+T half(T x) { return x / 2; }                          // chỉ nhận số
+
+template <class T>
+concept HasSize = requires(const T& t) { t.size(); };  // có hàm size() là được
+
+void info(const auto&)           { std::cout << "no size\n"; }
+void info(const HasSize auto& c) { std::cout << "size " << c.size() << "\n"; }
+
+int main() {
+    std::cout << half(9) << " " << half(9.0) << "\n";
+    info(42);
+    info(std::string("hello"));
+    // half(std::string("x"));     // lỗi ngắn gọn: constraints not satisfied
+}
+```
+```output
+4 4.5
+no size
+size 5
+```
+
+Với chuỗi `"hello"`, cả hai bản `info` đều gọi được. Compiler chọn bản có **điều kiện chặt hơn**.
+
+### Bên dưới
+
+SFINAE viết cùng ý với `half` như sau:
+
+```cpp
+template <class T, class = std::enable_if_t<std::is_arithmetic_v<T>>>
+T half(T x) { return x / 2; }
+```
+
+Thử thay `T = std::string`: điều kiện sai nên `enable_if_t` không tồn tại, tức là việc thay kiểu vào **khai báo** bị hỏng. Luật SFINAE nói: đừng báo lỗi, chỉ **gạch bản này khỏi danh sách**. Khi không còn bản nào gọi được, compiler mới báo lỗi.
+
+### Khi nào dùng
+
+- C++20: concept, cho mọi trường hợp.
+- C++17: `if constexpr` khi khác nhau trong thân hàm, `enable_if` khi cần chọn giữa các overload.
+
+### Lỗi hay gặp
+
+**Trông chờ SFINAE bắt lỗi trong thân hàm.** Luật này chỉ áp dụng cho phần **khai báo**. Lỗi trong thân hàm vẫn là lỗi biên dịch.
+
+**Đặt điều kiện theo tên kiểu.** Hãy hỏi "kiểu này **làm được gì**" (`HasSize`), đừng hỏi "có phải `vector` hay `string` không". Kiểu mới có `size()` sẽ tự dùng được.
+
+## 7. Variadic template
+
+### Là gì
+
+Khuôn nhận **số lượng tham số bất kỳ**. `class... Ts` là một gói kiểu, `Ts... xs` là một gói giá trị. Dấu `...` đọc là "và cứ thế". Tên gọi chung là **parameter pack**.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <string>
+
+template <class... Ts>
+auto sum(Ts... xs) { return (xs + ...); }         // x1 + (x2 + x3)
+
+template <class... Ts>
+void print(const Ts&... xs) {
+    ((std::cout << xs << " "), ...);              // làm lần lượt cho từng phần tử
+    std::cout << "(" << sizeof...(xs) << ")\n";
+}
+
+int main() {
+    std::cout << sum(1, 2, 3.5) << "\n";
+    print("age", 30, 'x', std::string("ok"));
+}
+```
+```output
+6.5
+age 30 x ok (4)
+```
+
+Cách viết `(xs + ...)` tên là **fold expression** (C++17): đặt một toán tử vào giữa mọi phần tử của gói.
+
+### Bên dưới
+
+Trước C++17 phải đệ quy: xử lý phần tử đầu, rồi gọi lại chính hàm đó với phần còn lại, tới khi gói rỗng.
+
+Vị trí của `...` quyết định thứ tự. `(... - xs)` gom từ trái: `(a - b) - c`. `(xs - ...)` gom từ phải: `a - (b - c)`. Với phép cộng số nguyên thì như nhau, với phép trừ thì khác hẳn.
+
+### Khi nào dùng
+
+Hàm chuyển tiếp tham số cho hàm khác: `make_unique`, `emplace_back`, `std::thread`. Chúng viết `f(std::forward<Args>(args)...)`: chuyển tiếp từng tham số, giữ nguyên loại. Xem [Move semantics](#/vi/l/move-semantics).
+
+### Lỗi hay gặp
+
+**Gói rỗng.** `sum()` không biên dịch được, vì phép cộng của không phần tử nào thì ra gì? Cho nó giá trị đầu: `(0 + ... + xs)`.
+
+## 8. Kết hợp và so sánh
+
+**Template so với hai cách khác:**
 
 | | Template | Hàm ảo | Macro |
 |---|---|---|---|
 | Quyết định lúc | biên dịch | chạy | trước khi biên dịch |
 | Kiểm tra kiểu | có | có | không |
 | Inline | dễ | khó | luôn chèn chữ |
-| Kích thước code | mỗi kiểu một bản | một bản | mỗi chỗ dùng một bản |
-| Gỡ lỗi | được | được | rất khó |
+| Lượng code | mỗi kiểu một bản | một bản | mỗi chỗ dùng một bản |
 
-| Cách ràng buộc | Từ | Ưu, nhược |
-|---|---|---|
-| SFINAE, `std::enable_if` | C++11 | chạy ở mọi nơi, khó đọc, lỗi dài |
-| `if constexpr` | C++17 | gọn, khi khác nhau trong thân hàm |
-| Concept, `requires` | C++20 | rõ nhất, tham gia chọn overload |
+Generics của Java khác ở chỗ chỉ có **một** bản code chung cho mọi kiểu, và kiểu bị xóa lúc chạy. C++ sinh bản riêng nên nhanh hơn và dùng được với `int`, đổi lại code to hơn.
 
-## 4. Câu hỏi phỏng vấn
+**Kiểu cần đối xử khác nhau thì dùng gì?**
+
+| Tình huống | Dùng |
+|---|---|
+| chỉ khác một đoạn trong thân hàm | `if constexpr` |
+| khác hẳn cách làm, với hàm | overload, kèm concept |
+| khác hẳn cách làm, với class | specialization |
+| chặn kiểu không phù hợp | concept |
+
+**Một ví dụ gom lại.** Hàm in được số, chuỗi, và cả container lồng nhau:
+
+```cpp run
+#include <concepts>
+#include <iostream>
+#include <string>
+#include <vector>
+
+template <class T>
+concept Range = requires(const T& t) { t.begin(); t.end(); };
+
+template <class T>
+void show(const T& x) {
+    if constexpr (std::same_as<T, std::string>) std::cout << '"' << x << '"';
+    else if constexpr (Range<T>) {
+        std::cout << "[ ";
+        // dùng lại khuôn này cho phần tử
+        for (const auto& e : x) { show(e); std::cout << " "; }
+        std::cout << "]";
+    }
+    else std::cout << x;
+}
+
+template <class... Ts>
+void showAll(const Ts&... xs) { ((show(xs), std::cout << "\n"), ...); }
+
+int main() {
+    std::vector<std::vector<int>> grid{{1, 2}, {3}};
+    showAll(42, std::string("hi"), grid);
+}
+```
+```output
+42
+"hi"
+[ [ 1 2 ] [ 3 ] ]
+```
+
+`showAll` nhận ba tham số khác kiểu (variadic). Với `grid`, compiler sinh `show` cho `vector<vector<int>>`, bên trong nó cần `show` cho `vector<int>`, rồi `show` cho `int`. `std::string` cũng có `begin()` và `end()`, nên nhánh của nó phải đứng trước nhánh `Range`.
+
+## 9. Câu hỏi phỏng vấn
 
 ### [tp-what] [fresher] Template là gì? Cho ví dụ.
 @short
@@ -244,7 +569,7 @@ Precompiled header và module của C++20 cũng giúp, nhưng không sửa đư�
 - extern template
 - type erasure ở ranh giới
 
-## 5. Trước khi vào phòng phỏng vấn
+## 10. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 
