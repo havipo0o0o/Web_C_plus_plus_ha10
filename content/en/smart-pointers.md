@@ -3,7 +3,34 @@
 
 ## Overview
 
-With a raw pointer you must remember to call `delete` exactly once. Forget it and you leak; do it twice and you crash. A smart pointer calls `delete` for you in its destructor, so the object is destroyed even on an early `return` or an exception.
+An object created with `new` lives on the [heap](#/en/l/heap-new-malloc) and does not go away by itself. With a raw pointer you must remember to call `delete` **exactly once**. Forget it and you leak; do it twice and you crash.
+
+That sounds easy until a function has several exits:
+
+```cpp bad run asan expect=LeakSanitizer
+#include <string>
+
+int parse(const std::string& s) {
+    int* buffer = new int[100];
+    if (s.empty()) return -1;            // early exit: nobody deletes buffer
+    buffer[0] = static_cast<int>(s.size());
+    int r = buffer[0];
+    delete[] buffer;
+    return r;
+}
+
+int main() { return parse("") == -1 ? 0 : 1; }
+```
+
+The author did write `delete[]`, and it leaks anyway. One more `return`, or a function in between that throws, and it is missed again.
+
+A smart pointer solves this with a single idea: **wrap the pointer in an object, and let that object's destructor call `delete`**. Whichever way you leave the block, the destructor runs. That is [RAII](#/en/l/raii-exceptions).
+
+There are three kinds, like three ways to relate to a house:
+
+- **A house with one owner.** To give it to somebody else you transfer the title, and you are no longer the owner.
+- **A house rented by several people.** When the last one moves out, the house is handed back.
+- **Somebody who has the address.** They know the way but cannot keep the house. Before going in they must ring the bell to see whether anyone is still there.
 
 ```map
 unique_ptr :: Exactly one owner. Your default choice.
@@ -17,7 +44,9 @@ All three live in `<memory>`. Take them in order: once you know `unique_ptr`, `s
 
 ### What it is
 
-A pointer with **exactly one owner**. When the owner dies, so does the object. Since there can be only one owner, it cannot be copied. It can only **hand over** ownership with `std::move`.
+A pointer with **exactly one owner**. When the owner dies, so does the object.
+
+Since there can be only one owner, it **cannot be copied**: after a copy there would be two owners, and both would call `delete`. It can only **hand over** ownership, with [`std::move`](#/en/l/move-semantics).
 
 ```diagram unique-move
 1. `a` owns the object on the heap.
@@ -50,6 +79,45 @@ woof
 bye
 ```
 
+Follow the output:
+
+1. `woof`: `a->bark()` works just like an ordinary pointer.
+2. `1`: after `std::move`, `a == nullptr` is true. Ownership has moved to `b`.
+3. `bye`: at the final `}` of `main`, `b` dies and calls `delete`. There is only **one** `bye`, because there is only one owner. You did not write `delete` anywhere.
+
+**Passing the object between functions.** This is what you will do most at work. The parameter tells you what a function intends to do with the object:
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <utility>
+
+struct Dog { int age = 3; ~Dog() { std::cout << "bye\n"; } };
+
+// create it and hand it to the caller
+std::unique_ptr<Dog> adopt() { return std::make_unique<Dog>(); }
+// only borrows it
+void look(const Dog& d) { std::cout << "age " << d.age << "\n"; }
+void giveAway(std::unique_ptr<Dog> d) {  // takes ownership
+    std::cout << "taken, age " << d->age << "\n";
+}                                                                  // d dies here
+
+int main() {
+    auto dog = adopt();
+    look(*dog);                          // still mine
+    giveAway(std::move(dog));  // std::move is required: clearly given away
+    std::cout << "end\n";
+}
+```
+```output
+age 3
+taken, age 3
+bye
+end
+```
+
+`bye` is printed **before** `end`: the dog dies in `giveAway`, not at the end of `main`. If you write `giveAway(dog)` without `std::move`, the compiler reports an error. You cannot give it away by accident.
+
 The operations you will need:
 
 | Write | Meaning |
@@ -62,6 +130,32 @@ The operations you will need:
 ### Under the hood
 
 A `unique_ptr` holds just one pointer, so its `sizeof` is 8 bytes, like a raw pointer. `p->x` compiles to the same machine instructions. It is practically free.
+
+**It can clean up more than memory.** The second template parameter is the *deleter*: what to do at the end. A C file, for example, needs `fclose` and not `delete`:
+
+```cpp run
+#include <cstdio>
+#include <iostream>
+#include <memory>
+
+struct CloseFile {
+    void operator()(std::FILE* f) const { std::fclose(f); std::cout << "closed\n"; }
+};
+
+int main() {
+    std::unique_ptr<std::FILE, CloseFile> f(std::tmpfile());
+    if (!f) return 1;
+    std::fputs("hi", f.get());  // give the raw pointer to a C function
+    // empty deleter: no extra bytes
+    std::cout << (sizeof(f) == sizeof(void*)) << "\n";
+}
+```
+```output
+1
+closed
+```
+
+For **arrays**, write `std::make_unique<int[]>(n)`, which will call `delete[]`. In most cases a `std::vector` is more convenient.
 
 ### When to use it
 
@@ -81,13 +175,19 @@ std::unique_ptr<int> b(raw);      // a double free when both die
 
 With `make_unique` there is no raw pointer to wrap by mistake.
 
-**Using it after a move.** `a` is already `nullptr`, so `a->bark()` is an error.
+**Using it after a move.** `a` is already `nullptr`, so `a->bark()` is an error and usually crashes at once.
+
+**Mixing up `release()` and `reset()`.** The name sounds like "free it", but `release()` only **gives up ownership** and returns the pointer. Writing `p.release();` and dropping the result is a leak. To destroy the object use `reset()`.
+
+**Calling `delete` on a pointer from `get()`.** `get()` only lends it to you. The `unique_ptr` is still the owner and will `delete` it again.
 
 ## 2. shared_ptr
 
 ### What it is
 
-A pointer with **several owners**. Each copy adds an owner. A counter tracks them, and when it reaches 0 the object is destroyed.
+A pointer with **several owners**. Each copy adds an owner, and each `shared_ptr` that dies removes one. A **counter** keeps track. When it reaches 0 the object is destroyed.
+
+It is like a meeting room with automatic lights: the count goes up when somebody enters and down when somebody leaves, and the last one out turns off the light. Nobody has to ask "am I the last one?".
 
 ### How to use it
 
@@ -116,6 +216,8 @@ bye
 
 ### Under the hood
 
+Where does the counter live? It cannot sit inside each `shared_ptr`, because all copies must see **the same number**. It lives in a small shared block on the heap called the **control block**.
+
 ```diagram shared-ptr
 1. A `shared_ptr` is two pointers: one to the object and one to the **control block** that holds the counters.
 2. A copy adds an owner: `strong` goes up by one, atomically.
@@ -126,6 +228,9 @@ bye
 - It takes 16 bytes, twice as much as a `unique_ptr`.
 - Every copy increments the counter with an atomic instruction, which is slower than copying a pointer.
 - `make_shared<T>()` puts the object and the control block into **one** allocation. `shared_ptr<T>(new T)` needs two.
+- In return, with `make_shared` the object's memory is given back only when `weak` reaches 0 as well, since both share one block. The destructor still runs exactly when `strong` reaches 0.
+
+**How should a `shared_ptr` be passed to a function?** Passing it by value increments and decrements the atomic counter, which is wasted work if the function only reads the object. A function that only borrows takes a `const T&`, as with `unique_ptr`. Take a `shared_ptr<T>` by value only when the function **wants to keep** a share of the ownership.
 
 ### When to use it
 
@@ -133,9 +238,50 @@ When you really **cannot tell who lives longest**, for example a picture shown b
 
 ### Common mistakes
 
-**Two control blocks for one object.** `shared_ptr<T> a(p); shared_ptr<T> b(p);` creates two separate counters, so you get a double free. To add an owner, copy `a`. A member function that needs a `shared_ptr` to its own object should use `std::enable_shared_from_this`.
+**Two control blocks for one object.** Create a `shared_ptr` twice from the same raw pointer and you get two counters that know nothing about each other:
 
-**Assuming it is thread-safe.** Only the **counter** is. The data inside the object is not and still needs a mutex. Two threads writing to the same `shared_ptr` variable is a data race too.
+```cpp bad run asan expect=AddressSanitizer
+#include <memory>
+
+int main() {
+    int* raw = new int(7);
+    std::shared_ptr<int> a(raw);
+    std::shared_ptr<int> b(raw);      // a second counter, also starting at 1
+}                                     // both reach 0: delete runs twice
+```
+
+To add an owner, **copy `a`**: `auto b = a;`.
+
+This mistake likes to hide in member functions: `return std::shared_ptr<Widget>(this);` creates a second counter too. The right way is to inherit from `std::enable_shared_from_this` and call `shared_from_this()`:
+
+```cpp good run
+#include <iostream>
+#include <memory>
+
+struct Widget : std::enable_shared_from_this<Widget> {
+    // reuses the existing counter
+    std::shared_ptr<Widget> self() { return shared_from_this(); }
+};
+
+int main() {
+    auto a = std::make_shared<Widget>();
+    auto b = a->self();
+    std::cout << a.use_count() << "\n";
+}
+```
+```output
+2
+```
+
+**Assuming it is thread-safe.** You have to separate three questions:
+
+| Several threads… | Safe? |
+|---|---|
+| copy and destroy **their own** `shared_ptr`s to the same object | yes, the counter is atomic |
+| write to the **object** inside | no, it needs a [mutex](#/en/l/race-mutex) |
+| assign to **the same** `shared_ptr` variable | no, use a mutex or `std::atomic<std::shared_ptr<T>>` (C++20) |
+
+**Using `shared_ptr` for everything.** When everybody is an owner, nobody knows when the object dies. The destructor runs in a surprising place, sometimes on another thread. Start with `unique_ptr`; changing to `shared_ptr` later is easy, the other direction is not.
 
 **Reference cycles.** If two objects hold each other, the counters never reach 0. That is why `weak_ptr` exists.
 
@@ -169,7 +315,9 @@ int main() {
 
 ### Under the hood
 
-A `weak_ptr` points to the same control block and increments the `weak` counter. The object dies when `strong` reaches 0, but the control block is kept, so `lock()` can still safely read that the object is dead.
+A `weak_ptr` points to the same control block and increments the `weak` counter. The object dies when `strong` reaches 0, but the control block is kept, so `lock()` can still safely read that the object is dead. With a raw pointer there is no way to ask that question.
+
+`lock()` does two things in **one atomic step**: if `strong` is not 0 it increments it and returns a `shared_ptr`, and if it is 0 it returns an empty one. Because you are now an owner, the object certainly lives until you are done with `p`.
 
 ### When to use it
 
@@ -182,7 +330,48 @@ A `weak_ptr` points to the same control block and increments the `weak` counter.
 4. `main` lets go: A is destroyed and takes B with it. No more leak.
 ```
 
-Two other common places: caches (keep the object while somebody uses it) and lists of event listeners.
+**A cache.** If somebody is using a picture, hand out that same picture. If nobody is, let it die. The cache only **watches**, it does not hold:
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+
+struct Image { std::string name; };
+
+class ImageCache {
+public:
+    std::shared_ptr<Image> get(const std::string& name) {
+        if (auto p = seen_[name].lock()) return p;  // somebody still uses it
+        std::cout << "load " << name << "\n";
+        auto p = std::make_shared<Image>(Image{name});
+        seen_[name] = p;  // only watching, not holding
+        return p;
+    }
+private:
+    std::map<std::string, std::weak_ptr<Image>> seen_;
+};
+
+int main() {
+    ImageCache cache;
+    auto a = cache.get("cat");
+    auto b = cache.get("cat");                              // reused
+    std::cout << (a == b) << "\n";
+    a.reset();
+    b.reset();  // nobody uses it: the image dies
+    auto c = cache.get("cat");  // must be loaded again
+}
+```
+```output
+load cat
+1
+load cat
+```
+
+If `seen_` stored `shared_ptr`s, the cache would be an owner too, and no picture would be freed until the program ends.
+
+**A list of event listeners.** Keep a `weak_ptr` to each listener and skip the dead ones. See the [Observer](#/en/l/observer-command) lesson.
 
 ### Common mistakes
 
@@ -204,7 +393,11 @@ int main() {
 }                                       // each keeps the other alive
 ```
 
+When it finishes, the tool reports two leaked objects even though the code contains no `new` at all. This is the hardest kind of leak to see, because every single line looks right.
+
 **Calling `expired()` and then `lock()`.** Between the two calls another thread may destroy the object. Do it in one step: `if (auto p = w.lock())`.
+
+**Not checking the result of `lock()`.** `w.lock()->bark()` on a dead object is a call through `nullptr`.
 
 ## 4. Putting it together
 
@@ -224,6 +417,19 @@ Now that you know each one, put them side by side:
 2. One clear owner: `unique_ptr`.
 3. Truly several owners: `shared_ptr`.
 4. Only looking, or breaking a cycle: `weak_ptr`.
+
+**The signature tells the intention.** This table is worth remembering for code reviews, and interviewers like it too:
+
+| Parameter | What the function tells its caller |
+|---|---|
+| `const T&` | I only read it and do not keep it |
+| `T&` | I will change it and do not keep it |
+| `T*` | the same, and it may be `nullptr` |
+| `unique_ptr<T>` by value | hand it over to me completely |
+| `shared_ptr<T>` by value | I will keep it together with you |
+| `const unique_ptr<T>&` | almost never needed: take a `const T&` |
+
+Raw pointers are **not evil**. They are just not allowed to **own**. For looking at something they are fine.
 
 **All three at once.** The room is the only owner of its desk, two people hold the same room, and the desk only looks back at the room:
 

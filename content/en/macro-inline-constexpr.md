@@ -3,6 +3,13 @@
 
 ## Overview
 
+These four get mixed up because they all appear around constants and small functions. Tie each of them to a picture:
+
+- **A macro** is *find and replace* in a text editor: it swaps text and does not need to understand it.
+- **const** is a seal on a jar: "do not open and change".
+- **constexpr** is the answer printed at the back of the book: nobody has to work it out again.
+- **inline** is a notice you are allowed to photocopy: several identical copies are fine.
+
 A `.cpp` file goes through four moments: text replacement, compiling, linking and running. Each keyword in this lesson belongs to one of them. Remember this picture and you can answer most of the questions.
 
 ```diagram when-known
@@ -41,6 +48,8 @@ int main() {
 121
 ```
 
+`SQUARE(LIMIT + 1)` is replaced twice before the compiler sees it: `SQUARE` becomes `((LIMIT + 1) * (LIMIT + 1))`, then `LIMIT` becomes `10`. The compiler only sees `((10 + 1) * (10 + 1))`. It never learns that a name `LIMIT` existed, which also makes error messages harder to read.
+
 ### Under the hood
 
 ```diagram macro-expand
@@ -52,15 +61,57 @@ int main() {
 
 ### When to use it
 
-Only three jobs remain that nothing else can do:
+In modern C++ only three jobs remain that nothing else can do:
 
 - Include guards.
 - Switching code by platform: `#ifdef _WIN32`.
 - Getting a variable's name or a line number: `#x`, `__FILE__`, `__LINE__`, as `assert` does.
 
+The third one is easiest to see in a small logging macro. The `#` turns the parameter into a string:
+
+```cpp run
+#include <iostream>
+
+// #x: the very text you wrote
+#define SHOW(x) std::cout << #x << " = " << (x) << "\n"
+
+int main() {
+    int apples = 3;
+    SHOW(apples);
+    SHOW(apples * 2);
+}
+```
+```output
+apples = 3
+apples * 2 = 6
+```
+
+No function can do that, because a function only receives the **value** `6` and does not know that you wrote `apples * 2`.
+
 ### Common mistakes
 
-**Missing parentheses.** With `#define SQUARE(x) x * x`, the call `SQUARE(1 + 2)` becomes `1 + 2 * 1 + 2`, which is 5 and not 9.
+**Missing parentheses.** With `#define SQUARE(x) x * x`, the call `SQUARE(1 + 2)` becomes `1 + 2 * 1 + 2`, which is 5 and not 9. Put parentheses around **every parameter** and around **the whole expression**.
+
+**A macro with several statements inside an `if`.** Only the first statement belongs to the `if`:
+
+```cpp bad run
+#include <iostream>
+
+#define FAIL() std::cout << "error\n"; ++errors
+
+int main() {
+    int errors = 0;
+    bool broken = false;
+    if (broken)
+        FAIL();                         // ++errors ends up outside the if
+    std::cout << errors << "\n";
+}
+```
+```output
+1
+```
+
+Nothing is broken, and still an error is counted. The old trick is to wrap it in `do { ... } while (0)`. A function is better.
 
 **Arguments evaluated twice.** This is the picture above:
 
@@ -82,13 +133,20 @@ int main() {
 5 6
 ```
 
-**No scope.** The `#define max` in `<windows.h>` breaks `std::max`. Define `NOMINMAX` before including it.
+`std::max` is a real function, so it evaluates its argument once: the result is 5 and `j` becomes 6. With the macro, `i` is incremented twice and becomes 7.
+
+**No scope.** Macros do not care about namespaces or classes. The `#define max` in `<windows.h>` breaks `std::max`. Define `NOMINMAX` before including it.
 
 ## 2. const
 
 ### What it is
 
-A promise: **the value is not changed through this name**. The compiler reports an error if you try. `const` says nothing about when the value becomes known.
+A promise: **the value is not changed through this name**. The compiler reports an error if you try.
+
+Two things `const` does **not** say:
+
+- It does not say when the value becomes known. That may be only at run time.
+- It does not say that the object never changes. Somebody else may still change it through another name.
 
 ### How to use it
 
@@ -111,6 +169,39 @@ int main() {
 An 2
 ```
 
+- `n` is the length of the string, known only at run time, and it can still be `const`.
+- `const std::string&` accepts even the temporary string `name + " " + ...`. A plain `std::string&` parameter does not.
+
+**`const` member functions.** The word `const` **after** the parentheses promises that "calling this does not change the object". A `const` object can only call such functions:
+
+```cpp run
+#include <iostream>
+
+class Box {
+public:
+    int size() const { return size_; }        // promises not to change the object
+    void grow() { ++size_; }                  // no promise
+private:
+    int size_ = 1;
+};
+
+void show(const Box& b) {
+    std::cout << b.size() << "\n";
+    // compile error: b is const
+}
+
+int main() {
+    Box b;
+    b.grow();
+    show(b);
+}
+```
+```output
+2
+```
+
+If you forget the `const` on `size()`, `show` does not compile, even though `size()` changes nothing. The compiler trusts the signature and does not read the body to guess.
+
 ### Under the hood
 
 - A local `const` variable usually lives on the **stack** or in a register like any other. The compiler enforces the rule; the CPU knows nothing about it.
@@ -124,9 +215,11 @@ An 2
 
 ### Common mistakes
 
-**Casting const away and writing.** Using `const_cast` on an object that was declared `const` and changing it is UB.
+**Casting const away and writing.** Using `const_cast` on an object that was declared `const` and changing it is UB. The compiler believed the value would never change, so it may have put the old number everywhere already.
 
-**Mixing up the const of a pointer.** Read from right to left: with `const int* p` you cannot change the **number**; with `int* const p` you cannot change the **pointer**.
+**Mixing up the const of a pointer.** Read from right to left: with `const int* p` you cannot change the **number**; with `int* const p` you cannot change the **pointer**. More in the lesson on [pointers and references](#/en/l/pointers-references).
+
+**`const` members in a class.** `const int id_;` makes the class impossible to assign, and that member can no longer be [moved](#/en/l/move-semantics). Usually it is enough to keep it `private` and write no function that changes it.
 
 ## 3. constexpr
 
@@ -135,7 +228,7 @@ An 2
 - For a **variable**: the value **must** be computable at compile time.
 - For a **function**: it **can** run at compile time, if its arguments are constants.
 
-`const` means "does not change". `constexpr` means "known in advance".
+`const` means "does not change". `constexpr` means "known in advance". What is known in advance cannot change, so a `constexpr` variable is also `const`. The reverse is not true.
 
 ### How to use it
 
@@ -162,9 +255,45 @@ int main() {
 120 6 24
 ```
 
+The same function `factorial`, called three times:
+
+| Call | Runs at | Why |
+|---|---|---|
+| `constexpr int a = factorial(5)` | compile time | a `constexpr` variable **requires** it |
+| `int table[factorial(3)]` | compile time | an array size must be a constant |
+| `factorial(n)` | run time | `n` is an ordinary variable |
+
 ### Under the hood
 
 The compiler runs the function itself and writes the result into the machine code, for example `mov esi, 120`. No loop is left at run time. A `constexpr` variable usually needs no memory either. Press **View assembly** above to see the number 120.
+
+**A benefit people rarely mention: it catches UB.** When computing at compile time, the compiler is **not allowed** to let undefined behaviour pass. Overflow, reading outside an array and division by zero all become compile errors:
+
+```cpp bad
+constexpr int big = factorial(20);   // compile error: int overflow
+int n = 20;
+int alsoBig = factorial(n);  // compiles, and gives a wrong number at run time
+```
+
+**`if constexpr`** picks a branch at compile time and discards the other one completely. It lets one template treat each type differently:
+
+```cpp run
+#include <iostream>
+#include <string>
+#include <type_traits>
+
+template <class T> std::string text(const T& v) {
+    if constexpr (std::is_arithmetic_v<T>) return std::to_string(v);   // numbers
+    else return v;                                                     // strings
+}
+
+int main() { std::cout << text(42) << " " << text(std::string("hi")) << "\n"; }
+```
+```output
+42 hi
+```
+
+An ordinary `if` would not compile here: with `T = std::string`, the line `std::to_string(v)` is still checked even though it never runs.
 
 ### When to use it
 
@@ -184,6 +313,8 @@ The compiler runs the function itself and writes the result into the machine cod
 
 It allows **the same definition to appear in several `.cpp` files**. The linker keeps one copy. That is what lets you write a function in a header.
 
+Normally C++ has a rule: each function may be defined only **once** in the whole program (the *One Definition Rule*, ODR). A header is included in many files, so a definition in it is naturally multiplied. `inline` asks for permission: "these copies are identical, just keep one".
+
 The name is misleading: today it has almost nothing to do with "copying the body into the call site".
 
 ### How to use it
@@ -196,6 +327,14 @@ inline int twice(int x) { return 2 * x; }
 inline constexpr int kMax = 100;              // a shared constant, since C++17
 ```
 
+Take the word `inline` away and each file still compiles. The error appears only when [linking](#/en/l/build-link), when the two files meet:
+
+```text
+multiple definition of `twice(int)'; a.o: first defined here
+```
+
+`#pragma once` does not help. It only prevents including twice **within the same** `.cpp` file, and here there are two different files.
+
 ### Under the hood
 
 ```diagram inline-merge
@@ -206,6 +345,16 @@ inline constexpr int kMax = 100;              // a shared constant, since C++17
 
 Copying a body into the call site is something the compiler **decides on its own** when optimising, with or without the keyword `inline`.
 
+**How does it differ from `static`?** Both make the link error go away, in two different ways:
+
+| | `inline` | `static` in a header |
+|---|---|---|
+| Copies in the program | **one** | a separate one per `.cpp` file |
+| A `static` variable inside the function | shared | a different variable in each file, a source of odd bugs |
+| Address of the function | the same in every file | different |
+
+In headers choose `inline`. `static` (or an unnamed namespace) is for things used in a single `.cpp` file.
+
 ### When to use it
 
 - Ordinary functions or constants placed in a header.
@@ -215,7 +364,9 @@ Copying a body into the call site is something the compiler **decides on its own
 
 **Using inline for speed.** The compiler may ignore it. For speed, turn on `-O2` and measure.
 
-**Two different inline versions.** If two files define `inline int f()` with different bodies, the linker keeps either one without a word. That is an ODR violation.
+**Two different inline versions.** If two files define `inline int f()` with different bodies, the linker keeps either one without a word. That is an ODR violation. It often happens when two `.cpp` files each write their own `struct Node` with the same name. Wrap them in an unnamed namespace.
+
+**Forgetting `inline` on a full template specialisation.** `template <> int f<int>()` is an ordinary function and no longer a template, so it needs `inline` in a header.
 
 ## 5. Putting it together
 

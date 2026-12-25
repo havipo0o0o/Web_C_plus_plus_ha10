@@ -3,7 +3,34 @@
 
 ## Tổng quan
 
-Với con trỏ thô, bạn phải nhớ gọi `delete` đúng một lần. Quên thì rò rỉ, gọi hai lần thì crash. Smart pointer gọi `delete` giúp bạn trong destructor của nó, nên dù hàm `return` sớm hay có exception thì object vẫn được hủy.
+Object tạo bằng `new` nằm trên [heap](#/vi/l/heap-new-malloc), và không tự biến mất. Với con trỏ thô, bạn phải nhớ gọi `delete` **đúng một lần**. Quên thì rò rỉ, gọi hai lần thì crash.
+
+Nghe dễ, cho tới khi hàm có nhiều lối ra:
+
+```cpp bad run asan expect=LeakSanitizer
+#include <string>
+
+int parse(const std::string& s) {
+    int* buffer = new int[100];
+    if (s.empty()) return -1;            // thoát sớm: không ai delete buffer
+    buffer[0] = static_cast<int>(s.size());
+    int r = buffer[0];
+    delete[] buffer;
+    return r;
+}
+
+int main() { return parse("") == -1 ? 0 : 1; }
+```
+
+Người viết có `delete[]` đàng hoàng, vậy mà vẫn rò rỉ. Thêm một `return`, hoặc một hàm ở giữa ném exception, là lại sót.
+
+Smart pointer giải quyết bằng một ý duy nhất: **gói con trỏ vào một object, và để destructor của object đó gọi `delete`**. Ra khỏi khối bằng lối nào thì destructor cũng chạy. Đó là [RAII](#/vi/l/raii-exceptions).
+
+Có ba loại, giống ba cách giữ một căn nhà:
+
+- **Nhà có một chủ.** Muốn cho người khác thì sang tên, và bạn không còn là chủ nữa.
+- **Nhà nhiều người cùng thuê.** Người cuối cùng dọn đi thì trả nhà.
+- **Người có địa chỉ nhà.** Biết đường tới, nhưng không giữ được nhà. Trước khi vào phải bấm chuông xem còn ai không.
 
 ```map
 unique_ptr :: Một chủ duy nhất. Dùng mặc định.
@@ -17,7 +44,9 @@ Cả ba nằm trong `<memory>`. Hãy học lần lượt: hiểu `unique_ptr` r�
 
 ### Là gì
 
-Con trỏ có **đúng một chủ**. Khi chủ hết đời, object bị hủy theo. Vì chỉ được có một chủ nên không copy được, chỉ **chuyển quyền** cho người khác bằng `std::move`.
+Con trỏ có **đúng một chủ**. Khi chủ hết đời, object bị hủy theo.
+
+Vì chỉ được có một chủ nên nó **không copy được**: copy xong sẽ có hai chủ, và cả hai cùng `delete`. Bạn chỉ **chuyển quyền** cho người khác được, bằng [`std::move`](#/vi/l/move-semantics).
 
 ```diagram unique-move
 1. `a` sở hữu object trên heap.
@@ -50,6 +79,44 @@ woof
 bye
 ```
 
+Đi theo output:
+
+1. `woof`: dùng `a->bark()` y như con trỏ thường.
+2. `1`: sau `std::move`, `a == nullptr` là đúng. Quyền sở hữu đã sang `b`.
+3. `bye`: tới dấu `}` cuối `main`, `b` hết đời nên gọi `delete`. Chỉ có **một** dòng `bye`, vì chỉ có một chủ. Bạn không viết `delete` ở đâu cả.
+
+**Đưa object qua các hàm.** Đây là phần dùng nhiều nhất khi đi làm. Nhìn tham số là biết hàm định làm gì với object:
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <utility>
+
+struct Dog { int age = 3; ~Dog() { std::cout << "bye\n"; } };
+
+// tạo và giao cho người gọi
+std::unique_ptr<Dog> adopt() { return std::make_unique<Dog>(); }
+void look(const Dog& d) { std::cout << "age " << d.age << "\n"; }  // chỉ dùng nhờ
+void giveAway(std::unique_ptr<Dog> d) {  // nhận luôn quyền sở hữu
+    std::cout << "taken, age " << d->age << "\n";
+}  // d hết đời ở đây
+
+int main() {
+    auto dog = adopt();
+    look(*dog);                          // vẫn là của mình
+    giveAway(std::move(dog));            // phải viết std::move: thấy rõ là cho đi
+    std::cout << "end\n";
+}
+```
+```output
+age 3
+taken, age 3
+bye
+end
+```
+
+`bye` in ra **trước** `end`: con chó chết trong `giveAway`, không phải ở cuối `main`. Nếu viết `giveAway(dog)` mà thiếu `std::move`, compiler báo lỗi. Bạn không thể vô tình cho đi.
+
 Các thao tác hay dùng:
 
 | Viết | Ý nghĩa |
@@ -62,6 +129,32 @@ Các thao tác hay dùng:
 ### Bên dưới
 
 `unique_ptr` chỉ chứa đúng một con trỏ, nên `sizeof` là 8 byte như con trỏ thô. `p->x` biên dịch ra cùng lệnh máy. Vì vậy nó gần như miễn phí.
+
+**Nó dọn được cả thứ không phải bộ nhớ.** Tham số template thứ hai là *deleter*: việc phải làm khi hết đời. Ví dụ với file của C thì phải gọi `fclose`, không phải `delete`:
+
+```cpp run
+#include <cstdio>
+#include <iostream>
+#include <memory>
+
+struct CloseFile {
+    void operator()(std::FILE* f) const { std::fclose(f); std::cout << "closed\n"; }
+};
+
+int main() {
+    std::unique_ptr<std::FILE, CloseFile> f(std::tmpfile());
+    if (!f) return 1;
+    std::fputs("hi", f.get());  // đưa con trỏ thô cho hàm C
+    // deleter rỗng: không tốn thêm byte
+    std::cout << (sizeof(f) == sizeof(void*)) << "\n";
+}
+```
+```output
+1
+closed
+```
+
+**Mảng** thì viết `std::make_unique<int[]>(n)`, nó sẽ gọi `delete[]`. Nhưng phần lớn trường hợp `std::vector` tiện hơn.
 
 ### Khi nào dùng
 
@@ -81,13 +174,19 @@ std::unique_ptr<int> b(raw);      // double free khi cả hai hết đời
 
 Dùng `make_unique` thì không có con trỏ thô nào để bọc nhầm.
 
-**Dùng tiếp sau khi move.** `a` đã là `nullptr`, nên `a->bark()` là lỗi.
+**Dùng tiếp sau khi move.** `a` đã là `nullptr`, nên `a->bark()` là lỗi, thường crash ngay.
+
+**Nhầm `release()` với `reset()`.** Tên nghe giống "giải phóng", nhưng `release()` chỉ **thôi sở hữu** và trả con trỏ ra. Viết `p.release();` rồi bỏ kết quả là rò rỉ. Muốn hủy object thì dùng `reset()`.
+
+**Tự `delete` con trỏ lấy từ `get()`.** `get()` chỉ cho mượn. `unique_ptr` vẫn là chủ và sẽ `delete` lần nữa.
 
 ## 2. shared_ptr
 
 ### Là gì
 
-Con trỏ có **nhiều chủ**. Mỗi lần copy là thêm một chủ. Có một bộ đếm số chủ; khi về 0 thì object bị hủy.
+Con trỏ có **nhiều chủ**. Mỗi lần copy là thêm một chủ, mỗi lần một `shared_ptr` hết đời là bớt một chủ. Có một **bộ đếm** ghi số chủ. Khi bộ đếm về 0 thì object bị hủy.
+
+Giống phòng họp có đèn tự động: người vào thì đếm lên, người ra thì đếm xuống, người cuối cùng ra thì tắt đèn. Không ai phải hỏi "mình có phải người cuối không?".
 
 ### Cách dùng
 
@@ -116,6 +215,8 @@ bye
 
 ### Bên dưới
 
+Bộ đếm nằm ở đâu? Không thể nằm trong từng `shared_ptr`, vì mọi bản copy phải thấy **cùng một con số**. Nó nằm trong một khối nhỏ trên heap, dùng chung, gọi là **control block** (khối điều khiển).
+
 ```diagram shared-ptr
 1. `shared_ptr` gồm hai con trỏ: tới object và tới **control block** chứa các bộ đếm.
 2. Copy: thêm một chủ, `strong` tăng một, bằng thao tác atomic.
@@ -126,6 +227,9 @@ bye
 - Kích thước 16 byte, gấp đôi `unique_ptr`.
 - Mỗi lần copy phải tăng bộ đếm bằng lệnh atomic, chậm hơn copy một con trỏ.
 - `make_shared<T>()` gộp object và control block vào **một** lần cấp phát. `shared_ptr<T>(new T)` cần hai lần.
+- Đổi lại, với `make_shared` thì bộ nhớ của object chỉ được trả khi `weak` cũng về 0, vì hai thứ nằm chung một khối. Destructor thì vẫn chạy đúng lúc `strong` về 0.
+
+**Truyền `shared_ptr` vào hàm thế nào?** Truyền theo giá trị là tăng rồi giảm bộ đếm atomic, một việc thừa nếu hàm chỉ đọc object. Hàm chỉ dùng nhờ thì nhận `const T&` như với `unique_ptr`. Chỉ nhận `shared_ptr<T>` theo giá trị khi hàm **muốn giữ lại** một phần sở hữu.
 
 ### Khi nào dùng
 
@@ -133,9 +237,50 @@ Khi thật sự **không biết ai sống lâu nhất**, ví dụ một tấm �
 
 ### Lỗi hay gặp
 
-**Hai control block cho một object.** `shared_ptr<T> a(p); shared_ptr<T> b(p);` tạo hai bộ đếm riêng, nên double free. Muốn thêm chủ thì copy từ `a`. Trong hàm thành viên cần `shared_ptr` tới chính mình thì kế thừa `std::enable_shared_from_this`.
+**Hai control block cho một object.** Tạo `shared_ptr` hai lần từ cùng một con trỏ thô thì có hai bộ đếm, không biết gì về nhau:
 
-**Tưởng là an toàn đa luồng.** Chỉ **bộ đếm** an toàn. Dữ liệu bên trong object thì không, vẫn cần mutex. Hai thread cùng ghi vào một biến `shared_ptr` cũng là data race.
+```cpp bad run asan expect=AddressSanitizer
+#include <memory>
+
+int main() {
+    int* raw = new int(7);
+    std::shared_ptr<int> a(raw);
+    std::shared_ptr<int> b(raw);      // bộ đếm thứ hai, cũng bắt đầu từ 1
+}                                     // cả hai cùng về 0: delete hai lần
+```
+
+Muốn thêm chủ thì **copy từ `a`**: `auto b = a;`.
+
+Lỗi này hay ẩn trong hàm thành viên: `return std::shared_ptr<Widget>(this);` cũng tạo bộ đếm thứ hai. Cách đúng là kế thừa `std::enable_shared_from_this` rồi gọi `shared_from_this()`:
+
+```cpp good run
+#include <iostream>
+#include <memory>
+
+struct Widget : std::enable_shared_from_this<Widget> {
+    // dùng lại bộ đếm có sẵn
+    std::shared_ptr<Widget> self() { return shared_from_this(); }
+};
+
+int main() {
+    auto a = std::make_shared<Widget>();
+    auto b = a->self();
+    std::cout << a.use_count() << "\n";
+}
+```
+```output
+2
+```
+
+**Tưởng là an toàn đa luồng.** Phải tách ra ba câu hỏi:
+
+| Nhiều thread cùng… | An toàn không? |
+|---|---|
+| copy và hủy các `shared_ptr` **riêng của mình**, cùng trỏ một object | có, bộ đếm là atomic |
+| ghi vào **object** bên trong | không, cần [mutex](#/vi/l/race-mutex) |
+| gán vào **cùng một biến** `shared_ptr` | không, cần mutex hoặc `std::atomic<std::shared_ptr<T>>` (C++20) |
+
+**Dùng `shared_ptr` cho mọi thứ.** Khi ai cũng là chủ thì không ai biết object chết lúc nào. Destructor chạy ở một chỗ bất ngờ, đôi khi trên một thread khác. Bắt đầu bằng `unique_ptr`; khi cần thì đổi sang `shared_ptr` rất dễ, chiều ngược lại thì không.
 
 **Vòng tham chiếu.** Hai object giữ nhau thì bộ đếm không bao giờ về 0. Đây là lý do có `weak_ptr`.
 
@@ -169,7 +314,9 @@ int main() {
 
 ### Bên dưới
 
-`weak_ptr` trỏ tới cùng control block và tăng bộ đếm `weak`. Object chết khi `strong` về 0, nhưng control block được giữ lại, nhờ đó `lock()` vẫn đọc được "đã chết" một cách an toàn.
+`weak_ptr` trỏ tới cùng control block và tăng bộ đếm `weak`. Object chết khi `strong` về 0, nhưng control block được giữ lại, nhờ đó `lock()` vẫn đọc được "đã chết" một cách an toàn. Với con trỏ thô thì không có cách nào hỏi như vậy.
+
+`lock()` làm hai việc trong **một bước atomic**: nếu `strong` khác 0 thì tăng nó lên và trả về `shared_ptr`, nếu bằng 0 thì trả về rỗng. Vì đã thành một chủ, object chắc chắn sống tới khi bạn dùng xong `p`.
 
 ### Khi nào dùng
 
@@ -182,7 +329,48 @@ int main() {
 4. `main` thôi giữ: A bị hủy, kéo theo B. Hết rò rỉ.
 ```
 
-Hai chỗ khác hay gặp: cache (giữ object nếu còn ai dùng) và danh sách người nghe sự kiện.
+**Cache.** Ảnh nào đang có người dùng thì đưa lại đúng ảnh đó, không ai dùng nữa thì để nó tự hủy. Cache chỉ **nhìn**, không giữ:
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+
+struct Image { std::string name; };
+
+class ImageCache {
+public:
+    std::shared_ptr<Image> get(const std::string& name) {
+        if (auto p = seen_[name].lock()) return p;          // còn ai đó đang dùng
+        std::cout << "load " << name << "\n";
+        auto p = std::make_shared<Image>(Image{name});
+        seen_[name] = p;                                    // chỉ nhìn, không giữ
+        return p;
+    }
+private:
+    std::map<std::string, std::weak_ptr<Image>> seen_;
+};
+
+int main() {
+    ImageCache cache;
+    auto a = cache.get("cat");
+    auto b = cache.get("cat");                              // dùng lại
+    std::cout << (a == b) << "\n";
+    a.reset();
+    b.reset();  // không còn ai dùng: ảnh bị hủy
+    auto c = cache.get("cat");                              // phải đọc lại
+}
+```
+```output
+load cat
+1
+load cat
+```
+
+Nếu `seen_` giữ `shared_ptr` thì cache cũng là một chủ, và không ảnh nào được giải phóng cho tới khi tắt chương trình.
+
+**Danh sách người nghe sự kiện.** Giữ `weak_ptr` tới người nghe, ai đã chết thì bỏ qua. Xem bài [Observer](#/vi/l/observer-command).
 
 ### Lỗi hay gặp
 
@@ -204,7 +392,11 @@ int main() {
 }                                       // mỗi bên giữ bên kia sống
 ```
 
+Chạy xong, công cụ báo hai object bị rò rỉ dù không có một `new` nào trong code. Đây là kiểu leak khó thấy nhất, vì nhìn từng dòng thì dòng nào cũng đúng.
+
 **Gọi `expired()` rồi mới `lock()`.** Giữa hai lệnh, thread khác có thể hủy object. Chỉ dùng một bước: `if (auto p = w.lock())`.
+
+**Quên kiểm tra kết quả của `lock()`.** `w.lock()->bark()` khi object đã chết là gọi qua `nullptr`.
 
 ## 4. Kết hợp và so sánh
 
@@ -224,6 +416,19 @@ Giờ bạn đã biết từng loại, đặt cạnh nhau:
 2. Một chủ rõ ràng: `unique_ptr`.
 3. Nhiều chủ thật sự: `shared_ptr`.
 4. Chỉ cần nhìn, hoặc cắt vòng: `weak_ptr`.
+
+**Nhìn chữ ký hàm là biết ý định.** Bảng này rất đáng nhớ khi review code, và interviewer cũng hay hỏi:
+
+| Tham số | Hàm nói với người gọi rằng |
+|---|---|
+| `const T&` | tôi chỉ đọc, không giữ lại |
+| `T&` | tôi sẽ sửa object, không giữ lại |
+| `T*` | như trên, và có thể là `nullptr` |
+| `unique_ptr<T>` theo giá trị | giao hẳn cho tôi |
+| `shared_ptr<T>` theo giá trị | tôi sẽ giữ chung với anh |
+| `const unique_ptr<T>&` | hầu như không bao giờ cần: hãy nhận `const T&` |
+
+Con trỏ thô **không xấu**. Nó chỉ không được phép **làm chủ**. Dùng để nhìn nhờ thì vẫn tốt.
 
 **Dùng cả ba cùng lúc.** Phòng là chủ duy nhất của cái bàn, hai người cùng giữ một căn phòng, và cái bàn chỉ nhìn ngược về phòng:
 

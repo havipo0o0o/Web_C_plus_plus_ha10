@@ -3,6 +3,13 @@
 
 ## Tổng quan
 
+Bốn từ này hay bị lẫn vì chúng cùng xuất hiện quanh hằng số và hàm nhỏ. Hãy gắn mỗi từ với một hình ảnh:
+
+- **Macro** là lệnh *tìm và thay* trong Word: thay chữ, không cần hiểu nghĩa.
+- **const** là tem niêm phong: "đừng mở ra sửa".
+- **constexpr** là đáp án in sẵn ở cuối sách: không ai phải tính lại.
+- **inline** là tờ thông báo được phép photo: có nhiều bản giống nhau cũng không sao.
+
 Một file `.cpp` đi qua bốn thời điểm: thay chữ, biên dịch, link, rồi chạy. Mỗi từ khóa trong bài thuộc về một thời điểm. Nhớ được hình này là trả lời được phần lớn câu hỏi.
 
 ```diagram when-known
@@ -41,6 +48,8 @@ int main() {
 121
 ```
 
+`SQUARE(LIMIT + 1)` được thay chữ hai lần trước khi compiler nhìn thấy: `SQUARE` thành `((LIMIT + 1) * (LIMIT + 1))`, rồi `LIMIT` thành `10`. Compiler chỉ thấy `((10 + 1) * (10 + 1))`. Nó không biết từng có một cái tên `LIMIT`, nên khi báo lỗi cũng khó hiểu hơn.
+
 ### Bên dưới
 
 ```diagram macro-expand
@@ -52,15 +61,57 @@ int main() {
 
 ### Khi nào dùng
 
-Chỉ còn ba việc mà cách khác không làm được:
+Trong C++ hiện đại, chỉ còn ba việc mà cách khác không làm được:
 
 - Include guard.
 - Bật tắt code theo nền tảng: `#ifdef _WIN32`.
 - Lấy tên biến hoặc vị trí dòng: `#x`, `__FILE__`, `__LINE__`, như trong `assert`.
 
+Việc thứ ba dễ thấy nhất khi tự viết một macro ghi log. Dấu `#` biến tham số thành chuỗi:
+
+```cpp run
+#include <iostream>
+
+// #x: chính chữ bạn đã viết
+#define SHOW(x) std::cout << #x << " = " << (x) << "\n"
+
+int main() {
+    int apples = 3;
+    SHOW(apples);
+    SHOW(apples * 2);
+}
+```
+```output
+apples = 3
+apples * 2 = 6
+```
+
+Không hàm nào làm được như vậy, vì hàm chỉ nhận được **giá trị** `6`, không biết bạn đã viết `apples * 2`.
+
 ### Lỗi hay gặp
 
-**Thiếu ngoặc.** `#define SQUARE(x) x * x` rồi gọi `SQUARE(1 + 2)` thành `1 + 2 * 1 + 2`, bằng 5 chứ không phải 9.
+**Thiếu ngoặc.** `#define SQUARE(x) x * x` rồi gọi `SQUARE(1 + 2)` thành `1 + 2 * 1 + 2`, bằng 5 chứ không phải 9. Phải đặt ngoặc quanh **từng tham số** và quanh **cả biểu thức**.
+
+**Macro nhiều câu lệnh trong `if`.** Chỉ câu đầu tiên thuộc về `if`:
+
+```cpp bad run
+#include <iostream>
+
+#define FAIL() std::cout << "error\n"; ++errors
+
+int main() {
+    int errors = 0;
+    bool broken = false;
+    if (broken)
+        FAIL();                         // ++errors nằm ngoài if
+    std::cout << errors << "\n";
+}
+```
+```output
+1
+```
+
+Không có gì hỏng mà vẫn đếm một lỗi. Mẹo cũ là bọc trong `do { ... } while (0)`. Cách tốt hơn là dùng hàm.
 
 **Đối số bị tính hai lần.** Chính là hình ở trên:
 
@@ -82,13 +133,20 @@ int main() {
 5 6
 ```
 
-**Không có scope.** `#define max` trong `<windows.h>` phá luôn `std::max`. Định nghĩa `NOMINMAX` trước khi include.
+`std::max` là hàm thật nên tính đối số một lần: kết quả 5, `j` thành 6. Với macro, `i` tăng hai lần thành 7.
+
+**Không có scope.** Macro không quan tâm tới namespace hay class. `#define max` trong `<windows.h>` phá luôn `std::max`. Định nghĩa `NOMINMAX` trước khi include.
 
 ## 2. const
 
 ### Là gì
 
-Lời hứa: **không sửa giá trị qua tên này**. Compiler báo lỗi nếu bạn thử sửa. `const` không nói gì về việc giá trị được biết từ lúc nào.
+Lời hứa: **không sửa giá trị qua tên này**. Compiler báo lỗi nếu bạn thử sửa.
+
+Hai điều `const` **không** nói:
+
+- Không nói giá trị được biết từ lúc nào. Có thể tới lúc chạy mới có.
+- Không nói object không bao giờ đổi. Người khác, qua một tên khác, vẫn có thể sửa nó.
 
 ### Cách dùng
 
@@ -111,6 +169,39 @@ int main() {
 An 2
 ```
 
+- `n` là độ dài chuỗi, tới lúc chạy mới biết, mà vẫn `const` được.
+- `const std::string&` nhận được cả chuỗi tạm `name + " " + ...`. Tham số `std::string&` thường thì không nhận.
+
+**Hàm thành viên `const`.** Chữ `const` đặt **sau** dấu ngoặc là lời hứa "gọi hàm này không làm object đổi". Object `const` chỉ gọi được những hàm như vậy:
+
+```cpp run
+#include <iostream>
+
+class Box {
+public:
+    int size() const { return size_; }        // hứa không sửa object
+    void grow() { ++size_; }                  // không hứa gì
+private:
+    int size_ = 1;
+};
+
+void show(const Box& b) {
+    std::cout << b.size() << "\n";
+    // b.grow();                              // lỗi biên dịch: b là const
+}
+
+int main() {
+    Box b;
+    b.grow();
+    show(b);
+}
+```
+```output
+2
+```
+
+Nếu bạn quên `const` ở `size()`, thì `show` không biên dịch được, dù `size()` không sửa gì cả. Compiler tin vào chữ ký, không tự đọc thân hàm để đoán.
+
 ### Bên dưới
 
 - Biến `const` cục bộ thường nằm trên **stack** hoặc trong thanh ghi như biến thường. Việc cấm sửa do compiler kiểm tra, CPU không biết gì.
@@ -124,9 +215,11 @@ An 2
 
 ### Lỗi hay gặp
 
-**Bỏ const rồi ghi.** `const_cast` trên một object vốn khai báo `const` rồi sửa nó là UB.
+**Bỏ const rồi ghi.** `const_cast` trên một object vốn khai báo `const` rồi sửa nó là UB. Compiler đã tin là giá trị không đổi nên có thể thay sẵn số cũ vào mọi chỗ.
 
-**Nhầm const của con trỏ.** Đọc từ phải sang trái: `const int* p` là không sửa được **số**, `int* const p` là không đổi được **con trỏ**.
+**Nhầm const của con trỏ.** Đọc từ phải sang trái: `const int* p` là không sửa được **số**, `int* const p` là không đổi được **con trỏ**. Chi tiết ở bài [con trỏ và tham chiếu](#/vi/l/pointers-references).
+
+**Thành viên `const` trong class.** `const int id_;` làm class không gán được nữa, và không [move](#/vi/l/move-semantics) được thành viên đó. Thường chỉ cần để `private` và không viết hàm sửa.
 
 ## 3. constexpr
 
@@ -135,7 +228,7 @@ An 2
 - Với **biến**: giá trị **phải** tính được lúc biên dịch.
 - Với **hàm**: **có thể** chạy lúc biên dịch, nếu đối số là hằng số.
 
-`const` là "không đổi". `constexpr` là "biết trước".
+`const` là "không đổi". `constexpr` là "biết trước". Biết trước thì đương nhiên không đổi, nên biến `constexpr` cũng là `const`. Chiều ngược lại thì không đúng.
 
 ### Cách dùng
 
@@ -162,9 +255,45 @@ int main() {
 120 6 24
 ```
 
+Cùng một hàm `factorial`, ba lần gọi:
+
+| Lời gọi | Chạy lúc nào | Vì sao |
+|---|---|---|
+| `constexpr int a = factorial(5)` | biên dịch | biến `constexpr` **bắt buộc** như vậy |
+| `int table[factorial(3)]` | biên dịch | cỡ mảng phải là hằng số |
+| `factorial(n)` | chạy | `n` là biến thường |
+
 ### Bên dưới
 
 Compiler tự chạy hàm rồi ghi kết quả vào lệnh máy, ví dụ `mov esi, 120`. Lúc chạy không còn vòng lặp nào. Biến `constexpr` thường cũng không cần ô nhớ. Bấm **Xem assembly** ở trên để thấy số 120.
+
+**Một lợi ích ít người nhắc: bắt lỗi UB.** Khi tính lúc biên dịch, compiler **không được phép** cho qua hành vi không xác định. Tràn số, đọc ngoài mảng, chia cho 0 đều thành lỗi biên dịch:
+
+```cpp bad
+constexpr int big = factorial(20);   // lỗi biên dịch: tràn int
+int n = 20;
+int alsoBig = factorial(n);          // biên dịch được, chạy ra số sai
+```
+
+**`if constexpr`** chọn nhánh ngay lúc biên dịch, nhánh kia bị bỏ hẳn. Nó giúp một template xử lý mỗi kiểu một cách:
+
+```cpp run
+#include <iostream>
+#include <string>
+#include <type_traits>
+
+template <class T> std::string text(const T& v) {
+    if constexpr (std::is_arithmetic_v<T>) return std::to_string(v);   // số
+    else return v;                                                     // chuỗi
+}
+
+int main() { std::cout << text(42) << " " << text(std::string("hi")) << "\n"; }
+```
+```output
+42 hi
+```
+
+Dùng `if` thường thì không biên dịch được: với `T = std::string`, dòng `std::to_string(v)` vẫn bị kiểm tra dù không bao giờ chạy tới.
 
 ### Khi nào dùng
 
@@ -184,6 +313,8 @@ Compiler tự chạy hàm rồi ghi kết quả vào lệnh máy, ví dụ `mov 
 
 Cho phép **cùng một định nghĩa xuất hiện ở nhiều file `.cpp`**. Linker giữ lại một bản. Nhờ vậy bạn viết được hàm ngay trong header.
 
+Bình thường C++ có luật: mỗi hàm chỉ được định nghĩa **một lần** trong cả chương trình (*One Definition Rule*, ODR). Header được `#include` vào nhiều file, nên định nghĩa trong đó tự nhiên bị nhân lên. `inline` là lời xin phép: "các bản này giống hệt nhau, giữ một bản thôi".
+
 Tên gọi dễ gây hiểu nhầm: ngày nay nó gần như không liên quan tới việc "chép thân hàm vào chỗ gọi".
 
 ### Cách dùng
@@ -196,6 +327,14 @@ inline int twice(int x) { return 2 * x; }
 inline constexpr int kMax = 100;              // hằng số dùng chung, từ C++17
 ```
 
+Bỏ chữ `inline` đi, từng file vẫn biên dịch bình thường. Lỗi chỉ hiện ra ở bước [link](#/vi/l/build-link), khi hai file gặp nhau:
+
+```text
+multiple definition of `twice(int)'; a.o: first defined here
+```
+
+`#pragma once` không cứu được. Nó chỉ chặn include hai lần **trong cùng một file** `.cpp`, còn ở đây là hai file khác nhau.
+
 ### Bên dưới
 
 ```diagram inline-merge
@@ -206,6 +345,16 @@ inline constexpr int kMax = 100;              // hằng số dùng chung, từ C
 
 Việc chép thân hàm vào chỗ gọi do compiler **tự quyết định** khi bật tối ưu, có hay không có từ khóa `inline`.
 
+**Khác gì với `static`?** Cả hai đều làm hết lỗi link, nhưng theo hai cách:
+
+| | `inline` | `static` ở header |
+|---|---|---|
+| Số bản trong chương trình | **một** | mỗi file `.cpp` một bản riêng |
+| Biến `static` bên trong hàm | dùng chung | mỗi file một biến khác nhau, dễ gây lỗi lạ |
+| Địa chỉ của hàm | giống nhau ở mọi file | khác nhau |
+
+Trong header, chọn `inline`. `static` (hoặc namespace không tên) dành cho thứ chỉ dùng trong một file `.cpp`.
+
 ### Khi nào dùng
 
 - Hàm thường hoặc biến hằng đặt trong header.
@@ -215,7 +364,9 @@ Việc chép thân hàm vào chỗ gọi do compiler **tự quyết định** kh
 
 **Dùng inline để tăng tốc.** Compiler có thể bỏ qua. Muốn nhanh thì bật `-O2` và đo.
 
-**Hai bản inline khác nhau.** Hai file định nghĩa `inline int f()` khác nội dung: linker giữ một bản bất kỳ mà không báo gì. Đây là vi phạm ODR.
+**Hai bản inline khác nhau.** Hai file định nghĩa `inline int f()` khác nội dung: linker giữ một bản bất kỳ mà không báo gì. Đây là vi phạm ODR. Hay gặp khi hai file `.cpp` đều có một `struct Node` viết riêng, trùng tên. Bọc chúng trong namespace không tên.
+
+**Quên `inline` cho hàm template đã chuyên biệt hóa hoàn toàn.** `template <> int f<int>()` là hàm thường, không còn là template, nên đặt trong header thì cần `inline`.
 
 ## 5. Kết hợp và so sánh
 

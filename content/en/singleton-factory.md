@@ -12,6 +12,13 @@ Builder :: Too many parameters that are easy to mix up.
 Prototype :: You must copy an object without knowing its real type.
 ```
 
+Four pictures to remember them by:
+
+- **Singleton**: the company stamp. There is only one, and everybody has to use that one.
+- **Factory**: a drinks counter. You say the name, and the people behind the counter prepare it. You do not need the recipe.
+- **Builder**: the order form for a birthday cake. You fill in named fields, and at the end somebody checks the form before baking.
+- **Prototype**: a key-cutting machine. It does not need to know what lock it is for: hand over a sample and get an identical key.
+
 Take them one at a time. For each pattern, remember the **problem** first and the code second.
 
 ## 1. Singleton
@@ -52,6 +59,13 @@ int main() {
 2: done
 ```
 
+Every part has a reason:
+
+- `static Logger one;` sits **inside the function**, so it is created at the first call, and only once.
+- It returns a **reference**, not a pointer: callers do not have to think about `nullptr` or `delete`.
+- The constructor is `private` and copying is `= delete`: neither `Logger x;` nor `auto x = Logger::instance();` compiles. Without the `= delete` line, the second one would silently create a second logger.
+- The numbers go on, `1` and then `2`: both calls use the same object.
+
 This is the **Meyers** style, the standard way since C++11.
 
 ### Under the hood
@@ -64,9 +78,42 @@ This is the **Meyers** style, the standard way since C++11.
 
 The compiler generates this flag. That is why a local `static` variable is safe when several threads make the first call together.
 
+Note that only the **creation** is safe. If two threads call `write`, then `++count_` is still a [data race](#/en/l/race-mutex). To be used from several threads, `Logger` needs a mutex inside.
+
 ### When to use it
 
-Rarely: a logger, or something tied to a single piece of hardware. If the reason is "handy because I can call it anywhere", **do not use it**: it is a global variable in disguise and hard to replace in tests. Create one object in `main` and pass it down.
+Rarely: a logger, or something tied to a single piece of hardware. If the reason is "handy because I can call it anywhere", **do not use it**: it is a global variable in disguise and hard to replace in tests. Create one object in `main` and pass it down:
+
+```cpp good run
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Logger {  // an ordinary class, not a singleton
+    std::vector<std::string> lines;
+    void write(const std::string& s) { lines.push_back(s); }
+};
+class Order {
+public:
+    // the constructor shows that it needs a Logger
+    explicit Order(Logger& log) : log_(log) {}
+    void pay() { log_.write("paid"); }
+private:
+    Logger& log_;
+};
+
+int main() {
+    Logger log;  // still only one, because main creates only one
+    Order(log).pay();
+    // easy to check in a test
+    std::cout << log.lines.size() << " " << log.lines[0] << "\n";
+}
+```
+```output
+1 paid
+```
+
+With a singleton, `Order` calls `Logger::instance()` somewhere inside a function body. From outside you cannot see it, one test leaves data behind for the next, and you cannot swap in a fake logger. This is the D in [SOLID](#/en/l/solid-patterns).
 
 ### Common mistakes
 
@@ -83,9 +130,9 @@ Logger* get() {
 }
 ```
 
-It is wrong because `p` is not `atomic`. A local `static` is enough.
+It is wrong because `p` is not `atomic`. Another thread may see a non-null `p` **before** the constructor has finished writing its data, and use a half-built object ([the atomics lesson](#/en/l/atomics-memory-order)). A local `static` is enough.
 
-**Using another singleton in a destructor.** `static` objects are destroyed in the reverse of the order in which they were completed, so the one you need may already be dead.
+**Using another singleton in a destructor.** `static` objects are destroyed in the reverse of the order in which they were completed, so the one you need may already be dead. To avoid it, call `Logger::instance()` in the constructor of the class that needs it. The logger is then completed first and destroyed last.
 
 ## 2. Factory
 
@@ -125,6 +172,10 @@ int main() {
 3.14
 ```
 
+- `main` only knows `Shape`. The classes `Circle` and `Square` may live in another file, and `main` does not have to include it.
+- A name that is not in the list gives `nullptr`, so check `if (s)`. If a wrong name is a serious error (a broken configuration), throwing an exception that contains the name makes it easier to find.
+- To add a `Triangle`, only `makeShape` has to change.
+
 ### Under the hood
 
 The function returns a `unique_ptr` because the object is on the **heap**: `Circle` and `Square` differ in size, and the caller does not know which it will be, so it cannot sit on the stack. The `unique_ptr` makes it clear that whoever receives it owns it.
@@ -143,11 +194,15 @@ When there are many kinds, or new ones arrive often, replace the chain of `if` w
 4. A new kind is one more registration line. The factory and the caller do not change.
 ```
 
+A registry is the O in [SOLID](#/en/l/solid-patterns): new kinds arrive as new code. You will write one yourself in the coding practice at the end of the page.
+
 ### Common mistakes
 
-**Returning a raw pointer.** The caller cannot tell whether to `delete` it.
+**Returning a raw pointer.** The caller cannot tell whether to `delete` it. Some forget, others `delete` it twice.
 
-**A base class without a virtual destructor.** Deleting a `Circle` through a `Shape*` is UB.
+**A base class without a virtual destructor.** Deleting a `Circle` through a `Shape*` is UB. Usually the part that belongs to `Circle` is never cleaned up, for example a `std::vector` inside it leaks ([the vtable lesson](#/en/l/virtual-vtable)).
+
+**Using a factory when you already know the kind.** Writing `makeShape("circle")` where `Circle c;` would do trades a compile error for a run-time error: if you mistype `"cirle"`, the compiler cannot tell.
 
 **Self-registration with global variables in a static library.** If nobody refers to that file, the linker drops it and the kind disappears. Register explicitly in a function.
 
@@ -202,6 +257,10 @@ api.dev 5
 host is required
 ```
 
+Compared with `Request("api.dev", 443, true, false, 30)`, the line `RequestBuilder().host("api.dev").timeout(5).build()` reads like a sentence. And if `host` is missing you find out **right where the object is created**, not minutes later when sending fails somewhere else.
+
+`timeout_` has the default value 30, so whoever does not care does not have to mention it.
+
 ### Under the hood
 
 Each function returns `*this` by **reference**, so the whole chain works on one builder without a single copy. The temporary builder lives until the end of the statement, long enough for `build()` to run.
@@ -209,11 +268,58 @@ Each function returns `*this` by **reference**, so the whole chain works on one 
 ### When to use it
 
 - Many optional parameters **and** they must be checked against each other.
-- If you only want names and no checks, C++20 has something shorter: `Request r{.host = "api.dev", .timeout = 5};`.
+- If you only want names and no checks, C++20 has something shorter called *designated initializers*:
+
+```cpp run
+#include <iostream>
+#include <string>
+
+struct Request {
+    std::string host = "localhost";
+    int port = 443;
+    int timeout = 30;
+};
+
+int main() {
+    Request r{.host = "api.dev", .timeout = 5};   // port keeps its default
+    std::cout << r.host << " " << r.port << " " << r.timeout << "\n";
+}
+```
+```output
+api.dev 443 5
+```
+
+The names must appear in **the order of declaration** in the struct. In modern C++ this is all you need in most cases, without any Builder class.
 
 ### Common mistakes
 
-**Returning a copy instead of a reference.** With `RequestBuilder host(...)` and no `&`, values are lost when you call the functions on separate lines.
+**Returning a copy instead of a reference.** All it takes is one missing `&`:
+
+```cpp bad run
+#include <iostream>
+
+class Builder {
+public:
+    // missing &: returns a copy
+    Builder timeout(int s) { timeout_ = s; return *this; }
+    int build() const { return timeout_; }
+private:
+    int timeout_ = 30;
+};
+
+int main() {
+    Builder b;
+    b.timeout(5).timeout(10);          // the 10 goes into a copy and is lost
+    std::cout << b.build() << "\n";
+}
+```
+```output
+5
+```
+
+When everything is written in one line up to `build()`, the bug stays hidden. It only shows when somebody splits the chain into several lines.
+
+**Letting a wrong configuration through.** A Builder whose `build()` checks nothing is just a longer way to write the same thing. Check the **relations** between parameters as well, for example that encryption is only on when there is a certificate.
 
 **Keeping a `string_view` to a temporary string.** The string dies before `build()` runs. Take a `std::string` by value.
 
@@ -256,6 +362,8 @@ int main() {
 circle 5
 ```
 
+Inside `Circle::clone`, `*this` is certainly a `Circle`, so `make_unique<Circle>(*this)` calls the right copy constructor. Each subclass knows how to copy itself, and the virtual call finds that subclass.
+
 ### Under the hood
 
 ```diagram clone-slice
@@ -264,6 +372,30 @@ circle 5
 3. `s->clone()` is a virtual call: it reaches `Circle::clone` and copies the whole object.
 ```
 
+Copy it the wrong way to see the part that is cut off:
+
+```cpp bad run
+#include <iostream>
+#include <memory>
+
+struct Animal {
+    virtual ~Animal() = default;
+    virtual const char* name() const { return "some animal"; }
+};
+struct Cat : Animal { const char* name() const override { return "cat"; } };
+
+int main() {
+    std::unique_ptr<Animal> a = std::make_unique<Cat>();
+    auto b = std::make_unique<Animal>(*a);       // copies only the Animal part
+    std::cout << a->name() << " -> " << b->name() << "\n";
+}
+```
+```output
+cat -> some animal
+```
+
+The copy is no longer a cat. To rule this mistake out, give the base class at least one pure virtual function, because then nobody can create an `Animal` any more.
+
 ### When to use it
 
 - Copying a vector of pointers to a base class, such as a drawing with many shapes.
@@ -271,7 +403,9 @@ circle 5
 
 ### Common mistakes
 
-**A new derived class without its own `clone()`.** If it inherits from a class that already has one, the old version runs and you get back the **parent type**. The compiler does not warn you.
+**A new derived class without its own `clone()`.** If it inherits from a class that already has one, the old version runs and you get back the **parent type**. The compiler does not warn you. One short test per subclass catches it: call `clone()` and compare the `typeid` of the two objects.
+
+**A shallow `clone()`.** The default copy constructor copies raw pointers as they are, so both objects share the same memory. With `std::vector` and `std::string` as members this does not happen ([Rule of Five](#/en/l/copy-rule-of-five)).
 
 ## 5. Putting it together
 
@@ -290,6 +424,11 @@ circle 5
 | Registry | a `map` from names to creators | plugins, frequent new kinds |
 | Factory method | a virtual function that lets derived classes choose the type | frameworks others extend |
 | Abstract factory | an interface that creates a whole **set** of objects | objects that must belong to one family |
+
+**Factory or Builder?** The two are often asked about together:
+
+- A Factory answers "**which kind**?": it produces different classes, usually in one call.
+- A Builder answers "**configured how**?": it produces one class, in several steps.
 
 **Used together.** A registry can hold ready-made **sample objects** instead of creator functions: the Factory finds one by name and the Prototype duplicates it.
 

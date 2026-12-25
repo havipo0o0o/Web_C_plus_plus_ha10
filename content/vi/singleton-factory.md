@@ -12,6 +12,13 @@ Builder :: Quá nhiều tham số, dễ truyền nhầm.
 Prototype :: Cần copy object mà không biết kiểu thật.
 ```
 
+Bốn hình ảnh để nhớ:
+
+- **Singleton**: con dấu của công ty. Chỉ có một cái, ai cần cũng phải dùng đúng cái đó.
+- **Factory**: quầy bán nước. Bạn gọi tên món, người trong quầy lo pha. Bạn không cần biết công thức.
+- **Builder**: phiếu đặt bánh sinh nhật. Điền từng mục có tên, cuối cùng nhân viên xem lại rồi mới làm.
+- **Prototype**: máy photo chìa khóa. Không cần biết ổ khóa loại gì, đưa chìa mẫu là có chìa giống hệt.
+
 Học từng cái một. Với mỗi pattern, hãy nhớ **rắc rối** trước, cách viết sau.
 
 ## 1. Singleton
@@ -52,6 +59,13 @@ int main() {
 2: done
 ```
 
+Từng phần có lý do của nó:
+
+- `static Logger one;` nằm **trong hàm**, nên chỉ được tạo ở lần gọi đầu tiên, và chỉ một lần.
+- Trả về **tham chiếu**, không trả con trỏ: người gọi không phải nghĩ tới `nullptr` hay `delete`.
+- Constructor `private` và copy bị `= delete`: viết `Logger x;` hay `auto x = Logger::instance();` đều không biên dịch được. Quên dòng `= delete` thì câu thứ hai âm thầm tạo ra logger thứ hai.
+- Số đếm chạy tiếp `1`, `2`: hai lời gọi dùng cùng một object.
+
 Đây là kiểu **Meyers**, cách viết chuẩn từ C++11.
 
 ### Bên dưới
@@ -64,9 +78,42 @@ int main() {
 
 Compiler tự sinh cái cờ này. Vì vậy biến `static` cục bộ an toàn khi nhiều thread cùng gọi lần đầu.
 
+Chú ý: chỉ việc **tạo** là an toàn. Hai thread cùng gọi `write` thì `++count_` vẫn là [data race](#/vi/l/race-mutex). Muốn dùng từ nhiều thread, `Logger` phải có mutex bên trong.
+
 ### Khi nào dùng
 
-Rất ít: logger, hoặc thứ gắn với phần cứng duy nhất. Nếu chỉ "tiện vì gọi được ở mọi nơi" thì **đừng dùng**: đó là biến toàn cục trá hình, khó thay khi test. Hãy tạo một object trong `main` rồi truyền xuống.
+Rất ít: logger, hoặc thứ gắn với phần cứng duy nhất. Nếu chỉ "tiện vì gọi được ở mọi nơi" thì **đừng dùng**: đó là biến toàn cục trá hình, khó thay khi test. Hãy tạo một object trong `main` rồi truyền xuống:
+
+```cpp good run
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Logger {  // class bình thường, không phải singleton
+    std::vector<std::string> lines;
+    void write(const std::string& s) { lines.push_back(s); }
+};
+class Order {
+public:
+    // nhìn constructor là biết cần Logger
+    explicit Order(Logger& log) : log_(log) {}
+    void pay() { log_.write("paid"); }
+private:
+    Logger& log_;
+};
+
+int main() {
+    Logger log;  // vẫn chỉ có một, vì main chỉ tạo một
+    Order(log).pay();
+    // test kiểm tra được ngay
+    std::cout << log.lines.size() << " " << log.lines[0] << "\n";
+}
+```
+```output
+1 paid
+```
+
+Với singleton, `Order` gọi `Logger::instance()` ở đâu đó trong thân hàm. Nhìn từ ngoài không biết, test này chạy xong còn để lại dữ liệu cho test sau, và không thay được bằng logger giả. Đây là chữ D trong [SOLID](#/vi/l/solid-patterns).
 
 ### Lỗi hay gặp
 
@@ -83,9 +130,9 @@ Logger* get() {
 }
 ```
 
-Sai vì `p` không phải `atomic`. Dùng `static` cục bộ là đủ.
+Sai vì `p` không phải `atomic`. Thread khác có thể thấy `p` khác null **trước khi** constructor ghi xong dữ liệu, rồi dùng một object dở dang ([bài atomic](#/vi/l/atomics-memory-order)). Dùng `static` cục bộ là đủ.
 
-**Dùng singleton khác trong destructor.** Các object `static` bị hủy theo thứ tự ngược với lúc tạo xong, nên cái bạn cần có thể đã chết.
+**Dùng singleton khác trong destructor.** Các object `static` bị hủy theo thứ tự ngược với lúc tạo xong, nên cái bạn cần có thể đã chết. Cách tránh: gọi `Logger::instance()` ngay trong constructor của class cần nó. Logger được tạo xong trước thì sẽ bị hủy sau.
 
 ## 2. Factory
 
@@ -124,6 +171,10 @@ int main() {
 3.14
 ```
 
+- `main` chỉ biết `Shape`. Hai class `Circle` và `Square` có thể nằm trong file khác, và `main` không cần include.
+- Tên không có trong danh sách thì nhận `nullptr`, nên phải kiểm tra `if (s)`. Nếu tên sai là lỗi nghiêm trọng (cấu hình hỏng), ném exception kèm tên đó sẽ dễ tìm lỗi hơn.
+- Khi thêm `Triangle`, chỉ `makeShape` phải sửa.
+
 ### Bên dưới
 
 Hàm trả về `unique_ptr` vì object nằm trên **heap**: kích thước `Circle` và `Square` khác nhau, nơi gọi không biết trước nên không để trên stack được. `unique_ptr` nói rõ: ai nhận thì người đó sở hữu.
@@ -142,11 +193,15 @@ Khi số loại nhiều hoặc hay thêm, thay chuỗi `if` bằng một `map` t
 4. Thêm loại mới chỉ là đăng ký thêm một dòng. Factory và nơi gọi không phải sửa.
 ```
 
+Registry là chữ O trong [SOLID](#/vi/l/solid-patterns): thêm loại mới bằng code mới. Bạn sẽ tự viết một cái ở phần luyện code cuối trang.
+
 ### Lỗi hay gặp
 
-**Trả về con trỏ thô.** Nơi gọi không biết có phải `delete` không.
+**Trả về con trỏ thô.** Nơi gọi không biết có phải `delete` không. Người thì quên, người thì `delete` hai lần.
 
-**Class cha thiếu destructor ảo.** Xóa `Circle` qua `Shape*` là UB.
+**Class cha thiếu destructor ảo.** Xóa `Circle` qua `Shape*` là UB. Thường thì phần riêng của `Circle` không được dọn, ví dụ một `std::vector` bên trong bị rò rỉ ([bài vtable](#/vi/l/virtual-vtable)).
+
+**Dùng factory khi đã biết loại.** Viết `makeShape("circle")` trong khi có thể viết `Circle c;` là đổi lỗi biên dịch lấy lỗi lúc chạy: gõ nhầm `"cirle"` thì compiler không biết.
 
 **Tự đăng ký bằng biến toàn cục trong static library.** Không ai gọi tới file đó thì linker bỏ luôn, và loại ấy biến mất. Hãy đăng ký tường minh trong một hàm.
 
@@ -201,6 +256,10 @@ api.dev 5
 host is required
 ```
 
+So với `Request("api.dev", 443, true, false, 30)`, dòng `RequestBuilder().host("api.dev").timeout(5).build()` đọc được như một câu. Và nếu thiếu `host`, bạn biết **ngay tại chỗ tạo**, không phải vài phút sau khi gửi thất bại ở một nơi khác.
+
+`timeout_` có giá trị mặc định 30, nên ai không quan tâm thì không cần nhắc tới.
+
 ### Bên dưới
 
 Mỗi hàm trả về `*this` theo **tham chiếu**, nên cả chuỗi lời gọi cùng làm việc trên một builder, không copy lần nào. Builder tạm sống tới hết câu lệnh, đủ lâu để `build()` chạy.
@@ -208,11 +267,58 @@ Mỗi hàm trả về `*this` theo **tham chiếu**, nên cả chuỗi lời g�
 ### Khi nào dùng
 
 - Nhiều tham số tùy chọn **và** cần kiểm tra chúng với nhau.
-- Chỉ cần đặt tên, không cần kiểm tra: C++20 có sẵn cách gọn hơn, `Request r{.host = "api.dev", .timeout = 5};`.
+- Chỉ cần đặt tên, không cần kiểm tra: C++20 có sẵn cách gọn hơn, tên là *designated initializers*:
+
+```cpp run
+#include <iostream>
+#include <string>
+
+struct Request {
+    std::string host = "localhost";
+    int port = 443;
+    int timeout = 30;
+};
+
+int main() {
+    Request r{.host = "api.dev", .timeout = 5};   // port giữ mặc định
+    std::cout << r.host << " " << r.port << " " << r.timeout << "\n";
+}
+```
+```output
+api.dev 443 5
+```
+
+Các tên phải viết **đúng thứ tự khai báo** trong struct. Trong C++ hiện đại, phần lớn trường hợp chỉ cần tới đây, không cần class Builder.
 
 ### Lỗi hay gặp
 
-**Trả về bản copy thay vì tham chiếu.** `RequestBuilder host(...)` thiếu dấu `&`: gọi rời từng dòng thì mất giá trị.
+**Trả về bản copy thay vì tham chiếu.** Chỉ thiếu một dấu `&`:
+
+```cpp bad run
+#include <iostream>
+
+class Builder {
+public:
+    // thiếu &: trả về bản copy
+    Builder timeout(int s) { timeout_ = s; return *this; }
+    int build() const { return timeout_; }
+private:
+    int timeout_ = 30;
+};
+
+int main() {
+    Builder b;
+    b.timeout(5).timeout(10);          // 10 được ghi vào bản copy rồi mất
+    std::cout << b.build() << "\n";
+}
+```
+```output
+5
+```
+
+Khi viết liền một dòng tới `build()`, lỗi này không lộ ra. Nó chỉ lộ khi có người tách ra nhiều dòng.
+
+**Để lọt cấu hình sai.** Builder mà `build()` không kiểm tra gì thì chỉ là cách viết dài hơn. Kiểm tra cả **quan hệ** giữa các tham số, ví dụ bật mã hóa thì phải có chứng chỉ.
 
 **Giữ `string_view` tới chuỗi tạm.** Chuỗi chết trước khi `build()` chạy. Hãy nhận `std::string` theo giá trị.
 
@@ -255,6 +361,8 @@ int main() {
 circle 5
 ```
 
+Bên trong `Circle::clone`, `*this` chắc chắn là `Circle`, nên `make_unique<Circle>(*this)` gọi đúng copy constructor của `Circle`. Mỗi class con tự biết cách copy mình, và lời gọi ảo tìm đúng class con đó.
+
 ### Bên dưới
 
 ```diagram clone-slice
@@ -263,6 +371,30 @@ circle 5
 3. `s->clone()` là lời gọi ảo: vào đúng `Circle::clone`, copy đủ cả object.
 ```
 
+Thử copy sai cách để thấy phần bị cắt:
+
+```cpp bad run
+#include <iostream>
+#include <memory>
+
+struct Animal {
+    virtual ~Animal() = default;
+    virtual const char* name() const { return "some animal"; }
+};
+struct Cat : Animal { const char* name() const override { return "cat"; } };
+
+int main() {
+    std::unique_ptr<Animal> a = std::make_unique<Cat>();
+    auto b = std::make_unique<Animal>(*a);       // chỉ copy phần Animal
+    std::cout << a->name() << " -> " << b->name() << "\n";
+}
+```
+```output
+cat -> some animal
+```
+
+Bản copy không còn là mèo. Để cấm hẳn lỗi này, cho class cha có ít nhất một hàm thuần ảo, vì khi đó không ai tạo được `Animal` nữa.
+
 ### Khi nào dùng
 
 - Copy một vector các con trỏ tới class cha, như bản vẽ có nhiều hình.
@@ -270,7 +402,9 @@ circle 5
 
 ### Lỗi hay gặp
 
-**Class con mới quên viết `clone()`.** Nếu nó kế thừa từ một class đã có `clone()`, bản cũ chạy và bạn nhận về **kiểu cha**. Compiler không báo.
+**Class con mới quên viết `clone()`.** Nếu nó kế thừa từ một class đã có `clone()`, bản cũ chạy và bạn nhận về **kiểu cha**. Compiler không báo. Một test ngắn cho mỗi class con là đủ bắt: `clone()` xong so sánh `typeid` của hai object.
+
+**`clone()` copy nông.** Copy constructor mặc định chép nguyên con trỏ thô, nên hai object dùng chung một vùng nhớ. Dùng `std::vector`, `std::string` làm thành viên thì không gặp chuyện này ([Rule of Five](#/vi/l/copy-rule-of-five)).
 
 ## 5. Kết hợp và so sánh
 
@@ -289,6 +423,11 @@ circle 5
 | Registry | `map` từ tên sang hàm tạo | plugin, hay thêm loại |
 | Factory method | hàm ảo để class con chọn kiểu | framework cho người khác mở rộng |
 | Abstract factory | giao diện tạo cả một **bộ** object | các object phải cùng một họ |
+
+**Factory hay Builder?** Hai cái hay bị hỏi cùng nhau:
+
+- Factory trả lời "**loại nào**?": cho ra các class khác nhau, thường chỉ một lời gọi.
+- Builder trả lời "**cấu hình thế nào**?": cho ra cùng một class, qua nhiều bước.
 
 **Dùng chung với nhau.** Registry có thể giữ sẵn **object mẫu** thay cho hàm tạo: Factory tìm theo tên, Prototype nhân bản.
 
