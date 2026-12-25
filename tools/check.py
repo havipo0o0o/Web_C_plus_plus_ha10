@@ -177,11 +177,14 @@ def main():
     for t in ready: structure(t, ids, ex_ids)
     secrets(); write_index(ready)
     J = [] if "--offline" in sys.argv else [j for t in ready if not args or t in args for j in jobs(t)]
+    # bản vi và en của một đoạn code chỉ khác chú thích: chạy một lần, kết quả tính cho cả hai
+    once = {}
+    for j in J: once.setdefault(tuple(re.sub(r"\s*//.*|\n(?=\s*\n)", "", x).strip() if i == 2 and j[0] == "sample" else x for i, x in enumerate(j) if i != 1), j)
     with ThreadPoolExecutor(JOBS) as p:
-        for r in p.map(one, J):
+        for r in p.map(one, once.values()):
             if r: bad(r)
     for x in problems: print("LỖI", x)
-    print(f"{len(ready)} chủ đề, {len(J)} lần chạy code, {len(problems)} lỗi, {time.time() - t0:.0f} giây")
+    print(f"{len(ready)} chủ đề, {len(J)} đoạn code ({len(once)} lần chạy), {len(problems)} lỗi, {time.time() - t0:.0f} giây")
     sys.exit(bool(problems))
 
 if __name__ == "__main__": main()

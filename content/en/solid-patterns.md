@@ -1,17 +1,441 @@
 # SOLID
-@hook Everybody can recite the five names. Interviewers believe you only when you can point at code that breaks a principle, say what it costs, and fix it. This lesson goes through each one in that order, and also says when not to bother.
+@hook Everybody can recite the five names. Interviewers only believe you when you can point at code that breaks a rule, say what goes wrong, and fix it. This lesson takes each principle in exactly that order, and also says when not to apply it.
 
-## 1. Definition and how it works
+## Overview
 
-**SOLID** is five principles with one goal: when a requirement changes, as few places as possible need editing.
+Code usually works fine the first time. The trouble comes later: the boss wants a new payment method, the customer wants a new invoice layout. You edit one place, and three others break.
 
-| Letter | Principle | In plain words | Sign that it is broken |
+Think of the wiring in a house. If the fan is **welded** into the wall, replacing it means breaking the wall. If there is a **socket**, you unplug it and plug in a new one. SOLID is five pieces of advice about where to put the sockets in your code, so that when requirements change, **as few places as possible have to be edited**.
+
+```map
+S: one reason to change :: Each class serves one group of people.
+O: add without editing :: New features live in new code.
+L: subclasses keep the promise :: Swap the base for a subclass and nobody is surprised.
+I: small interfaces :: Nobody has to accept what they do not use.
+D: depend on interfaces :: The important part is not tied to details.
+```
+
+In this lesson an **interface** is a class with only pure virtual functions: it says "what can be done" and not "how". If virtual functions are new to you, read [Virtual and vtable](#/en/l/virtual-vtable) first.
+
+## 1. S: one reason to change
+
+### What it is
+
+Full name: **Single Responsibility Principle**. A class should have only **one reason to be edited**.
+
+"One responsibility" does not mean one function per class. The right question is: **who will ask for changes to this class?**
+
+The `Invoice` class below has three groups of people who all want to edit it:
+
+```cpp bad
+class Invoice {
+public:
+    void add(std::string name, int price, int count);
+    int total() const;            // tax rules: decided by accounting
+    void print() const;           // layout: decided by the UI team
+    void saveToMySql() const;     // storage: decided by the infra team
+};
+```
+
+The damage is easy to see: the UI team changes the layout and accidentally breaks the tax rules. Or you only want to test the sum, and you need the MySQL library just to compile.
+
+### How to use it
+
+Split by **who asks for the change**: data in one place, the calculation in another, the layout in a third.
+
+```cpp good run
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Line { std::string name; int price, count; };
+struct Invoice { std::vector<Line> lines; };      // only holds data
+
+int total(const Invoice& inv, int taxPercent) {   // only computes
+    int sum = 0;
+    for (const Line& l : inv.lines) sum += l.price * l.count;
+    return sum + sum * taxPercent / 100;
+}
+
+void print(std::ostream& out, const Invoice& inv, int money) {  // only shows
+    for (const Line& l : inv.lines) out << l.name << " x" << l.count << "\n";
+    out << "total " << money << "\n";
+}
+
+int main() {
+    Invoice inv{{{"pen", 10, 3}, {"book", 70, 1}}};
+    print(std::cout, inv, total(inv, 10));
+}
+```
+```output
+pen x3
+book x1
+total 110
+```
+
+Two things got better:
+
+- `total` can be tested in one line: pass an invoice, compare the number. No screen, no database.
+- `print` takes a `std::ostream&`, so it can write to the screen, a file or a string without any edit.
+
+Notice that no class was added here, just two plain functions. In C++, separating responsibilities does not have to mean creating classes.
+
+### When to use it
+
+Signs that it is time to split:
+
+| Sign | Example |
+|---|---|
+| the class name contains "And", "Manager", "Utils" | `UserAndOrderManager` |
+| functions fall into groups, each using only some of the members | the top half uses `socket_`, the bottom half uses `font_` |
+| testing something small needs a lot of setup | adding up a total needs a database |
+| two people doing unrelated work keep editing one file | merge conflicts every week |
+
+### Common mistakes
+
+**Judging by line count.** A 1000-line parser with a single reason to change is fine. Length is only a hint to take a closer look.
+
+**Splitting too finely.** If following one flow means opening ten files of five lines each, it is harder to read than before. Things that **always change together** belong together.
+
+**Splitting the code but not the data.** Three classes all hold a pointer to one giant struct and edit it freely. It looks separated, but it is still one lump.
+
+## 2. O: add without editing
+
+### What it is
+
+Full name: **Open/Closed Principle**. Code should be **open** to new features and **closed** to edits of the part that already works.
+
+It sounds like a contradiction, but a wall socket does exactly that: you can plug in a new device without rebuilding the socket.
+
+The clearest sign of a violation is the same `switch` on a kind appearing in **several places**:
+
+```cpp bad
+void send(Kind k, const std::string& msg) {
+    switch (k) { case Kind::Email: /*...*/ break; case Kind::Sms: /*...*/ break; }
+}
+int cost(Kind k) {
+    switch (k) { case Kind::Email: return 0; case Kind::Sms: return 300; }
+    return 0;
+}
+// adding Kind::Chat: find and edit every switch, miss one and you have a bug
+```
+
+### How to use it
+
+Collect whatever **differs between the kinds** into one interface. Each kind is a class.
+
+```cpp good run
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Channel {                                  // the extension point
+    virtual ~Channel() = default;
+    virtual void send(const std::string& msg) const = 0;
+    virtual int cost() const = 0;
+};
+struct Email : Channel {
+    void send(const std::string& m) const override { std::cout << "email: " << m << "\n"; }
+    int cost() const override { return 0; }
+};
+struct Sms : Channel {
+    void send(const std::string& m) const override { std::cout << "sms: " << m << "\n"; }
+    int cost() const override { return 300; }
+};
+
+// This function does not know which kinds exist
+int announce(const std::vector<std::unique_ptr<Channel>>& all, const std::string& msg) {
+    int money = 0;
+    for (const auto& c : all) { c->send(msg); money += c->cost(); }
+    return money;
+}
+
+struct Chat : Channel {  // added later, announce() untouched
+    void send(const std::string& m) const override { std::cout << "chat: " << m << "\n"; }
+    int cost() const override { return 10; }
+};
+
+int main() {
+    std::vector<std::unique_ptr<Channel>> all;
+    all.push_back(std::make_unique<Email>());
+    all.push_back(std::make_unique<Sms>());
+    all.push_back(std::make_unique<Chat>());
+    int money = announce(all, "sale today");
+    std::cout << "cost " << money << "\n";
+}
+```
+```output
+email: sale today
+sms: sale today
+chat: sale today
+cost 310
+```
+
+`Chat` was born after `announce`, and yet `announce` can use it. If `Chat` forgets to write `cost()`, the compiler complains right at `make_unique<Chat>()`, because a class with a pure virtual function left cannot be created. Unlike with `switch`, you no longer have to remember whether you edited every place.
+
+The only place that must know the name `Chat` is the one that **creates** it. Gathering creation in one spot is the topic of [Singleton and Factory](#/en/l/singleton-factory).
+
+### Under the hood
+
+Virtual functions are open in **one direction** only. Look at this table: rows are kinds, columns are operations.
+
+| | `send` | `cost` | add an operation `retry`? |
 |---|---|---|---|
-| **S** | Single responsibility | each class has one reason to change | "Manager" or "And" in the name, or a UI change that touches billing |
-| **O** | Open/closed | add features with new code, touching little old code | the same `switch` on a type in many places |
-| **L** | Liskov substitution | a derived class replaces its base without breaking promises | a derived class throws "not supported", callers need `dynamic_cast` |
-| **I** | Interface segregation | several small interfaces beat one big one | a class has to write empty functions |
-| **D** | Dependency inversion | depend on interfaces, not on concrete classes | no test runs without a real database or network |
+| Email | yes | yes | must be edited |
+| Sms | yes | yes | must be edited |
+| Chat (new) | one new class | that same class | |
+
+- With virtual functions, adding a **row** is easy (one new class), while adding a **column** means editing every class.
+- With `switch` or `std::variant` it is the reverse: adding a **column** is easy (one new function), while adding a **row** means editing every function.
+
+No design is closed to every change. You are **choosing the one direction** that changes most often, and opening the code in that direction.
+
+### When to use it
+
+- New **kinds** arrive often: virtual functions.
+- Fixed kinds, new **operations** arrive often: an `enum class` with `switch`, or [`std::variant`](#/en/l/strategy-state-visitor). The compiler can point out a case you forgot.
+- Only one `switch`, in one place, rarely changed: **leave it alone**. It is the shortest and easiest to read.
+
+### Common mistakes
+
+**Reading it as "never touch old code".** Fixing bugs and simplifying old code is still your job. The principle is only about how to **add new variants**.
+
+**Preparing extension points for everything.** You guess there will be many databases, and the real request turns out to be many currencies. Guessing the wrong direction costs effort and makes the code harder to read. Wait until you edit in the same direction for the second or third time, then split.
+
+**Having an interface but still asking for the type.** If `announce` contains `if (dynamic_cast<Sms*>(...))`, it has to know every kind again. That difference should become a function in the interface.
+
+## 3. L: subclasses keep the promise
+
+### What it is
+
+Full name: **Liskov Substitution Principle**, after the computer scientist Barbara Liskov. Wherever the base class works, you must be able to **put a subclass in its place** and the program stays correct.
+
+A base class is like a **contract**. You hire a painter under the contract "finished within the day". The company may send somebody else, as long as that person also finishes within the day. A replacement who says "I only paint when it is sunny" breaks the contract.
+
+A contract has three parts. A subclass **must not demand more** and **must not guarantee less**:
+
+| Part | The base promises | A subclass breaks it when |
+|---|---|---|
+| Input | any amount up to the balance is accepted | it only accepts multiples of 100 |
+| Result | after a withdrawal the balance goes down | it throws "not supported", or does nothing |
+| Always true | the balance is never negative | it allows negative values |
+
+### How to use it
+
+A fixed-term deposit "is an" account too, so inheritance feels natural:
+
+```cpp bad run
+#include <iostream>
+#include <stdexcept>
+
+class Account {
+public:
+    explicit Account(int money) : money_(money) {}
+    virtual ~Account() = default;
+    // Promise: if amount <= balance(), it always works
+    virtual void withdraw(int amount) { money_ -= amount; }
+    int balance() const { return money_; }
+private:
+    int money_;
+};
+class FixedDeposit : public Account {             // locked savings
+public:
+    using Account::Account;
+    void withdraw(int) override { throw std::logic_error("locked until June"); }
+};
+
+void payBill(Account& a, int bill) {              // trusts Account's promise
+    if (a.balance() >= bill) a.withdraw(bill);
+}
+
+int main() {
+    Account normal(500);
+    payBill(normal, 200);
+    std::cout << normal.balance() << "\n";
+    FixedDeposit locked(500);
+    try { payBill(locked, 200); }
+    catch (const std::exception& e) { std::cout << "error: " << e.what() << "\n"; }
+}
+```
+```output
+300
+error: locked until June
+```
+
+`payBill` does nothing wrong. It checks the balance exactly as promised and still gets an exception. The fault is in `FixedDeposit`: it claims to be an `Account` but cannot do what `Account` promises.
+
+The fix: promise only what **every** subclass can do. The ability to withdraw becomes its own interface.
+
+```cpp good run
+#include <iostream>
+
+struct Account {                                  // every account has a balance
+    virtual ~Account() = default;
+    virtual int balance() const = 0;
+};
+struct Withdrawable : Account {                   // only for those that allow it
+    virtual void withdraw(int amount) = 0;
+};
+class Checking : public Withdrawable {
+public:
+    explicit Checking(int m) : money_(m) {}
+    int balance() const override { return money_; }
+    void withdraw(int amount) override { money_ -= amount; }
+private:
+    int money_;
+};
+class FixedDeposit : public Account {
+public:
+    explicit FixedDeposit(int m) : money_(m) {}
+    int balance() const override { return money_; }
+private:
+    int money_;
+};
+
+void payBill(Withdrawable& a, int bill) {
+    if (a.balance() >= bill) a.withdraw(bill);
+}
+
+int main() {
+    Checking c(500);
+    FixedDeposit f(500);
+    payBill(c, 200);
+    // does not compile: exactly what we want
+    std::cout << c.balance() + f.balance() << "\n";
+}
+```
+```output
+800
+```
+
+The runtime error turned into a **compile-time error**. That is the reward when an interface tells the truth.
+
+### Under the hood
+
+The compiler only checks the **signature**: name, parameters, return type. It cannot read the promise "always works". That is why Liskov violations compile cleanly, without a single warning, and only show up at run time.
+
+A few parts of the contract can be checked by the compiler, so write them down in code:
+
+- `noexcept` on the base function: the override must be `noexcept` too, or it is an error.
+- `const`: if the base function is `const`, the override must be `const` as well.
+- Return type: a subclass may return something **more specific** (`Circle*` instead of `Shape*`), never something wider.
+
+For the rest, write **one shared set of tests** for the interface and run it against every subclass. A class that fails them cannot stand in for the base.
+
+### Common mistakes
+
+**Inheriting because it "is a" in real life.** A square is a rectangle in mathematics. In code, if `Rectangle` lets you change each side separately, `Square` cannot keep that promise. This classic example is in the coding practice at the end of the page.
+
+**A subclass that throws "not supported" or has an empty body.** An empty body is even worse: the caller believes the work is done. It is a sign that the interface promises too much, so split it.
+
+**Callers that must ask "which kind are you?".** `if (dynamic_cast<Penguin*>(bird))` pops up everywhere because penguins cannot fly. Make flying a separate interface that only flying birds implement.
+
+## 4. I: small interfaces
+
+### What it is
+
+Full name: **Interface Segregation Principle**. Several small interfaces are better than one big one. **Nobody should depend on functions they do not use.**
+
+Think of a TV remote with 60 buttons, when your grandparents only need power, channel and volume. Give them a three-button remote and there is nothing to press by mistake.
+
+```cpp bad
+struct Machine {
+    virtual ~Machine() = default;
+    virtual void print(const Doc&) = 0;
+    virtual Doc scan() = 0;
+    virtual void fax(const Doc&) = 0;
+};
+class CheapPrinter : public Machine {
+    void print(const Doc& d) override { /*...*/ }
+    // forced to write it
+    Doc scan() override { throw std::logic_error("no scanner"); }
+    void fax(const Doc&) override {}  // silent, even worse
+};
+```
+
+An interface that is too big leads straight to the Liskov violation of the previous section: the subclass cannot do everything, so it has to lie.
+
+### How to use it
+
+Split by **groups of work that a user needs**. A C++ class can inherit from several interfaces, so you lose nothing by splitting.
+
+```cpp good run
+#include <iostream>
+#include <string>
+
+struct Printer { virtual ~Printer() = default; virtual void print(const std::string&) = 0; };
+struct Scanner { virtual ~Scanner() = default; virtual std::string scan() = 0; };
+
+class CheapPrinter : public Printer {
+public:
+    void print(const std::string& s) override { std::cout << "[" << s << "]\n"; }
+};
+class OfficeMachine : public Printer, public Scanner {
+public:
+    void print(const std::string& s) override { std::cout << "<" << s << ">\n"; }
+    std::string scan() override { return "contract"; }
+};
+
+void printReport(Printer& p) { p.print("report"); }  // only needs printing
+void copyPage(Scanner& s, Printer& p) { p.print(s.scan()); } // needs both
+
+int main() {
+    CheapPrinter cheap;
+    OfficeMachine office;
+    printReport(cheap);
+    printReport(office);
+    copyPage(office, cheap);                      // scan here, print there
+}
+```
+```output
+[report]
+<report>
+[contract]
+```
+
+The last line is a benefit nobody planned: since `copyPage` takes two separate interfaces, you can pair one machine's scanner with another machine's printer. With one big `Machine` interface that idea would not even come up.
+
+### Under the hood
+
+**A benefit specific to C++: less recompiling.** Every file that includes `machine.h` is recompiled when that header changes. Add `staple()` to a big interface and the whole project rebuilds, even the parts that only print. With small interfaces only the users of that part rebuild.
+
+**The price:** every interface adds one vtable pointer to the object. On a 64-bit machine:
+
+```cpp run
+#include <iostream>
+struct A { virtual ~A() = default; virtual void a() = 0; };
+struct B { virtual ~B() = default; virtual void b() = 0; };
+struct C { virtual ~C() = default; virtual void c() = 0; };
+struct All : A, B, C { void a() override {} void b() override {} void c() override {} };
+
+int main() { std::cout << sizeof(All) / sizeof(void*) << " vtable pointers\n"; }
+```
+```output
+3 vtable pointers
+```
+
+That is 24 bytes per object. For a printer it does not matter. For ten million pixels it does.
+
+### When to use it
+
+- The user needs only **one** function: skip the interface and take a [`std::function`](#/en/l/lambda-function) or a template parameter.
+- Several functions are **always used together**, such as `open`, `read`, `close`: keep them in one interface.
+- Some users only read and others read and write: split into `Reader` and `Writer`. The signature alone then tells you whether a function can modify the data.
+
+### Common mistakes
+
+**Letting the provider define the interface.** The MySQL class has 100 features, so the interface gets 100 functions. Do the opposite: look at what the **user** needs. If it needs to store an order, the interface only has `save`.
+
+**One interface per function, everywhere.** A function then takes five interface parameters to do one job. If those five always travel together, they are one thing.
+
+**Forgetting the virtual destructor in each interface.** Any of them could be the type of the pointer you `delete` through, so each one needs `virtual ~X() = default;`.
+
+## 5. D: depend on interfaces
+
+### What it is
+
+Full name: **Dependency Inversion Principle**. The important part of a program (the business rules) should not depend directly on details (MySQL, the network, the clock). **Both depend on an interface instead.**
 
 ```diagram dependency-inversion
 1. `OrderService` creates its own `MySqlStore`: changing or testing it means editing it.
@@ -20,151 +444,242 @@
 4. In tests, pass a fake. `OrderService` does not know and does not change.
 ```
 
-### S: one reason to change
+The word "inversion" is in picture 2. Before, the arrow went from the important part down to the detail. Afterwards it is `MySqlStore` that has to follow the interface set by `OrderService`.
 
-"One responsibility" does not mean one function. Ask: **who will request changes to this class?** If accounting wants a new tax rule, the UI team wants a new print layout, and both edit the same `Invoice` class, it has two reasons to change. Split the calculation from the printing.
+Three terms that are often mixed up:
 
-### O: a new type without touching the caller
+| | Dependency **inversion** | Dependency **injection** | Service **locator** |
+|---|---|---|---|
+| What it is | a principle | a technique: hand dependencies in from outside | ask one global place for them |
+| In short | depend on an interface | receive it through the constructor | fetch it inside the function body |
+| Does the signature show what the class needs | | yes | no, it is hidden |
+| Testing | | easy | global state must be set up |
 
-```cpp run
+### How to use it
+
+```cpp good run
 #include <iostream>
-#include <memory>
+#include <string>
 #include <vector>
 
-struct Discount {                                 // the extension point
-    virtual ~Discount() = default;
-    virtual double apply(double price) const = 0;
-};
-struct Percent : Discount {
-    double p;
-    explicit Percent(double x) : p(x) {}
-    double apply(double price) const override { return price * (1 - p / 100); }
-};
-struct Fixed : Discount {                         // added later, total() is untouched
-    double amount;
-    explicit Fixed(double x) : amount(x) {}
-    double apply(double price) const override { return price > amount ? price - amount : 0; }
+struct Store {  // defined by the side that USES it
+    virtual ~Store() = default;
+    virtual bool save(const std::string& order) = 0;
 };
 
-double total(double price, const std::vector<std::unique_ptr<Discount>>& rules) {
-    for (const auto& r : rules) price = r->apply(price);
-    return price;
-}
+class OrderService {
+public:
+    explicit OrderService(Store& s) : store_(s) {}      // handed in from outside
+    std::string place(const std::string& item) {
+        if (item.empty()) return "nothing to buy";
+        return store_.save(item) ? "ok" : "please try again";
+    }
+private:
+    Store& store_;
+};
+
+struct FakeStore : Store {                        // a fake for tests
+    bool online = true;
+    std::vector<std::string> saved;
+    bool save(const std::string& o) override {
+        if (online) saved.push_back(o);
+        return online;
+    }
+};
 
 int main() {
-    std::vector<std::unique_ptr<Discount>> rules;
-    rules.push_back(std::make_unique<Percent>(10));
-    rules.push_back(std::make_unique<Fixed>(15));
-    std::cout << total(200, rules) << "\n";       // 200 -> 180 -> 165
+    FakeStore store;                              // created first, destroyed last
+    OrderService service(store);
+    std::cout << service.place("book") << ", saved " << store.saved.size() << "\n";
+    store.online = false;                         // pretend the network is down
+    std::cout << service.place("pen") << ", saved " << store.saved.size() << "\n";
+    std::cout << service.place("") << "\n";
 }
 ```
 ```output
-165
+ok, saved 1
+please try again, saved 1
+nothing to buy
 ```
 
-No class is closed against every change. You pick the **one direction** that changes most and open that.
+The second line is the hardest thing to do with a real database: how do you make it **lose the connection at the right moment**? With a fake you change one variable. The test runs in a few milliseconds and needs nothing installed.
 
-### L: a contract, not geometry
-
-A base class promises three things: what it needs as input, what it delivers, and what is always true about the object. A derived class **must not demand more, nor guarantee less**.
+**Databases are not the only dependency.** The system clock, random numbers, files, the network and environment variables are dependencies as well, because they make the result different every time. When you need just one behaviour, `std::function` is enough:
 
 ```cpp run
+#include <functional>
 #include <iostream>
+#include <utility>
 
-struct Rectangle {
-    virtual ~Rectangle() = default;
-    virtual void setWidth(int w) { w_ = w; }
-    virtual void setHeight(int h) { h_ = h; }
-    int area() const { return w_ * h_; }
-protected:
-    int w_ = 0, h_ = 0;
+class Game {
+public:
+    explicit Game(std::function<int()> roll) : roll_(std::move(roll)) {}
+    const char* play() { return roll_() + roll_() >= 10 ? "win" : "lose"; }
+private:
+    std::function<int()> roll_;                   // the dice: real or fake
 };
-struct Square : Rectangle {                       // keeps both sides equal
-    void setWidth(int w) override { w_ = h_ = w; }
-    void setHeight(int h) override { w_ = h_ = h; }
-};
-
-int stretch(Rectangle& r) {                       // relies on independent sides
-    r.setWidth(5);
-    r.setHeight(4);
-    return r.area();
-}
 
 int main() {
-    Rectangle r;
-    Square s;
-    std::cout << stretch(r) << " " << stretch(s) << "\n";
+    Game lucky([] { return 6; });
+    Game unlucky([] { return 1; });
+    std::cout << lucky.play() << " " << unlucky.play() << "\n";
 }
 ```
 ```output
-20 16
+win lose
 ```
 
-It all compiles without a warning. The compiler checks **signatures**, not **promises**.
+In production you pass a lambda that uses `std::mt19937`. In a test you decide what the dice show.
 
-### I and D: the interface belongs to the user
+### Under the hood
 
-An interface should be defined by **the side that needs it**, with only the functions that side needs. `OrderService` needs exactly one function, `save`, so `Store` has only `save`, even though MySQL can do a hundred other things. The fake used in tests is then a few lines long.
+Choose how to pass a dependency by **when** the real type is known:
 
-### Under the hood: the price
+| Passed as | Good when | The price |
+|---|---|---|
+| a virtual interface | chosen at run time, fakes needed in tests | each call goes through the vtable and is usually not inlined |
+| a template parameter | known at compile time, hot loops | code lives in headers, slower builds |
+| `std::function` | only one behaviour is needed | may allocate on the heap when the capture is large |
 
-- Each virtual interface adds a vtable pointer (8 bytes on a 64-bit machine) to every object, and an indirect call that usually cannot be inlined.
-- Each extra layer is one more file for the reader to open.
-- Dependency inversion makes **builds faster**: the user includes only the interface, so changing `MySqlStore` does not recompile it.
+Choose how to hold it by **who owns it**: a reference if somebody else owns it and it lives longer, a `unique_ptr` if this class owns it, a `shared_ptr` only when it is really shared ([the smart pointer lesson](#/en/l/smart-pointers)).
 
-When the type is known at compile time, you can invert the dependency with a template (`template <class Store>`) and pay no virtual call.
+The build benefit: the file with `OrderService` only includes `store.h`. Edit the inside of `MySqlStore` and that file is not recompiled, nor does it need the MySQL headers.
 
-## 2. Usage and pitfalls
+### Common mistakes
 
-- Start with simple code. When you edit it for the **second or third time** in the same direction, split it.
-- Pass dependencies through the **constructor**: the signature shows what the class needs, and a constructed object is ready to use.
-- Choose how to hold them: a reference if someone else owns it and it lives longer, a `unique_ptr` if this class owns it, a `shared_ptr` only for real sharing.
-
-### Mistake 1: creating dependencies inside a function
+**Creating the dependency inside the function body.**
 
 ```cpp bad
 void OrderService::place(const Order& o) {
-    MySqlStore store("prod-db:3306");             // cannot be replaced in tests
-    if (std::time(nullptr) % 86400 < 3600) return;   // depends on the real clock
+    MySqlStore store("prod-db:3306");             // cannot be replaced in a test
     store.save(o);
 }
 ```
 
-The clock, random numbers, files and the network are all dependencies. Pass them in just like the database.
+The signature says nothing about needing a database. People find out when a test hangs because it cannot connect.
 
-### Mistake 2: a reference to a dead dependency
+**The dependency dies before its user.** If a class holds a `Store&`, the `Store` must live longer. Otherwise:
 
-The class holds a `Store&` but the `Store` is destroyed first: use-after-free. In `main`, declare the dependency **first** and its user **after**, because local variables are destroyed in reverse order.
+```cpp bad run asan expect=AddressSanitizer
+#include <iostream>
+#include <memory>
 
-### Mistake 3: an interface for a single class
+struct Store { int count = 0; virtual ~Store() = default; virtual void save() { ++count; } };
+struct Service { Store& store; void place() { store.save(); } };
 
-`IUserService` has only `UserService`, no test replaces it and nobody plans to. That is an extra file that buys nothing.
+int main() {
+    auto store = std::make_unique<Store>();
+    Service service{*store};
+    store.reset();                                // the Store dies first
+    service.place();                              // calls into freed memory
+}
+```
 
-### Mistake 4: reading O as "never touch old code"
+In `main`, declare the dependency **first** and its user **after**. Local variables are destroyed in reverse order, so the user always dies first.
 
-Fixing bugs and simplifying old code is still part of the job. The principle is about how you **add new variants**.
+**An interface for exactly one class.** `IUserService` has a single `UserService`, no test replaces it, and nobody plans to. That is one more file to read and nothing gained.
 
-## 3. Comparison
+## 6. Putting it together
 
-| | Dependency inversion | Dependency injection | Service locator |
+### The five side by side
+
+| Letter | The question to ask | Sign of a violation | The usual fix |
 |---|---|---|---|
-| What it is | a principle | the technique of passing things in | asking a global place for them |
-| Dependencies | point at an interface | visible in the constructor | hidden in function bodies |
-| Testing | easy | easy | global state must be rebuilt |
+| **S** | who will ask for changes to this class? | several groups of people, one file | split by who asks |
+| **O** | how many places change for a new kind? | the same `switch` in many places | virtual functions, or `variant` |
+| **L** | does swapping in a subclass surprise anyone? | "not supported", `dynamic_cast` | promise less, split the ability |
+| **I** | does anyone receive functions they do not use? | empty functions just to compile | cut it up by user |
+| **D** | can I test it without the real thing? | `new` or a connection inside the body | take an interface in the constructor |
+
+### All five in one program
+
+A temperature monitor: read a sensor, raise an alert when it is too hot.
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Sensor { virtual ~Sensor() = default; virtual int read() = 0; };  // I
+// I
+struct Alert { virtual ~Alert() = default; virtual void raise(int temp) = 0; };
+
+class Monitor {                                   // S: only decides when to alert
+public:
+    Monitor(Sensor& s, std::vector<std::unique_ptr<Alert>> a, int limit)  // D
+        : sensor_(s), alerts_(std::move(a)), limit_(limit) {}
+    void tick() {
+        int t = sensor_.read();
+        if (t <= limit_) return;
+        for (auto& a : alerts_) a->raise(t);      // L: same call for every kind
+    }
+private:
+    Sensor& sensor_;
+    std::vector<std::unique_ptr<Alert>> alerts_;
+    int limit_;
+};
+
+struct FakeSensor : Sensor {                      // replays fixed numbers
+    std::vector<int> values;
+    std::size_t next = 0;
+    explicit FakeSensor(std::vector<int> v) : values(std::move(v)) {}
+    int read() override { return values[next++]; }
+};
+struct Siren : Alert { void raise(int) override { std::cout << "siren!\n"; } };
+struct Log : Alert {  // O: a new kind, Monitor untouched
+    void raise(int t) override { std::cout << "log: " << t << " degrees\n"; }
+};
+
+int main() {
+    FakeSensor sensor({25, 90, 30});
+    std::vector<std::unique_ptr<Alert>> alerts;
+    alerts.push_back(std::make_unique<Siren>());
+    alerts.push_back(std::make_unique<Log>());
+    Monitor m(sensor, std::move(alerts), 80);
+    for (int i = 0; i < 3; ++i) m.tick();
+}
+```
+```output
+siren!
+log: 90 degrees
+```
+
+There are three readings, and only the 90 passes the limit of 80, so there is one round of alerts. You just checked the "too hot" case without heating up any sensor.
+
+### Inheritance or composition
+
+"Prefer *composition* over *inheritance*" often comes along with SOLID:
 
 | | Inheritance | Composition |
 |---|---|---|
-| Relationship | is a | has a |
-| Coupling | tight, fixed at compile time | loose, can change at run time |
-| Use when | you need polymorphism and can keep the base's promises | everything else |
+| Relation | "is a" | "has a" |
+| Coupling | tight, the subclass even sees `protected` details | loose, only public functions are visible |
+| Can change while running | no | yes |
+| Use it when | you need polymorphism **and** can keep the base's promise | in every other case |
 
-| Injecting through | Fits when | Price |
-|---|---|---|
-| a virtual interface | chosen at run time, fakes in tests | a virtual call |
-| a template | known at compile time, hot loops | code in headers, longer builds |
-| `std::function` | only one behaviour is needed | may allocate on the heap |
+Inheriting to add features quickly explodes the number of classes. A button may have a border, a shadow, a scroll bar. Three independent switches make 2 × 2 × 2 = **8 classes** with inheritance. Composition needs only 3 separate parts. The [Decorator](#/en/l/adapter-decorator) pattern does exactly this.
 
-## 4. Interview questions
+### When SOLID makes code worse
+
+Senior interviewers love this question, because it shows whether you have done real work:
+
+- An interface with a single class, a factory that creates a single type.
+- Understanding one button click takes ten open files.
+- Virtual calls in a loop that runs millions of times: no inlining, data scattered over the heap ([the CPU cache lesson](#/en/l/cpu-cache)). The cure is a **coarse** virtual boundary: one call for the whole array instead of one per element.
+
+A safe way to work: write it straight and simple first. Split when you edit for the second or third time in the **same direction**, or when you need a test and cannot write one.
+
+### You inherit a 5000-line class without tests
+
+1. **Do not rewrite it from scratch.** Those 5000 lines contain bug fixes nobody remembers.
+2. Write tests that record the **current** behaviour at the outermost level, including the parts that look odd.
+3. Find members and functions that always appear together, and move each group into its own class (**S**).
+4. Move hard dependencies such as the database and the time out to the constructor (**D**).
+5. Take small steps, run the tests, merge. Start with the part that is edited most. Leave the stable part alone.
+
+## 7. Interview questions
 
 ### [sp-solid] [fresher] What is SOLID?
 @short
@@ -293,7 +808,7 @@ A question to decide: *which change that has already happened does this layer ab
 - virtual calls in hot loops
 - split on a real need
 
-## 5. Before you walk into the interview
+## 8. Before you walk into the interview
 
 **Five things to remember**
 

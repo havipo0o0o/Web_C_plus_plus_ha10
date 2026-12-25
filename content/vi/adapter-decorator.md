@@ -1,73 +1,71 @@
 # Adapter, Decorator, Proxy, Facade, Composite
 @hook Năm pattern này nhìn code gần như giống nhau: một class bọc một class khác. Khác nhau ở mục đích. Interviewer hỏi "Decorator khác Proxy chỗ nào?" chính là để xem bạn hiểu mục đích hay chỉ nhớ sơ đồ.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-| Pattern | Bọc để làm gì | Giao diện sau khi bọc |
-|---|---|---|
-| **Adapter** | dùng được thứ có giao diện không khớp | **đổi** sang giao diện mình cần |
-| **Decorator** | thêm hành vi, chồng được nhiều lớp | giữ nguyên |
-| **Proxy** | kiểm soát việc truy cập: tạo trễ, đếm, kiểm tra quyền | giữ nguyên |
-| **Facade** | che một hệ thống nhiều class sau vài hàm đơn giản | mới, nhỏ hơn |
-| **Composite** | xử lý một object và một nhóm object như nhau | giữ nguyên, bên trong có danh sách |
+*Design pattern* là một cách giải đã được đặt tên cho một vấn đề hay gặp. Đặt tên để nói cho nhanh: thay vì tả nửa trang, bạn nói "chỗ này dùng Adapter" là đồng nghiệp hiểu.
 
-```diagram decorator-stack
-1. Có một `FileWriter` ghi thẳng xuống đĩa. Nơi gọi chỉ biết giao diện `Writer`.
-2. Bọc bằng `Buffered`: vẫn là `Writer`, bên trong giữ `unique_ptr<Writer>`.
-3. Bọc tiếp bằng `Encrypted`. Mỗi lớp là một object riêng trên heap.
-4. Lời gọi đi từ ngoài vào trong. Đổi thứ tự bọc là đổi hành vi.
+Năm pattern trong bài đều làm một việc: đặt một class **đứng trước** class khác. Hãy nghĩ tới những thứ quen thuộc:
+
+- **Cục chuyển ổ cắm** khi đi du lịch: phích không vừa ổ, thêm cục chuyển là vừa. Đó là *Adapter*.
+- **Mặc thêm áo**: áo len, rồi áo mưa bên ngoài. Bạn vẫn là bạn, chỉ thêm tính năng ấm và chống nước. Đó là *Decorator*.
+- **Bảo vệ ở cổng**: muốn gặp giám đốc phải qua bảo vệ. Đó là *Proxy*.
+- **Lễ tân khách sạn**: bạn gọi một số duy nhất, họ lo gọi taxi, nhà hàng, giặt đồ. Đó là *Facade*.
+- **Hộp quà chứa hộp quà**: hỏi hộp nào cũng được "bên trong đáng giá bao nhiêu?". Đó là *Composite*.
+
+```map
+Adapter :: Đổi giao diện không vừa thành giao diện mình cần.
+Decorator :: Thêm tính năng bằng cách bọc nhiều lớp.
+Proxy :: Đứng chắn trước để kiểm soát việc truy cập.
+Facade :: Một cửa đơn giản cho cả hệ thống phức tạp.
+Composite :: Một món và một nhóm món được dùng như nhau.
 ```
 
-### Decorator: ba lớp thay cho tám class
+## 1. Adapter
+
+### Là gì
+
+**Adapter** (bộ chuyển đổi) bọc một class có giao diện **không khớp**, để dùng được nó ở nơi đang chờ một giao diện khác.
+
+Ví dụ code của bạn hỏi nhiệt độ bằng độ C qua hàm `celsius()`. Thư viện cảm biến mua về lại chỉ có `readFahrenheit()`. Bạn không sửa được thư viện, và cũng không muốn sửa hàng chục chỗ trong code của mình.
+
+### Cách dùng
 
 ```cpp run
 #include <iostream>
-#include <memory>
-#include <string>
-#include <utility>
 
-struct Writer {
-    virtual ~Writer() = default;
-    virtual void write(const std::string& s) = 0;
+struct Thermometer {                              // giao diện code mình đang dùng
+    virtual ~Thermometer() = default;
+    virtual double celsius() = 0;
 };
-struct Screen : Writer {
-    void write(const std::string& s) override { std::cout << s << "\n"; }
-};
-class Upper : public Writer {
+class OldSensor {  // thư viện ngoài, không sửa được
 public:
-    explicit Upper(std::unique_ptr<Writer> w) : inner_(std::move(w)) {}
-    void write(const std::string& s) override {
-        std::string t = s;
-        for (char& c : t) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 32);
-        inner_->write(t);
-    }
-private:
-    std::unique_ptr<Writer> inner_;               // sở hữu lớp bên trong
+    int readFahrenheit() { return 212; }
 };
-class Tagged : public Writer {
+
+class OldSensorAdapter : public Thermometer {
 public:
-    Tagged(std::unique_ptr<Writer> w, std::string tag) : inner_(std::move(w)), tag_(std::move(tag)) {}
-    void write(const std::string& s) override { inner_->write(tag_ + s); }
+    explicit OldSensorAdapter(OldSensor& s) : sensor_(s) {}
+    double celsius() override { return (sensor_.readFahrenheit() - 32) * 5 / 9.0; }
 private:
-    std::unique_ptr<Writer> inner_;
-    std::string tag_;
+    OldSensor& sensor_;                           // giữ object cũ bên trong
 };
+
+void show(Thermometer& t) { std::cout << t.celsius() << " C\n"; }
 
 int main() {
-    auto a = std::make_unique<Tagged>(std::make_unique<Upper>(std::make_unique<Screen>()), "log: ");
-    a->write("hi");                               // gắn thẻ trước, viết hoa sau
-    auto b = std::make_unique<Upper>(std::make_unique<Tagged>(std::make_unique<Screen>(), "log: "));
-    b->write("hi");                               // viết hoa trước, gắn thẻ sau
+    OldSensor sensor;
+    OldSensorAdapter adapter(sensor);
+    show(adapter);                                // show() không biết gì về độ F
 }
 ```
 ```output
-LOG: HI
-log: HI
+100 C
 ```
 
-Có n tính năng tùy chọn thì kế thừa cần tới 2ⁿ class, còn Decorator cần n class.
+Mọi hiểu biết về thư viện cũ nằm gọn trong **một class**. Đổi sang cảm biến khác thì viết adapter khác, còn `show` và phần còn lại giữ nguyên.
 
-### Adapter: bọc thư viện C
+**Adapter cho thư viện C.** Đây là dạng gặp nhiều nhất khi đi làm. Thư viện C trả về con trỏ phải tự đóng, và báo lỗi bằng số. Adapter tốt đổi luôn cả hai thứ đó:
 
 ```cpp run
 #include <cstdio>
@@ -76,9 +74,12 @@ Có n tính năng tùy chọn thì kế thừa cần tới 2ⁿ class, còn Deco
 #include <stdexcept>
 #include <string>
 
-class TempFile {                                  // đổi API kiểu C sang kiểu C++
+class TempFile {
 public:
-    TempFile() : f_(std::tmpfile()) { if (!f_) throw std::runtime_error("tmpfile"); }
+    TempFile() : f_(std::tmpfile()) {
+        // mã lỗi thành exception
+        if (!f_) throw std::runtime_error("cannot create a temp file");
+    }
     void write(const std::string& s) { std::fputs(s.c_str(), f_.get()); }
     std::string readAll() {
         std::rewind(f_.get());
@@ -88,7 +89,7 @@ public:
     }
 private:
     struct Close { void operator()(std::FILE* f) const { std::fclose(f); } };
-    std::unique_ptr<std::FILE, Close> f_;         // tự đóng, mã lỗi thành exception
+    std::unique_ptr<std::FILE, Close> f_;         // tự đóng, không bao giờ quên
 };
 
 int main() {
@@ -102,64 +103,581 @@ int main() {
 abc123
 ```
 
-Adapter tốt không chỉ đổi tên hàm. Nó đổi cả **cách báo lỗi** và **quyền sở hữu** sang kiểu của code mình.
+- `fopen`, `fclose` kiểu C được thay bằng constructor và destructor ([RAII](#/vi/l/raii-exceptions)).
+- `unique_ptr` với *deleter* riêng (`Close`) giữ con trỏ `FILE*`. Nơi dùng không bao giờ nhìn thấy `FILE*`.
 
-### Bên dưới: mỗi lớp bọc tốn gì
+### Bên dưới
 
-- Một object riêng trên heap, thường 16 đến 48 byte, cộng phần quản lý của allocator.
-- Một lời gọi ảo và một lần đi theo con trỏ. Ba lớp là ba lần, mỗi lần có thể cache miss.
-- Với I/O thì không đáng kể. Với hàm chạy hàng triệu lần mỗi giây, cân nhắc bọc bằng template: `Upper<Tagged<Screen>>` không có lời gọi ảo, đổi lại phải chốt lúc biên dịch.
+Có hai cách viết adapter:
 
-### Proxy có sẵn trong chuẩn
+| | Object adapter | Class adapter |
+|---|---|---|
+| Cách nối | **giữ** object cũ làm thành viên | **kế thừa** `private` từ class cũ |
+| Đổi được object bên trong | có | không |
+| Dùng được hàm `protected` của class cũ | không | có |
+| Dùng nhiều không | rất nhiều | hiếm |
 
-`shared_ptr` là *smart reference*: đếm số người dùng khi copy. `std::vector<bool>::reference` là proxy cho một bit, nên `auto x = v[0];` không cho bạn một `bool`. `std::osyncstream` bọc stream để in từ nhiều thread không xen chữ vào nhau.
+Chi phí gần như bằng không: thêm một lời gọi hàm. Nếu adapter không có hàm ảo thì compiler thường inline mất luôn.
 
-## 2. Cách dùng và lưu ý
+Thư viện chuẩn có sẵn vài adapter: `std::stack`, `std::queue` và `std::priority_queue` bọc một container rồi chỉ chừa lại vài hàm ([bài stack và queue](#/vi/l/linked-stack-queue)). `std::reverse_iterator` bọc một iterator để `++` thành đi lùi.
 
-- Lớp bọc giữ bên trong bằng `unique_ptr` nếu sở hữu, bằng tham chiếu nếu chỉ mượn.
-- Đặt Adapter ở **biên** hệ thống: thư viện ngoài chỉ xuất hiện trong một file, đổi thư viện chỉ sửa file đó.
-- Facade không cấm dùng phần bên trong. Nó cho đường đi ngắn cho việc hay làm.
+### Khi nào dùng
 
-### Lỗi 1: Decorator quên chuyển tiếp
+- Ở **biên** của hệ thống: thư viện ngoài chỉ xuất hiện trong đúng một file. Đổi thư viện thì sửa đúng file đó.
+- Nối code cũ với giao diện mới mà không phải viết lại code cũ.
+- Khi thiết kế, hãy bắt đầu từ **điều code mình cần**, không phải từ danh sách hàm của thư viện. Nếu không, adapter chỉ là bản chép tên hàm.
 
-Giao diện có thêm hàm `flush()` với thân mặc định rỗng, và các lớp bọc không override. Gọi `flush()` ở ngoài không tới được bên trong: mất dữ liệu mà không báo lỗi. Hàm trong giao diện nên là thuần ảo để compiler bắt lỗi này.
+### Lỗi hay gặp
 
-### Lỗi 2: Proxy tạo trễ không an toàn đa luồng
+**Để thư viện lọt ra ngoài.** Header của adapter `#include` header của thư viện, hoặc hàm public trả về kiểu của thư viện. Vậy là mọi nơi dùng adapter vẫn phụ thuộc vào thư viện. Giấu đi bằng [Pimpl](#/vi/l/cpp-idioms).
+
+**Ném exception xuyên qua code C.** Bạn đưa một callback C++ cho thư viện C. Callback ném exception, và nó phải đi qua các hàm C vốn không biết exception là gì. Kết quả là hành vi không xác định, thường là chương trình bị dừng. Callback phải bắt hết bên trong và đổi thành mã lỗi:
+
+```cpp good
+extern "C" int on_data(const char* data, void* user) noexcept {
+    try {
+        static_cast<Handler*>(user)->handle(data);
+        return 0;
+    } catch (...) {
+        return -1;                                // C chỉ hiểu mã lỗi
+    }
+}
+```
+
+**Đổi tên mà quên đổi nghĩa.** Hàm cũ trả `-1` khi lỗi, adapter chuyển thẳng `-1` ra ngoài như một nhiệt độ thật. Đơn vị, giá trị báo lỗi và quyền sở hữu đều phải được dịch sang.
+
+## 2. Decorator
+
+### Là gì
+
+**Decorator** (lớp trang trí) bọc một object để **thêm hành vi**, và vẫn giữ **nguyên giao diện**. Vì giao diện không đổi, bạn bọc được nhiều lớp chồng lên nhau, và nơi dùng không hề biết.
+
+```diagram decorator-stack
+1. Có một `FileWriter` ghi thẳng xuống đĩa. Nơi gọi chỉ biết giao diện `Writer`.
+2. Bọc bằng `Buffered`: vẫn là `Writer`, bên trong giữ `unique_ptr<Writer>`.
+3. Bọc tiếp bằng `Encrypted`. Mỗi lớp là một object riêng trên heap.
+4. Lời gọi đi từ ngoài vào trong. Đổi thứ tự bọc là đổi hành vi.
+```
+
+**Vì sao không kế thừa?** Ba tính năng bật tắt tùy ý (đệm, mã hóa, nén) mà dùng kế thừa thì cần class cho **từng tổ hợp**: 2 × 2 × 2 = 8 class. Decorator chỉ cần 3 class, tổ hợp do nơi dùng tự ghép.
+
+### Cách dùng
+
+Công thức cho mỗi lớp: **vừa là** `Writer`, **vừa giữ** một `Writer`.
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+struct Writer {
+    virtual ~Writer() = default;
+    virtual void write(const std::string& s) = 0;
+};
+struct Screen : Writer {                          // lõi thật
+    void write(const std::string& s) override { std::cout << s << "\n"; }
+};
+
+class Upper : public Writer {                     // là một Writer...
+public:
+    explicit Upper(std::unique_ptr<Writer> w) : inner_(std::move(w)) {}
+    void write(const std::string& s) override {
+        std::string t = s;
+        for (char& c : t) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 32);
+        inner_->write(t);  // làm thêm, rồi chuyển vào trong
+    }
+private:
+    std::unique_ptr<Writer> inner_;               // ...và giữ một Writer
+};
+class Tagged : public Writer {
+public:
+    Tagged(std::unique_ptr<Writer> w, std::string tag)
+        : inner_(std::move(w)), tag_(std::move(tag)) {}
+    void write(const std::string& s) override { inner_->write(tag_ + s); }
+private:
+    std::unique_ptr<Writer> inner_;
+    std::string tag_;
+};
+
+int main() {
+    auto plain = std::make_unique<Screen>();
+    auto upper = std::make_unique<Upper>(std::move(plain));
+    Tagged a(std::move(upper), "log: ");          // Tagged ngoài, Upper trong
+    a.write("hi");
+
+    auto tagged = std::make_unique<Tagged>(std::make_unique<Screen>(), "log: ");
+    Upper b(std::move(tagged));                   // Upper ngoài, Tagged trong
+    b.write("hi");
+}
+```
+```output
+LOG: HI
+log: HI
+```
+
+Đi theo dữ liệu, từ ngoài vào trong:
+
+| | Lớp ngoài làm trước | Lớp trong làm sau | Ra màn hình |
+|---|---|---|---|
+| `a` | gắn thẻ: `log: hi` | viết hoa tất cả | `LOG: HI` |
+| `b` | viết hoa: `HI` | gắn thẻ | `log: HI` |
+
+Cùng ba class, chỉ đổi thứ tự bọc mà kết quả khác. Trong thực tế chuyện này rất quan trọng: phải **nén trước rồi mới mã hóa**, vì dữ liệu đã mã hóa trông như ngẫu nhiên nên gần như không nén được nữa.
+
+### Bên dưới
+
+Mỗi lớp bọc tốn:
+
+- một object trên heap, thường 16 đến 48 byte;
+- một lời gọi ảo và một lần đi theo con trỏ cho mỗi lần dùng.
+
+Ghi file hay gửi mạng thì chi phí đó không đáng kể. Nếu là vòng lặp hàng triệu lần, có thể bọc bằng **template**: tổ hợp được chốt lúc biên dịch, nên compiler nhìn thấy hết các lớp.
+
+```cpp run
+#include <iostream>
+#include <string>
+
+struct Screen { void write(const std::string& s) { std::cout << s << "\n"; } };
+
+template <class Inner> struct Upper {
+    Inner inner;  // nằm ngay bên trong, không có con trỏ
+    void write(std::string s) {
+        for (char& c : s) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 32);
+        inner.write(s);
+    }
+};
+template <class Inner> struct Tagged {
+    Inner inner;
+    void write(const std::string& s) { inner.write("log: " + s); }
+};
+
+int main() {
+    Tagged<Upper<Screen>> w;                      // tổ hợp nằm trong kiểu
+    w.write("hi");
+    std::cout << sizeof(w) << " byte\n";
+}
+```
+```output
+LOG: HI
+1 byte
+```
+
+Không heap, không hàm ảo. Object rỗng nên chỉ còn 1 byte, mức nhỏ nhất C++ cho phép.
+
+| | Decorator bằng hàm ảo | Decorator bằng template |
+|---|---|---|
+| Đổi tổ hợp | khi đang chạy, ví dụ theo file cấu hình | phải biên dịch lại |
+| Kiểu | mọi tổ hợp đều là `Writer` | mỗi tổ hợp một kiểu, không chung một `vector` |
+| Chi phí mỗi lớp | heap và lời gọi ảo | thường không |
+
+### Khi nào dùng
+
+- Tính năng **tùy chọn**, bật tắt độc lập, kết hợp tự do: ghi log, đo thời gian, thử lại khi lỗi, nén.
+- Class gốc không sửa được, hoặc bạn không muốn nó phình to.
+- Tính năng luôn bật cho mọi object: viết thẳng vào class, đừng bọc.
+
+### Lỗi hay gặp
+
+**Quên chuyển tiếp một hàm.** Đây là lỗi tốn thời gian tìm nhất, vì không có gì báo:
+
+```cpp bad run
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+struct Writer {
+    virtual ~Writer() = default;
+    virtual void write(const std::string& s) = 0;
+    virtual void flush() {}                       // thân mặc định rỗng: cái bẫy
+};
+struct Screen : Writer {
+    void write(const std::string& s) override { std::cout << s << "\n"; }
+};
+struct Buffered : Writer {
+    std::unique_ptr<Writer> inner;
+    std::string buffer;
+    explicit Buffered(std::unique_ptr<Writer> w) : inner(std::move(w)) {}
+    void write(const std::string& s) override { buffer += s; }
+    void flush() override { inner->write(buffer); buffer.clear(); }
+};
+struct Tagged : Writer {                          // quên override flush()
+    std::unique_ptr<Writer> inner;
+    explicit Tagged(std::unique_ptr<Writer> w) : inner(std::move(w)) {}
+    void write(const std::string& s) override { inner->write("log: " + s); }
+};
+
+int main() {
+    Tagged w(std::make_unique<Buffered>(std::make_unique<Screen>()));
+    w.write("hi");
+    w.flush();                                    // gọi bản rỗng của Writer
+    std::cout << "done\n";
+}
+```
+```output
+done
+```
+
+Dòng `log: hi` **biến mất**. `w.flush()` chạy vào thân rỗng ở class cha, nên `Buffered` ở trong không bao giờ biết là phải ghi ra. Nếu `flush` là **thuần ảo** (`= 0`), compiler đã bắt lỗi ở dòng tạo `Tagged`.
+
+**Hỏi kiểu thật xuyên qua lớp bọc.** `dynamic_cast<Screen*>(w)` trả về `nullptr` khi đã bọc, vì object ngoài cùng là `Tagged`. Code nào cần biết class thật thì không nên đứng sau Decorator.
+
+**Giữ lớp trong bằng tham chiếu tới object tạm.** Lớp bọc giữ `Writer&`, còn object bên trong là biến cục bộ đã ra khỏi khối. Nếu lớp bọc sở hữu bên trong thì dùng `unique_ptr`.
+
+## 3. Proxy
+
+### Là gì
+
+**Proxy** (người đại diện) có **cùng giao diện** với object thật và đứng chắn phía trước. Nó quyết định **có gọi tới object thật hay không, và khi nào**.
+
+Các loại hay gặp:
+
+| Loại | Đứng chắn để làm gì | Ví dụ |
+|---|---|---|
+| tạo trễ (*lazy*) | chưa ai dùng thì chưa tạo | ảnh lớn chỉ đọc khi cuộn tới |
+| nhớ kết quả (*cache*) | hỏi rồi thì trả lời luôn | tra cứu qua mạng |
+| kiểm tra quyền | không đủ quyền thì chặn | xóa tài khoản |
+| đại diện từ xa | gọi như hàm thường, thực ra gửi qua mạng | gRPC stub |
+
+### Cách dùng
+
+Proxy nhớ kết quả cho một dịch vụ chậm:
+
+```cpp run
+#include <iostream>
+#include <string>
+#include <unordered_map>
+
+struct Weather {
+    virtual ~Weather() = default;
+    virtual int temperature(const std::string& city) = 0;
+};
+struct WebWeather : Weather {  // object thật: mỗi lần hỏi là một lần qua mạng
+    int calls = 0;
+    int temperature(const std::string& city) override {
+        ++calls;
+        return 20 + static_cast<int>(city.size());
+    }
+};
+class CachedWeather : public Weather {            // cùng giao diện
+public:
+    explicit CachedWeather(Weather& real) : real_(real) {}
+    int temperature(const std::string& city) override {
+        if (auto it = seen_.find(city); it != seen_.end()) return it->second;
+        return seen_[city] = real_.temperature(city);
+    }
+private:
+    Weather& real_;
+    std::unordered_map<std::string, int> seen_;
+};
+
+int main() {
+    WebWeather web;
+    CachedWeather w(web);
+    std::cout << w.temperature("Hanoi") << " ";
+    std::cout << w.temperature("Hanoi") << " ";
+    std::cout << w.temperature("Hue") << "\n";
+    std::cout << web.calls << " network calls\n";
+}
+```
+```output
+25 25 23
+2 network calls
+```
+
+Ba câu hỏi, hai lần ra mạng. Lần thứ hai hỏi `Hanoi`, proxy tự trả lời mà object thật không hề biết.
+
+### Bên dưới
+
+**Proxy có sẵn trong thư viện chuẩn, và nó làm nhiều người bất ngờ.** `std::vector<bool>` nén mỗi giá trị thành 1 bit. Không có tham chiếu nào trỏ được tới một bit, nên `v[0]` trả về một **object proxy** đứng thay cho bit đó:
+
+```cpp run
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<bool> v{true};
+    auto x = v[0];  // x KHÔNG phải bool, mà là proxy
+    bool y = v[0];  // ép sang bool: một bản sao thật
+    v[0] = false;
+    std::cout << x << " " << y << "\n";
+}
+```
+```output
+0 1
+```
+
+`x` đổi theo `v[0]` vì nó chỉ là "người đại diện" cho bit trong `v`. Với `std::vector<int>`, `auto x = v[0]` luôn là bản sao. Đây là lý do nhiều nhóm tránh `vector<bool>` ([bài container](#/vi/l/sequence-containers)).
+
+Các proxy khác trong chuẩn: `shared_ptr` đứng trước con trỏ để đếm người dùng, `std::osyncstream` (C++20) đứng trước `cout` để chữ in từ nhiều thread không xen vào nhau.
+
+### Khi nào dùng
+
+- Object thật **tốn kém** để tạo hoặc để gọi, và nơi dùng không nên phải lo chuyện đó.
+- Cần chặn hoặc ghi lại mọi lần truy cập tại một chỗ.
+- **Đừng tạo trễ** khi bạn cần biết lỗi ngay lúc khởi động (sai đường dẫn, thiếu file), hoặc khi lần gọi đầu nằm ở chỗ nhạy về thời gian.
+
+### Lỗi hay gặp
+
+**Tạo trễ mà quên đa luồng.**
 
 ```cpp bad
 const Image& get() const {
-    if (!img_) img_ = std::make_unique<Image>(path_);   // hai thread cùng vào: data race
+    if (!img_) img_ = std::make_unique<Image>(path_);   // hai thread cùng vào đây
     return *img_;
 }
 ```
 
-Hàm `const` khiến người dùng tin là gọi được từ nhiều thread. Dùng `std::call_once` hoặc mutex.
+Hai thread cùng thấy `img_` rỗng thì cùng tạo và cùng ghi: [data race](#/vi/l/race-mutex). Lỗi này khó ngờ vì hàm là `const`, mà người dùng quen nghĩ rằng gọi hàm `const` từ nhiều thread thì an toàn. Cách chữa có `std::call_once` hoặc mutex. Bạn sẽ tự sửa một proxy như thế ở phần luyện code cuối trang.
 
-### Lỗi 3: so sánh hoặc ép kiểu qua lớp bọc
+**Cache không bao giờ hết hạn.** Nhiệt độ của hôm qua vẫn được trả lời hôm nay. Cache nào cũng phải trả lời được hai câu: khi nào bỏ dữ liệu cũ, và tối đa giữ bao nhiêu.
 
-`dynamic_cast<FileWriter*>(w)` trả `nullptr` khi `w` đã được bọc. Code cần biết class thật thì không nên nằm sau Decorator.
+**Nơi dùng không biết lời gọi rất chậm.** Proxy từ xa trông như hàm thường nên bị gọi 1000 lần trong vòng lặp, mỗi lần một chuyến qua mạng. Hãy cho giao diện một hàm nhận cả danh sách.
 
-### Lỗi 4: cây Composite quá sâu
+## 4. Facade
 
-Hủy một danh sách `unique_ptr` lồng nhau là đệ quy. Cây sâu hàng trăm nghìn mức sẽ tràn stack khi hủy. Cây có con trỏ ngược lên cha thì con trỏ đó phải là con trỏ thô hoặc `weak_ptr`.
+### Là gì
 
-## 3. So sánh
+**Facade** (mặt tiền) là một class cho vài hàm **đơn giản**, che phía sau là nhiều class phải gọi đúng thứ tự.
 
-| | Adapter | Decorator | Proxy | Facade |
-|---|---|---|---|---|
-| Giao diện | đổi | giữ | giữ | mới, gọn hơn |
-| Số object bên trong | một | một | một | nhiều |
-| Chồng nhiều lớp | hiếm | thường xuyên | hiếm | không |
-| Ai chọn lớp trong | nơi gọi | nơi gọi | thường proxy tự tạo | facade tự tạo |
-| Câu hỏi nó trả lời | dùng được không? | làm thêm gì? | có được vào không, khi nào? | làm sao cho dễ? |
+Khác với bốn pattern kia, Facade không bọc một object mà đứng trước **cả một nhóm**, và giao diện của nó là **mới**, nhỏ hơn nhiều.
 
-| | Decorator lúc chạy | Bọc bằng template |
-|---|---|---|
-| Đổi tổ hợp | khi đang chạy | lúc biên dịch |
-| Chi phí | heap và lời gọi ảo mỗi lớp | thường không |
-| Kiểu | một kiểu `Writer` | mỗi tổ hợp một kiểu |
+### Cách dùng
 
-## 4. Câu hỏi phỏng vấn
+Mua hàng cần ba bộ phận: kho, thanh toán, giao hàng. Nơi gọi chỉ muốn nói "mua cái này".
+
+```cpp run
+#include <iostream>
+#include <string>
+
+struct Stock {
+    int books = 1;
+    bool take() { return books > 0 ? (--books, true) : false; }
+    void putBack() { ++books; }
+};
+struct Payment { bool charge(int wallet, int price) { return wallet >= price; } };
+struct Shipping { void send() { std::cout << "book is on the way\n"; } };
+
+class Shop {                                      // facade
+public:
+    std::string buyBook(int wallet) {
+        if (!stock_.take()) return "sold out";
+        if (!payment_.charge(wallet, 70)) {
+            stock_.putBack();                     // hoàn tác bước trước
+            return "not enough money";
+        }
+        shipping_.send();
+        return "ok";
+    }
+private:
+    Stock stock_;
+    Payment payment_;
+    Shipping shipping_;
+};
+
+int main() {
+    Shop shop;
+    for (int wallet : {20, 100, 100}) {
+        std::string result = shop.buyBook(wallet);
+        std::cout << result << "\n";
+    }
+}
+```
+```output
+not enough money
+book is on the way
+ok
+sold out
+```
+
+Thứ tự đúng (giữ hàng, trừ tiền, giao) và cách xử lý khi lỗi giữa chừng (trả hàng lại kho) chỉ viết **một lần**, ở một chỗ. Nếu không có `Shop`, mỗi nơi bán hàng đều phải nhớ làm bước `putBack`, và chắc chắn sẽ có nơi quên.
+
+### Khi nào dùng
+
+- Một việc hay làm phải gọi nhiều class theo đúng thứ tự.
+- Muốn phần lớn chương trình chỉ phụ thuộc vào một cửa, để sau này sắp xếp lại bên trong mà không ảnh hưởng.
+- Facade **không cấm** dùng thẳng phần bên trong. Nó cho một con đường ngắn cho việc hay làm, ai cần đặc biệt vẫn đi đường dài được.
+
+### Lỗi hay gặp
+
+**Phình thành class làm mọi thứ.** Lúc đầu có 3 hàm, năm sau có 60 hàm. Khi đó nó vi phạm chữ S trong [SOLID](#/vi/l/solid-patterns). Hãy tách theo nhóm việc: mua hàng, trả hàng, báo cáo.
+
+**Nhầm với Adapter.** Adapter làm cho **vừa** một giao diện đã có sẵn mà nơi khác đang chờ. Facade tự đặt ra giao diện mới cho **dễ dùng**.
+
+**Giấu luôn lỗi.** `buyBook` trả về `bool` thì người gọi không biết là hết hàng hay thiếu tiền. Đơn giản hóa cách gọi, nhưng đừng làm mất thông tin người ta cần.
+
+## 5. Composite
+
+### Là gì
+
+**Composite** (cấu trúc cây) cho phép dùng **một món** và **một nhóm món** qua cùng một giao diện. Nhóm lại có thể chứa nhóm khác, tạo thành cây.
+
+```diagram composite-tree
+1. Hỏi giá của hộp ngoài cùng. Người hỏi không biết bên trong có gì.
+2. Hộp lần lượt hỏi từng món. Sách là một món đơn, trả lời ngay: 10.
+3. Món thứ hai lại là một hộp. Nó làm y như vậy với các món của nó: 2 + 5 = 7.
+4. Hộp ngoài cộng lại: 10 + 7 = 17.
+```
+
+Bạn gặp nó ở cây thư mục, menu có menu con, các thành phần giao diện lồng nhau, và cây cú pháp trong compiler.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <utility>
+#include <vector>
+
+struct Item {                                     // giao diện chung
+    virtual ~Item() = default;
+    virtual int price() const = 0;
+};
+class Product : public Item {                     // lá: một món
+public:
+    explicit Product(int p) : price_(p) {}
+    int price() const override { return price_; }
+private:
+    int price_;
+};
+class Box : public Item {                         // cành: một nhóm món
+public:
+    void add(std::unique_ptr<Item> i) { items_.push_back(std::move(i)); }
+    int price() const override {
+        int sum = 0;
+        // món hay hộp đều gọi như nhau
+        for (const auto& i : items_) sum += i->price();
+        return sum;
+    }
+private:
+    std::vector<std::unique_ptr<Item>> items_;
+};
+
+int main() {
+    auto small = std::make_unique<Box>();
+    small->add(std::make_unique<Product>(2));     // bút
+    small->add(std::make_unique<Product>(5));     // cốc
+
+    Box big;
+    big.add(std::make_unique<Product>(10));       // sách
+    big.add(std::move(small));                    // hộp trong hộp
+    std::cout << big.price() << "\n";
+}
+```
+```output
+17
+```
+
+Trong `Box::price` không có câu `if` nào hỏi "đây là món hay hộp?". Lời gọi ảo tự chọn đúng hàm, và cây sâu bao nhiêu tầng cũng dùng chính đoạn code đó.
+
+### Bên dưới
+
+**Ai sở hữu ai?** Cha giữ con bằng `unique_ptr`, nên hủy gốc là hủy cả cây, không cần viết destructor. Nếu con cần biết cha, nó giữ một **con trỏ thô** `Box* parent_`: chỉ để nhìn, vì cha chắc chắn sống lâu hơn con. Dùng `shared_ptr` cho cả hai chiều sẽ thành vòng tham chiếu và leak ([bài smart pointer](#/vi/l/smart-pointers)).
+
+**Hủy cây là đệ quy.** Hủy hộp ngoài gọi hủy hộp trong, và cứ thế. Mỗi tầng tốn một [stack frame](#/vi/l/stack-frame). Cây thư mục sâu 20 tầng thì không sao. Một chuỗi lồng nhau 200.000 tầng thì tràn stack ngay trong destructor. Cách chữa là lấy dần các con ra một `vector` rồi hủy bằng vòng lặp:
+
+```cpp good
+Box::~Box() {
+    std::vector<std::unique_ptr<Item>> todo = std::move(items_);
+    while (!todo.empty()) {
+        auto item = std::move(todo.back());
+        todo.pop_back();
+        if (auto* box = dynamic_cast<Box*>(item.get()))
+            for (auto& child : box->items_) todo.push_back(std::move(child));
+    }  // item bị hủy ở đây, lúc này đã rỗng ruột
+}
+```
+
+### Khi nào dùng
+
+- Dữ liệu tự nhiên có dạng cây, và cùng một câu hỏi hỏi được ở mọi tầng: tổng giá, tổng dung lượng, vẽ, tìm kiếm.
+- Nếu chỉ có hai tầng cố định (đơn hàng và các dòng hàng), một `vector` là đủ.
+
+### Lỗi hay gặp
+
+**Đưa `add` lên giao diện chung.** Khi đó `Product` cũng có hàm `add`, và phải ném "không hỗ trợ". Đó là vi phạm chữ L trong [SOLID](#/vi/l/solid-patterns). Để `add` ở `Box` thôi.
+
+**Thêm một hộp vào chính nó.** Nếu dùng `shared_ptr` mà lỡ tạo vòng, `price()` đệ quy mãi tới khi tràn stack. `unique_ptr` chặn gần hết lỗi này, vì mỗi món chỉ có một chủ.
+
+**Tính lại cả cây mỗi lần hỏi.** Cây một triệu nút mà gọi `price()` trong mỗi khung hình thì rất chậm. Hãy nhớ kết quả ở từng hộp, và khi một món đổi thì xóa kết quả đã nhớ từ đó lên tới gốc.
+
+## 6. Kết hợp và so sánh
+
+### Năm pattern cạnh nhau
+
+| | Adapter | Decorator | Proxy | Facade | Composite |
+|---|---|---|---|---|---|
+| Câu hỏi nó trả lời | dùng được không? | làm thêm gì? | có được vào không, khi nào? | làm sao cho dễ? | một hay nhiều? |
+| Giao diện | **đổi** | giữ | giữ | **mới**, gọn hơn | giữ |
+| Bên trong có | một object | một object | một object | nhiều class | một danh sách |
+| Chồng nhiều lớp | hiếm | thường xuyên | hiếm | không | thành cây |
+| Ví dụ | bọc thư viện C | nén, mã hóa, ghi log | cache, tạo trễ | `Shop::buyBook` | thư mục |
+
+### Decorator và Proxy
+
+Đây là cặp hay bị hỏi nhất, vì code giống hệt nhau: cùng giao diện, giữ một object bên trong. Khác ở **mục đích**:
+
+- Decorator luôn gọi vào trong, và **làm thêm** việc gì đó. Nơi dùng chủ động bọc và biết mình đang bọc gì.
+- Proxy có quyền **không gọi** vào trong. Nơi dùng thường không biết mình đang cầm proxy.
+
+Ranh giới không cứng. Nếu interviewer đưa một ví dụ ở giữa, nói rõ mục đích quan trọng hơn cố đặt tên cho đúng.
+
+### Thứ tự bọc quyết định kết quả
+
+Ghép một decorator (ghi log) với một proxy (nhớ kết quả). Khi giao diện chỉ có một hàm, `std::function` là đủ, không cần class nào:
+
+```cpp run
+#include <functional>
+#include <iostream>
+#include <map>
+#include <utility>
+
+using Price = std::function<int(int)>;
+
+Price logged(Price f) {
+    return [f = std::move(f)](int id) {
+        std::cout << "  ask " << id << "\n";
+        return f(id);
+    };
+}
+Price cached(Price f) {
+    return [f = std::move(f), seen = std::map<int, int>{}](int id) mutable {
+        if (auto it = seen.find(id); it != seen.end()) return it->second;
+        return seen[id] = f(id);
+    };
+}
+
+int main() {
+    Price real = [](int id) { return id * 10; };
+    Price a = logged(cached(real));
+    Price b = cached(logged(real));
+    std::cout << "log outside:\n";
+    a(7); a(7);
+    std::cout << "cache outside:\n";
+    b(7); b(7);
+}
+```
+```output
+log outside:
+  ask 7
+  ask 7
+cache outside:
+  ask 7
+```
+
+- Log ở **ngoài**: ghi lại mọi lần có người hỏi. Hợp khi muốn biết khách quan tâm gì.
+- Cache ở **ngoài**: chỉ ghi khi thật sự phải tính. Hợp khi muốn biết hệ thống phải làm việc bao nhiêu.
+
+### Chọn nhanh
+
+1. Giao diện không khớp với nơi đang chờ? **Adapter**.
+2. Muốn thêm hành vi, có thể nhiều lớp? **Decorator**.
+3. Muốn chặn, trì hoãn hoặc nhớ kết quả? **Proxy**.
+4. Quá nhiều class phải gọi đúng thứ tự? **Facade**.
+5. Dữ liệu lồng nhau thành cây? **Composite**.
+
+## 7. Câu hỏi phỏng vấn
 
 ### [ad-adapter] [fresher] Adapter là gì? Cho ví dụ thực tế.
 @short
@@ -271,7 +789,7 @@ Ghi rõ thư viện có dùng được từ nhiều thread không. Nếu không,
 - unique_ptr với deleter
 - không cho exception qua code C
 
-## 5. Trước khi vào phòng phỏng vấn
+## 8. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 
