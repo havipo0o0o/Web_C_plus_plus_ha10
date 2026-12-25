@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 236">
+<text x="8" y="64" class="d b">consumer</text>
+<text x="8" y="134" class="d b">producer</text>
+<text x="76" y="32" class="d" data-en="time">thời gian</text>
+<g class="gray"><path class="arr" d="M134 28L377.0 28.0"/><path class="tip" d="M388 28L377.0 33.0L377.0 23.0z"/></g>
+<g data-to="3"><g class="heap"><rect class="box" x="76" y="43" width="96" height="34"/><text x="124" y="65" class="m mid" data-en="done yet?">xong chưa?</text></g></g>
+<g data-from="2" data-to="3"><g class="algo"><rect class="box hot" x="176" y="113" width="112" height="34"/><text x="232" y="135" class="m mid" data-en="done + notify">xong + báo</text></g></g>
+<g data-from="2" data-to="2"><g class="algo"><path class="arr dash" d="M232 110L232.0 91.0"/><path class="tip" d="M232 80L237.0 91.0L227.0 91.0z"/></g><text x="232" y="70" class="d mid" data-en="nobody asleep">không ai ngủ</text></g>
+<g data-from="3" data-to="3"><g class="red"><rect class="box dash" x="292" y="43" width="96" height="34"/><text x="340" y="65" class="m mid" data-en="sleeps on">ngủ mãi</text></g></g>
+<g data-from="4" data-to="4"><g class="gray"><rect class="box" x="72" y="38" width="212" height="44"/></g><g class="heap"><rect class="box" x="76" y="43" width="96" height="34"/><text x="124" y="65" class="m mid" data-en="done yet?">xong chưa?</text></g><g class="heap"><rect class="box" x="176" y="43" width="104" height="34"/><text x="228" y="65" class="m mid" data-en="sleep">ngủ</text></g><g class="algo"><rect class="box hot" x="290" y="113" width="98" height="34"/><text x="339" y="135" class="m mid" data-en="notify">xong + báo</text></g><g class="algo"><path class="arr" d="M338 110L293.0 78.3"/><path class="tip" d="M284 72L295.9 74.2L290.1 82.4z"/></g><text x="178" y="102" class="d mid" data-en="one block, holding the lock">một khối, đang giữ khóa</text></g>
+<g data-to="1"><text x="14" y="214" class="d" data-en="the consumer sees: not done">consumer thấy: chưa xong</text></g><g data-from="2" data-to="2"><text x="14" y="214" class="d" data-en="right then the signal comes, nobody hears it">đúng lúc đó tín hiệu tới, không ai nhận</text></g><g data-from="3" data-to="3"><text x="14" y="214" class="d" data-en="the consumer falls asleep, no more signals">consumer đi ngủ, không ai gọi nữa</text></g><g data-from="4"><text x="14" y="214" class="d" data-en="changing the flag under the lock closes the gap">đổi cờ khi giữ khóa thì không chen vào được</text></g>
+</svg>

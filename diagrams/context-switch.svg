@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 226">
+<text x="8" y="75" class="d b" data-en="core">nhân</text>
+<text x="60" y="40" class="d" data-en="time">thời gian</text>
+<g class="gray"><path class="arr" d="M118 36L377.0 36.0"/><path class="tip" d="M388 36L377.0 41.0L377.0 31.0z"/></g>
+<g class="heap"><rect class="box" x="60" y="54" width="96" height="32"/><text x="108" y="75" class="m mid">thread A</text></g>
+<g data-from="2"><g class="gray"><rect class="box" x="158" y="54" width="44" height="32"/><text x="180" y="75" class="m mid" data-en="save">lưu</text></g></g>
+<g data-from="3"><g class="gray"><rect class="box" x="204" y="54" width="44" height="32"/><text x="226" y="75" class="m mid" data-en="load">nạp</text></g></g>
+<g data-from="4"><g class="red"><rect class="box" x="250" y="54" width="54" height="32"/><text x="277" y="75" class="m mid">B</text></g></g><g data-from="4"><g class="stack"><rect class="box" x="306" y="54" width="76" height="32"/><text x="344" y="75" class="m mid">thread B</text></g></g>
+<g data-from="2"><g class="heap"><path class="arr" d="M180 88L125.3 122.2"/><path class="tip" d="M116 128L122.7 117.9L128.0 126.4z"/></g></g><g data-from="3"><g class="stack"><path class="arr" d="M270 128L237.8 95.8"/><path class="tip" d="M230 88L241.3 92.2L234.2 99.3z"/></g></g>
+<g class="heap"><rect class="box" x="40" y="130" width="140" height="34"/><text x="110" y="152" class="m mid" data-en="registers of A">thanh ghi của A</text></g>
+<g class="stack"><rect class="box" x="220" y="130" width="140" height="34"/><text x="290" y="152" class="m mid" data-en="registers of B">thanh ghi của B</text></g>
+<g data-to="1"><text x="14" y="202" class="d" data-en="A is running, its values are inside the CPU">A đang chạy, giá trị của nó nằm trong CPU</text></g><g data-from="2" data-to="2"><text x="14" y="202" class="d" data-en="interrupted: A's registers go to memory">bị ngắt: cất thanh ghi của A vào bộ nhớ</text></g><g data-from="3" data-to="3"><text x="14" y="202" class="d" data-en="B's registers are loaded">nạp thanh ghi của B</text></g><g data-from="4"><text x="14" y="202" class="d" data-en="B starts slowly: the cache is full of A's data">lúc đầu B chạy chậm: cache toàn dữ liệu của A</text></g>
+</svg>
