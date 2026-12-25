@@ -1,16 +1,61 @@
 # vector, array, deque, list
 @hook All four containers keep elements in the order you put them in, but they lay them out in memory very differently. That layout decides which operations are fast and when your pointers go bad.
 
-## 1. Definition and how it works
+## Overview
 
-- **`std::array<T, N>`**: a fixed array of N elements stored inside the object itself.
-- **`std::vector<T>`**: a contiguous array on the heap that grows when it is full.
-- **`std::deque<T>`**: many small blocks of equal size, with a table of pointers to them.
-- **`std::list<T>`**: a doubly linked list, with each element in its own heap node.
+You need to hold a sequence: exam scores, a print queue, the lines of a file. The standard library offers four main choices. They are used in almost the same way, so the real question is: **where in memory do the elements live?**
 
-### Under the hood: how a vector grows
+Think of seating:
 
-A `vector` object is just three pointers (24 bytes on a 64-bit machine): start of the data, end of the used part, end of the allocated part. `size` (how many there are) and `capacity` (how many fit before reallocating) follow from them.
+- `vector`: one row of adjacent seats in a cinema. Walking along it is fast. When the seats run out, the whole group moves to a longer row.
+- `array`: also a row of adjacent seats, but the number of seats is fixed from the start.
+- `deque`: many short rows of equal length, with a plan showing where each row is. Adding people at either end makes nobody move.
+- `list`: everyone sits somewhere else and only remembers the person before and after. Squeezing in is easy, but finding person number 100 means asking one after another.
+
+```map
+std::vector :: A contiguous array that grows by itself. The default choice.
+std::array :: An array of fixed size, stored in place.
+std::deque :: Several small blocks, fast at both ends.
+std::list :: Separate nodes joined by pointers.
+When pointers and iterators go bad :: The most common mistake with containers.
+```
+
+## 1. std::vector
+
+### What it is
+
+`std::vector<T>` is a **contiguous array on the heap that grows when it is full**. It is the most used container in C++.
+
+The `vector` object itself is tiny, just three pointers (24 bytes): the start of the data, the end of the used part, and the end of the reserved block. That gives two numbers you must keep apart:
+
+- `size()`: how many elements **there are**.
+- `capacity()`: how many **fit** before a new block is needed.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v{3, 1, 2};
+    v.push_back(9);                     // add at the end
+    v.pop_back();                       // remove the last one
+    // insert in the middle: shifts everything after it
+    v.insert(v.begin() + 1, 7);
+    for (int x : v) std::cout << x << " ";
+    std::cout << "| " << v[0] << " " << v.back() << " " << v.size() << "\n";
+}
+```
+```output
+3 7 1 2 | 3 2 4
+```
+
+`v[i]` does not check the index, a wrong one is UB. `v.at(i)` checks and throws `std::out_of_range`.
+
+### Under the hood
+
+What happens when you add to a vector that is full?
 
 ```diagram vector-growth
 1. The vector is full: `size` equals `capacity`. The object is on the stack, the data on the heap.
@@ -19,46 +64,221 @@ A `vector` object is just three pointers (24 bytes on a 64-bit machine): start o
 4. The old block is freed. Every pointer, reference and iterator into it now **dangles**.
 ```
 
+How big is the new block? Print `capacity` to see:
+
 ```cpp run
+#include <cstddef>
 #include <iostream>
 #include <vector>
 
 int main() {
     std::vector<int> v;
     std::size_t last = 0;
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 100; ++i) {
         v.push_back(i);
-        if (v.capacity() != last) {
-            last = v.capacity();
-            std::cout << last << " ";
-        }
+        if (v.capacity() != last) std::cout << (last = v.capacity()) << " ";
     }
     std::cout << "\n";
 }
 ```
 ```output
-1 2 4 8 16
+1 2 4 8 16 32 64 128 
 ```
 
-GCC and Clang (libstdc++, libc++) double the capacity; MSVC multiplies it by 1.5. The standard only requires `push_back` to be **amortized O(1)**, which means the growth must be a multiplication. If each step added a fixed amount, n insertions would cost O(n²).
+It doubles every time. (GCC and Clang multiply by 2, MSVC by 1.5.)
 
-Why is it amortized O(1)? With a factor of 2, adding n elements moves fewer than 1 + 2 + 4 + ... + n elements, which is under 2n. Divided by n insertions, that is a constant each.
+**Why multiply and not add 10 places each time?** Work out how much has to be carried over while adding n elements:
 
-### Under the hood: why vector usually beats list
+- Adding 10: every 10 insertions the whole content moves. The total is 10 + 20 + 30 + ... + n, which is O(n²).
+- Doubling: the total is 1 + 2 + 4 + ... + n, less than 2n. Spread over n insertions, that is a constant each.
 
-The CPU reads memory one **cache line** at a time, usually 64 bytes. Reading one `int` of a vector brings in the 15 that follow, and the prefetcher can tell you are going to continue. In a `list` every node is somewhere else, and the CPU has to finish reading one node before it knows the address of the next.
+That is why `push_back` is **amortized O(1)**: a single call may cost O(n), but the average over the whole sequence is O(1).
 
-Each `list<int>` node also spends two pointers (16 bytes) on 4 bytes of data, plus the allocator's bookkeeping.
+**Contiguous means fast.** The CPU reads memory in chunks of 64 bytes. Reading one `int` brings the 15 next to it along, and the CPU guesses that you will go on and loads ahead. See [Caches and pipelines](#/en/l/cpu-cache).
 
-## 2. Usage and pitfalls
+### When to use it
 
-- **Use `vector` by default.**
-- If you know the count in advance, call `reserve(n)` so it allocates only once.
-- Small, fixed size known at compile time: `std::array`.
-- Adding and removing at **both ends**: `deque`.
-- Iterators must stay valid while you insert and erase elsewhere, or you need to move nodes between lists with `splice`: `list`.
+**Use `vector` by default** and switch only for a clear reason. If you know the number in advance, call `reserve(n)` so that memory is requested only once.
 
-### Mistake 1: keeping a reference across push_back
+In a real-time system "O(1) on average" is not enough: the one call that moves everything causes a stutter. `reserve` the maximum at start-up or use a fixed array.
+
+### Common mistakes
+
+**Mixing up `reserve` and `resize`.**
+
+```cpp run
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> a, b;
+    a.reserve(5);                 // only reserves room, no elements yet
+    b.resize(5);                  // creates 5 elements equal to 0
+    a.push_back(7);
+    b.push_back(7);
+    std::cout << a.size() << " " << b.size() << "\n";
+}
+```
+```output
+1 6
+```
+
+After `reserve(5)`, writing `a[0] = 7` is UB: there is room, but no element lives there yet.
+
+**Calling `reserve(size() + 1)` before every insertion.** It looks careful but defeats the doubling: everything moves every time, O(n²) in total.
+
+**`std::vector<bool>` is not an ordinary vector.** It packs each value into 1 bit, so `bool& x = v[0];` does not compile. For an array of flags use `std::vector<char>` or `std::bitset`.
+
+**A move function without `noexcept`.** When the vector moves house it will copy instead of move. The reason is in [RAII and exceptions](#/en/l/raii-exceptions).
+
+## 2. std::array
+
+### What it is
+
+`std::array<T, N>` is an array of **exactly N elements**, where `N` must be known at compile time. The data sits **inside the object**, with no pointer and no heap. Declare it in a function and the whole array is on the stack.
+
+### How to use it
+
+```cpp run
+#include <array>
+#include <iostream>
+
+int main() {
+    std::array<int, 4> a{4, 8, 15, 16};
+    std::array<int, 4> b = a;                     // can be copied with =
+    b[0] = 99;
+    std::cout << a[0] << " " << b[0] << " " << a.size() << "\n";
+    // compares element by element
+    std::cout << (a == b) << " " << sizeof(a) << "\n";
+}
+```
+```output
+4 99 4
+0 16
+```
+
+These are three things a C array cannot do: remember its size, be copied with `=`, and be compared with `==`. It does not turn into a pointer when passed to a function either.
+
+### When to use it
+
+For small, fixed sizes that are known in advance: 3D coordinates, a table of the 7 days of the week, a 256 byte buffer.
+
+### Common mistakes
+
+**A huge array on the stack.** `std::array<int, 10'000'000>` is 40 MB on an 8 MB stack: an immediate overflow. Use a `vector` for large data.
+
+**Thinking that moving it is fast.** The data is inside the object, so a move has to copy every element too.
+
+## 3. std::deque
+
+### What it is
+
+`std::deque<T>` (pronounced "deck", *double-ended queue*) is a queue with two ends: adding and removing is fast at **the front and the back**, and `d[i]` still works.
+
+### How to use it
+
+```cpp run
+#include <deque>
+#include <iostream>
+
+int main() {
+    std::deque<int> d{1, 2, 3};
+    d.push_front(0);                    // vector has no such function
+    d.push_back(4);
+    d.pop_front();
+    for (int x : d) std::cout << x << " ";
+    std::cout << "| " << d[1] << "\n";
+}
+```
+```output
+1 2 3 4 | 2
+```
+
+### Under the hood
+
+```diagram deque-blocks
+1. The elements live in several **blocks of equal size**. A small table holds a pointer to each block.
+2. `push_front(0)`: the first block is full, so one more block is added in front. No element has to move.
+3. `d[5]`: work out which block and which slot inside it, then read. Still O(1), but two steps instead of one.
+```
+
+### When to use it
+
+Queues: new jobs go in at the back, jobs are taken from the front. `std::queue` and `std::stack` use a `deque` inside by default. It also suits very long sequences when you never want a moment where everything has to move.
+
+### Common mistakes
+
+**Using `v.erase(v.begin())` on a vector as a queue.** Every removal at the front shifts all the rest, O(n). Switch to `deque`.
+
+**Passing `&d[0]` to a C function as an array.** The data of a `deque` is **not contiguous**. Only `vector`, `array` and `string` can be used that way.
+
+## 4. std::list
+
+### What it is
+
+`std::list<T>` is a **doubly linked list**: every element is a separate node on the heap that holds the addresses of the node before and the node after it.
+
+```diagram list-nodes
+1. Each node holds two pointers and one value. The nodes are scattered over the heap.
+2. Inserting `15` in the middle: create a new node and change four pointers. No element has to move.
+3. Walking: only after reading this node do you know where the next one is. The CPU cannot guess ahead, so it often waits for RAM.
+```
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <iterator>
+#include <list>
+
+int main() {
+    std::list<int> a{10, 20, 30};
+    auto it = std::next(a.begin());         // standing at 20
+    a.insert(it, 15);                       // insert before 20, it stays valid
+    a.push_front(5);
+    std::cout << *it << "\n";
+
+    std::list<int> b{99};
+    b.splice(b.end(), a, it);  // move node 20 over to b without copying
+    for (int x : a) std::cout << x << " ";
+    std::cout << "| ";
+    for (int x : b) std::cout << x << " ";
+    std::cout << "\n";
+}
+```
+```output
+20
+5 10 15 30 | 99 20 
+```
+
+A `list` has no `a[i]`: to reach element number 100 you must pass 99 nodes.
+
+### Under the hood
+
+Each node of a `list<int>` spends 16 bytes on two pointers to store 4 bytes of data, not counting padding and the allocator's own bookkeeping.
+
+So although walking a `vector` and a `list` are both O(n), the `vector` is usually **many times** faster. Big-O counts steps, not the price of a step. In a `list` every step may be a wait for RAM. To measure it yourself, compile with `-O2`, use data larger than the cache, and use the result so that the compiler cannot delete the loop.
+
+### When to use it
+
+Rarely. Only when you need exactly one of these:
+
+- Iterators must **stay valid** while you insert and erase elsewhere.
+- Moving nodes between lists with `splice`, without copying.
+
+The classic example is an **LRU cache**: a `list` keeps the order of recent use, and an `unordered_map` leads from a key to an iterator into the `list`. Both reading and writing are O(1).
+
+### Common mistakes
+
+**Choosing `list` because "inserting in the middle is O(1)".** That is only true when you **already have an iterator** to the place. If you have to look for it, it is still O(n), and a slow O(n).
+
+## 5. When pointers and iterators go bad
+
+### What it is
+
+**Invalidation**: after an operation on a container, a pointer, reference or iterator that you hold no longer refers to something valid. Using it is UB. It is the most common mistake with `vector`.
+
+### How to use it
 
 ```cpp bad run asan expect=heap-use-after-free
 #include <iostream>
@@ -67,92 +287,93 @@ Each `list<int>` node also spends two pointers (16 bytes) on 4 bytes of data, pl
 int main() {
     std::vector<int> v{1, 2, 3};
     int& first = v[0];
-    v.push_back(4);               // new block, the old one is freed
-    std::cout << first << "\n";   // first refers to the old block
+    v.push_back(4);  // no room: moves to a new block and frees the old one
+    std::cout << first << "\n";   // first still refers to the old block
 }
 ```
 
-To fix it, use an index instead of a reference, take the reference **after** you finish adding, or `reserve` enough room up front.
+Without a checking tool the program may still print 1, which is why this bug so often reaches customers.
 
-### Mistake 2: confusing reserve and resize
+### Under the hood
+
+If you picture the memory layout, you can work this table out yourself:
+
+| After | vector | deque | list |
+|---|---|---|---|
+| adding at the end | everything, if it has to move house | iterators go bad, references stay | nothing |
+| inserting in the middle | from that place on, or everything | everything | nothing |
+| erasing in the middle | from that place on | everything | only the erased element |
+
+Why does `push_back` on a `deque` invalidate iterators but not references? The elements do not move, so references stay correct. But an iterator also stores a position in the **block table**, and that table may be replaced by a larger one.
+
+### Common mistakes
+
+**Adding elements while iterating.** `for (int x : v) v.push_back(x);` ruins the iterator the first time the vector moves house.
+
+**Erasing while iterating and then `++it`.** Use the return value: `it = v.erase(it);`, and only do `++it` when you did not erase. Shorter is C++20's `std::erase_if(v, condition)`, and faster too: O(n) instead of O(n²).
+
+**Three ways to avoid the problem:** keep an **index** instead of a pointer, take the reference **after** you have finished adding, or `reserve` enough room at the start.
+
+## 6. Putting it together
+
+| | `array` | `vector` | `deque` | `list` |
+|---|---|---|---|---|
+| Memory | contiguous, in the object | contiguous, on the heap | several blocks | separate nodes |
+| `x[i]` | O(1) | O(1) | O(1), slightly slower | none |
+| Add at the back | no | amortized O(1) | O(1) | O(1) |
+| Add at the front | no | O(n) | O(1) | O(1) |
+| Insert in the middle | no | O(n) | O(n) | O(1) once you have an iterator |
+| Walking | very fast | very fast | fairly fast | slow |
+
+**How do you choose?** Answer in this order:
+
+1. A small, fixed size known at compile time? `std::array`.
+2. Adding or removing at the **front**? `std::deque`.
+3. Iterators that must survive many insertions and erasures? `std::list`.
+4. Everything else, which is most cases: `std::vector`.
+
+**`push_back` or `emplace_back`?** `push_back` takes an existing object and copies or moves it in. `emplace_back` takes **constructor arguments** and builds the object right inside the container. If you already have the object, the two are the same.
+
+**An example with three containers, each doing its own job.** The average of the last three readings:
 
 ```cpp run
+#include <array>
+#include <deque>
 #include <iostream>
+#include <string>
+#include <utility>
 #include <vector>
 
-int main() {
-    std::vector<int> a, b;
-    a.reserve(5);   // room only, no elements yet
-    b.resize(5);    // five elements equal to 0
-    std::cout << a.size() << " " << b.size() << "\n";
-    a.push_back(7);
-    b.push_back(7);
-    std::cout << a.size() << " " << b.size() << "\n";
-}
-```
-```output
-0 5
-1 6
-```
-
-After `reserve(5)`, writing `a[0] = 7` is UB because there are no elements yet.
-
-### Mistake 3: a move constructor without noexcept
-
-When moving elements to a new block, `vector` uses the move constructor only if it **cannot throw**. Otherwise it copies, so that the old block is still intact if something fails halfway.
-
-```cpp run
-#include <iostream>
-#include <vector>
-
-struct Slow {
-    Slow() = default;
-    Slow(const Slow&) { std::cout << "copy "; }
-    Slow(Slow&&) { std::cout << "move "; }
-};
-struct Fast {
-    Fast() = default;
-    Fast(const Fast&) { std::cout << "copy "; }
-    Fast(Fast&&) noexcept { std::cout << "move "; }
+struct Reading {
+    std::string name;
+    double value;
+    Reading(std::string n, double v) : name(std::move(n)), value(v) {}
 };
 
 int main() {
-    std::vector<Slow> a(1);
-    a.reserve(10);
-    std::vector<Fast> b(1);
-    b.reserve(10);
+    const std::array<double, 5> input{10, 20, 30, 40, 50};    // fixed size
+    std::deque<double> window;  // add at the back, drop from the front
+    std::vector<Reading> log;                                 // keeps the results
+    log.reserve(input.size());  // the number is known
+
+    for (double x : input) {
+        window.push_back(x);
+        if (window.size() > 3) window.pop_front();
+        double sum = 0;
+        for (double w : window) sum += w;
+        log.emplace_back("avg", sum / window.size());  // built inside the vector
+    }
+    for (const auto& r : log) std::cout << r.name << "=" << r.value << " ";
     std::cout << "\n";
 }
 ```
 ```output
-copy move 
+avg=10 avg=15 avg=20 avg=30 avg=40 
 ```
 
-### Mistake 4: `vector<bool>` is not an ordinary vector
+With a `vector` in place of the `deque` the program would still be correct, but every removal at the front would shift the other two elements. For a window of 3 that hardly matters, for a window of 100 thousand it matters a lot.
 
-`std::vector<bool>` packs each value into one bit. `v[0]` returns a proxy object, not a `bool&`, so `bool& x = v[0];` does not compile, while `auto x = v[0];` stays tied to the vector. If you want ordinary flags, use `std::vector<char>` or `std::bitset`.
-
-## 3. Comparison
-
-| | array | vector | deque | list |
-|---|---|---|---|---|
-| Memory | contiguous, in the object | contiguous, on the heap | several blocks | separate nodes |
-| Access `[i]` | O(1) | O(1) | O(1), slower than vector | not available |
-| Add at back | no | amortized O(1) | O(1) | O(1) |
-| Add at front | no | O(n) | O(1) | O(1) |
-| Add in the middle | no | O(n) | O(n) | O(1) once you have the iterator |
-| Cache use | excellent | excellent | fair | poor |
-
-| After | vector | deque | list |
-|---|---|---|---|
-| `push_back` | all invalid if it reallocates | iterators invalid, references fine | all still valid |
-| erase in the middle | invalid from there to the end | all invalid | only the erased element |
-
-| | `size()` | `capacity()` | `reserve(n)` | `resize(n)` | `shrink_to_fit()` |
-|---|---|---|---|---|---|
-| Meaning | elements present | slots allocated | allocate slots in advance | change the number of elements | ask to give back spare slots, not binding |
-
-## 4. Interview questions
+## 7. Interview questions
 
 ### [sc-array-vs-vector] [fresher] How does std::vector differ from a plain array and std::array?
 @short
@@ -314,7 +535,7 @@ Options from simple to complex:
 - block-based structure, deque or ring buffer
 - amortized does not bound the worst case
 
-## 5. Before you walk into the interview
+## 8. Before you walk into the interview
 
 **Five things to remember**
 

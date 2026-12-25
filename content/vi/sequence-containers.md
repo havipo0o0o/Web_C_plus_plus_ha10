@@ -1,16 +1,60 @@
 # vector, array, deque, list
 @hook Bốn container này đều giữ phần tử theo thứ tự bạn đặt vào, nhưng xếp chúng trong bộ nhớ rất khác nhau. Cách xếp đó quyết định thao tác nào nhanh và khi nào con trỏ của bạn bị hỏng.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **`std::array<T, N>`**: mảng cố định N phần tử, nằm ngay trong object.
-- **`std::vector<T>`**: mảng liền khối trên heap, tự lớn lên khi đầy.
-- **`std::deque<T>`**: nhiều khối nhỏ cùng cỡ, có một bảng con trỏ dẫn tới từng khối.
-- **`std::list<T>`**: danh sách liên kết đôi, mỗi phần tử là một nút riêng trên heap.
+Bạn cần chứa một dãy: danh sách điểm thi, hàng đợi in, các dòng của một file. Thư viện chuẩn cho bốn lựa chọn chính. Chúng dùng gần giống nhau, nên câu hỏi thật sự là: **các phần tử nằm ở đâu trong bộ nhớ?**
 
-### Bên dưới: vector lớn lên thế nào
+Hãy nghĩ tới chỗ ngồi:
 
-Object `vector` chỉ có ba con trỏ (24 byte trên máy 64 bit): đầu dữ liệu, cuối phần đang dùng, cuối vùng đã cấp. Từ đó suy ra `size` (đang có bao nhiêu) và `capacity` (chứa được bao nhiêu trước khi phải cấp lại).
+- `vector`: một dãy ghế liền nhau trong rạp. Đi dọc rất nhanh. Hết ghế thì cả nhóm phải dời sang dãy dài hơn.
+- `array`: cũng là dãy ghế liền, nhưng số ghế cố định từ đầu.
+- `deque`: nhiều dãy ngắn bằng nhau, có sơ đồ chỉ dãy nào ở đâu. Thêm người ở hai đầu không ai phải dời.
+- `list`: mỗi người ngồi một nơi, chỉ nhớ người trước và người sau mình. Chen vào giữa thì dễ, tìm người thứ 100 thì phải hỏi lần lượt.
+
+```map
+std::vector :: Mảng liền khối, tự lớn lên. Lựa chọn mặc định.
+std::array :: Mảng cỡ cố định, nằm ngay tại chỗ.
+std::deque :: Nhiều khối nhỏ, thêm bớt nhanh ở cả hai đầu.
+std::list :: Từng nút rời nối bằng con trỏ.
+Khi nào con trỏ và iterator bị hỏng :: Lỗi hay gặp nhất với container.
+```
+
+## 1. std::vector
+
+### Là gì
+
+`std::vector<T>` là **mảng liền khối trên heap, tự lớn lên khi đầy**. Đây là container dùng nhiều nhất trong C++.
+
+Bản thân object `vector` rất nhỏ, chỉ có ba con trỏ (24 byte): đầu dữ liệu, cuối phần đang dùng, cuối vùng đã xin. Từ đó có hai con số phải phân biệt:
+
+- `size()`: **đang có** bao nhiêu phần tử.
+- `capacity()`: **chứa được** bao nhiêu trước khi phải xin vùng mới.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v{3, 1, 2};
+    v.push_back(9);                     // thêm vào cuối
+    v.pop_back();                       // bỏ phần tử cuối
+    v.insert(v.begin() + 1, 7);         // chèn vào giữa: dời mọi thứ phía sau
+    for (int x : v) std::cout << x << " ";
+    std::cout << "| " << v[0] << " " << v.back() << " " << v.size() << "\n";
+}
+```
+```output
+3 7 1 2 | 3 2 4
+```
+
+`v[i]` không kiểm tra chỉ số, sai là UB. `v.at(i)` có kiểm tra và ném `std::out_of_range`.
+
+### Bên dưới
+
+Điều gì xảy ra khi thêm vào một vector đã đầy?
 
 ```diagram vector-growth
 1. Vector đầy: `size` bằng `capacity`. Object nằm trên stack, dữ liệu nằm trên heap.
@@ -19,46 +63,220 @@ Object `vector` chỉ có ba con trỏ (24 byte trên máy 64 bit): đầu dữ 
 4. Giải phóng khối cũ. Mọi con trỏ, tham chiếu, iterator tới khối cũ giờ đều **treo**.
 ```
 
+Khối mới to bao nhiêu? In `capacity` ra để thấy:
+
 ```cpp run
+#include <cstddef>
 #include <iostream>
 #include <vector>
 
 int main() {
     std::vector<int> v;
     std::size_t last = 0;
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 100; ++i) {
         v.push_back(i);
-        if (v.capacity() != last) {
-            last = v.capacity();
-            std::cout << last << " ";
-        }
+        if (v.capacity() != last) std::cout << (last = v.capacity()) << " ";
     }
     std::cout << "\n";
 }
 ```
 ```output
-1 2 4 8 16
+1 2 4 8 16 32 64 128 
 ```
 
-GCC và Clang (libstdc++, libc++) nhân đôi, MSVC nhân 1,5. Chuẩn chỉ yêu cầu `push_back` là **O(1) khấu hao** (amortized), nên hệ số phải là phép nhân. Nếu mỗi lần chỉ cộng thêm một lượng cố định, tổng chi phí của n lần thêm sẽ là O(n²).
+Mỗi lần gấp đôi. (GCC và Clang nhân 2, MSVC nhân 1,5.)
 
-Vì sao khấu hao là O(1)? Với hệ số 2, tổng số lần chuyển phần tử khi thêm n phần tử nhỏ hơn 1 + 2 + 4 + ... + n, tức dưới 2n. Chia cho n lần thêm thì mỗi lần là hằng số.
+**Vì sao phải nhân, không cộng thêm 10 chỗ mỗi lần?** Tính thử công chuyển đồ khi thêm n phần tử:
 
-### Bên dưới: vì sao vector thường thắng list
+- Cộng 10: cứ 10 lần thêm lại phải chuyển toàn bộ. Tổng là 10 + 20 + 30 + ... + n, tức O(n²).
+- Nhân 2: tổng là 1 + 2 + 4 + ... + n, nhỏ hơn 2n. Chia đều cho n lần thêm thì mỗi lần là một hằng số.
 
-CPU đọc bộ nhớ theo **cache line**, thường 64 byte. Đọc một `int` trong vector là kéo theo 15 `int` kế tiếp, và bộ prefetch đoán được bạn sẽ đi tiếp. Với `list`, mỗi nút ở một chỗ, CPU phải đợi đọc xong nút này mới biết địa chỉ nút sau.
+Vì vậy `push_back` là **O(1) khấu hao** (amortized): từng lần riêng lẻ có thể tốn O(n), nhưng trung bình trên cả dãy là O(1).
 
-Mỗi nút `list<int>` còn tốn hai con trỏ (16 byte) cho 4 byte dữ liệu, chưa kể phần quản lý của allocator.
+**Liền khối nghĩa là nhanh.** CPU đọc bộ nhớ từng cục 64 byte. Đọc một `int` là có luôn 15 `int` kế bên, và CPU còn đoán được bạn sẽ đi tiếp nên tải trước. Xem [Cache, pipeline](#/vi/l/cpu-cache).
 
-## 2. Cách dùng và lưu ý
+### Khi nào dùng
 
-- **Mặc định dùng `vector`.**
-- Biết trước số lượng thì gọi `reserve(n)` để chỉ cấp phát một lần.
-- Kích thước cố định, nhỏ, biết lúc biên dịch: `std::array`.
-- Thêm, bớt ở **cả hai đầu**: `deque`.
-- Cần iterator còn dùng được khi thêm, xóa chỗ khác, hoặc chuyển nút giữa hai danh sách bằng `splice`: `list`.
+**Mặc định dùng `vector`**, chỉ đổi khi có lý do rõ ràng. Biết trước số lượng thì gọi `reserve(n)` để chỉ xin bộ nhớ một lần.
 
-### Lỗi 1: giữ tham chiếu rồi push_back
+Trong hệ thống thời gian thực, "trung bình O(1)" chưa đủ: chính lần chuyển nhà sẽ gây giật. Hãy `reserve` mức tối đa lúc khởi động, hoặc dùng mảng cố định.
+
+### Lỗi hay gặp
+
+**Nhầm `reserve` với `resize`.**
+
+```cpp run
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> a, b;
+    a.reserve(5);                 // chỉ xin chỗ, chưa có phần tử nào
+    b.resize(5);                  // tạo 5 phần tử bằng 0
+    a.push_back(7);
+    b.push_back(7);
+    std::cout << a.size() << " " << b.size() << "\n";
+}
+```
+```output
+1 6
+```
+
+Sau `reserve(5)` mà viết `a[0] = 7` là UB: chỗ thì có, nhưng chưa có phần tử nào ở đó.
+
+**Gọi `reserve(size() + 1)` trước mỗi lần thêm.** Tưởng là cẩn thận, thật ra phá cơ chế nhân đôi: lần nào cũng chuyển nhà, tổng O(n²).
+
+**`std::vector<bool>` không phải vector bình thường.** Nó nén mỗi giá trị thành 1 bit, nên `bool& x = v[0];` không biên dịch được. Cần mảng cờ thì dùng `std::vector<char>` hoặc `std::bitset`.
+
+**Hàm move thiếu `noexcept`.** Lúc chuyển nhà, vector sẽ copy thay vì move. Lý do ở bài [RAII và exception](#/vi/l/raii-exceptions).
+
+## 2. std::array
+
+### Là gì
+
+`std::array<T, N>` là mảng **cố định N phần tử**, `N` phải biết lúc biên dịch. Dữ liệu nằm **ngay trong object**, không có con trỏ, không có heap. Khai báo trong hàm thì cả mảng nằm trên stack.
+
+### Cách dùng
+
+```cpp run
+#include <array>
+#include <iostream>
+
+int main() {
+    std::array<int, 4> a{4, 8, 15, 16};
+    std::array<int, 4> b = a;                     // copy được bằng dấu =
+    b[0] = 99;
+    std::cout << a[0] << " " << b[0] << " " << a.size() << "\n";
+    std::cout << (a == b) << " " << sizeof(a) << "\n";     // so sánh từng phần tử
+}
+```
+```output
+4 99 4
+0 16
+```
+
+Đó là ba việc mảng C không làm được: nhớ kích thước, copy bằng `=`, và so sánh bằng `==`. Nó cũng không tự biến thành con trỏ khi truyền vào hàm.
+
+### Khi nào dùng
+
+Kích thước nhỏ, cố định, biết trước: tọa độ 3 chiều, bảng 7 ngày trong tuần, bộ đệm 256 byte.
+
+### Lỗi hay gặp
+
+**Mảng quá to trên stack.** `std::array<int, 10'000'000>` là 40 MB nằm trên stack 8 MB: tràn ngay. Dữ liệu lớn thì dùng `vector`.
+
+**Tưởng rằng move thì nhanh.** Dữ liệu nằm trong object nên move cũng phải chép từng phần tử.
+
+## 3. std::deque
+
+### Là gì
+
+`std::deque<T>` (đọc là "đéc", *double-ended queue*) là hàng đợi hai đầu: thêm và bớt nhanh ở **cả đầu lẫn cuối**, mà vẫn truy cập được `d[i]`.
+
+### Cách dùng
+
+```cpp run
+#include <deque>
+#include <iostream>
+
+int main() {
+    std::deque<int> d{1, 2, 3};
+    d.push_front(0);                    // vector không có hàm này
+    d.push_back(4);
+    d.pop_front();
+    for (int x : d) std::cout << x << " ";
+    std::cout << "| " << d[1] << "\n";
+}
+```
+```output
+1 2 3 4 | 2
+```
+
+### Bên dưới
+
+```diagram deque-blocks
+1. Phần tử nằm trong nhiều **khối cùng cỡ**. Một bảng nhỏ giữ con trỏ tới từng khối.
+2. `push_front(0)`: khối đầu đã đầy thì xin thêm một khối nữa ở phía trước. Không phần tử nào phải dời chỗ.
+3. `d[5]`: tính ra khối nào, ô nào trong khối, rồi mới đọc. Vẫn O(1), nhưng hai bước thay vì một.
+```
+
+### Khi nào dùng
+
+Hàng đợi: việc mới vào cuối, lấy việc ở đầu. `std::queue` và `std::stack` mặc định dùng `deque` ở bên trong. Nó cũng hợp khi dãy rất dài và bạn không muốn có lần nào phải chuyển toàn bộ.
+
+### Lỗi hay gặp
+
+**Dùng `v.erase(v.begin())` của vector làm hàng đợi.** Mỗi lần lấy ở đầu là dời toàn bộ phần còn lại, O(n). Đổi sang `deque`.
+
+**Đưa `&d[0]` cho hàm C như một mảng.** Dữ liệu của `deque` **không liền khối**, chỉ `vector`, `array` và `string` mới dùng kiểu đó được.
+
+## 4. std::list
+
+### Là gì
+
+`std::list<T>` là **danh sách liên kết đôi**: mỗi phần tử là một nút riêng trên heap, giữ địa chỉ của nút trước và nút sau.
+
+```diagram list-nodes
+1. Mỗi nút giữ hai con trỏ và một giá trị. Các nút nằm rải rác trên heap.
+2. Chèn `15` vào giữa: tạo nút mới rồi sửa bốn con trỏ. Không phần tử nào phải dời.
+3. Duyệt: phải đọc xong nút này mới biết nút sau ở đâu. CPU không đoán trước được, nên hay phải chờ RAM.
+```
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <iterator>
+#include <list>
+
+int main() {
+    std::list<int> a{10, 20, 30};
+    auto it = std::next(a.begin());         // đứng ở 20
+    a.insert(it, 15);                       // chèn trước 20, it vẫn dùng được
+    a.push_front(5);
+    std::cout << *it << "\n";
+
+    std::list<int> b{99};
+    b.splice(b.end(), a, it);               // chuyển nút 20 sang b, không copy
+    for (int x : a) std::cout << x << " ";
+    std::cout << "| ";
+    for (int x : b) std::cout << x << " ";
+    std::cout << "\n";
+}
+```
+```output
+20
+5 10 15 30 | 99 20 
+```
+
+`list` không có `a[i]`: muốn tới phần tử thứ 100 phải đi qua 99 nút.
+
+### Bên dưới
+
+Mỗi nút `list<int>` tốn 16 byte cho hai con trỏ để chứa 4 byte dữ liệu, chưa kể byte đệm và phần quản lý của allocator.
+
+Vì vậy, dù duyệt `vector` và `list` đều là O(n), `vector` thường nhanh hơn **nhiều lần**. Big-O đếm số bước, không đếm giá mỗi bước. Với `list`, mỗi bước có thể là một lần chờ RAM. Muốn tự đo thì biên dịch với `-O2`, dùng dữ liệu lớn hơn cache, và nhớ dùng kết quả để compiler không xóa mất vòng lặp.
+
+### Khi nào dùng
+
+Hiếm. Chỉ khi cần đúng những thứ này:
+
+- Iterator phải **còn dùng được** sau khi thêm, xóa ở chỗ khác.
+- Chuyển nút giữa các danh sách bằng `splice` mà không copy.
+
+Ví dụ kinh điển là **LRU cache**: một `list` giữ thứ tự dùng gần đây, và một `unordered_map` từ khóa tới iterator trong `list`. Cả đọc lẫn ghi đều O(1).
+
+### Lỗi hay gặp
+
+**Chọn `list` vì "chèn giữa là O(1)".** Chỉ đúng khi **đã có iterator** ở chỗ cần chèn. Phải đi tìm chỗ đó thì vẫn O(n), và là O(n) chậm.
+
+## 5. Khi nào con trỏ và iterator bị hỏng
+
+### Là gì
+
+**Invalidation**: sau một thao tác trên container, con trỏ, tham chiếu hoặc iterator bạn đang giữ không còn trỏ vào thứ hợp lệ nữa. Dùng tiếp là UB. Đây là lỗi hay gặp nhất với `vector`.
+
+### Cách dùng
 
 ```cpp bad run asan expect=heap-use-after-free
 #include <iostream>
@@ -67,92 +285,93 @@ Mỗi nút `list<int>` còn tốn hai con trỏ (16 byte) cho 4 byte dữ liệu
 int main() {
     std::vector<int> v{1, 2, 3};
     int& first = v[0];
-    v.push_back(4);               // cấp khối mới, khối cũ bị giải phóng
-    std::cout << first << "\n";   // first trỏ vào khối cũ
+    v.push_back(4);               // hết chỗ: chuyển sang khối mới, trả khối cũ
+    std::cout << first << "\n";   // first vẫn trỏ vào khối cũ
 }
 ```
 
-Cách sửa: dùng chỉ số thay cho tham chiếu, lấy tham chiếu **sau** khi thêm xong, hoặc `reserve` đủ chỗ từ đầu.
+Chương trình có thể vẫn in ra 1 nếu bạn không bật công cụ kiểm tra, nên lỗi này hay lọt tới tay khách hàng.
 
-### Lỗi 2: nhầm reserve với resize
+### Bên dưới
+
+Nhìn cách xếp trong bộ nhớ là tự suy ra được bảng này:
+
+| Sau khi | vector | deque | list |
+|---|---|---|---|
+| thêm ở cuối | hỏng hết nếu phải chuyển nhà | iterator hỏng, tham chiếu còn | còn nguyên |
+| chèn ở giữa | hỏng từ chỗ chèn về sau, hoặc hỏng hết | hỏng hết | còn nguyên |
+| xóa ở giữa | hỏng từ chỗ xóa về sau | hỏng hết | chỉ phần tử bị xóa |
+
+Vì sao `push_back` của `deque` làm hỏng iterator mà tham chiếu thì không? Phần tử không dời chỗ nên tham chiếu còn đúng. Nhưng iterator còn giữ vị trí trong **bảng khối**, mà bảng đó có thể phải thay bằng bảng lớn hơn.
+
+### Lỗi hay gặp
+
+**Thêm phần tử trong lúc đang duyệt.** `for (int x : v) v.push_back(x);` hỏng iterator ngay ở lần chuyển nhà đầu tiên.
+
+**Xóa trong lúc duyệt rồi `++it`.** Phải dùng giá trị trả về: `it = v.erase(it);`, và chỉ `++it` khi không xóa. Gọn hơn là `std::erase_if(v, điều_kiện)` của C++20, và nhanh hơn: O(n) thay vì O(n²).
+
+**Ba cách tránh lỗi này:** giữ **chỉ số** thay cho con trỏ, lấy tham chiếu **sau** khi thêm xong, hoặc `reserve` đủ chỗ từ đầu.
+
+## 6. Kết hợp và so sánh
+
+| | `array` | `vector` | `deque` | `list` |
+|---|---|---|---|---|
+| Bộ nhớ | liền khối, trong object | liền khối, trên heap | nhiều khối | từng nút rời |
+| `x[i]` | O(1) | O(1) | O(1), chậm hơn chút | không có |
+| Thêm ở cuối | không | O(1) khấu hao | O(1) | O(1) |
+| Thêm ở đầu | không | O(n) | O(1) | O(1) |
+| Chèn ở giữa | không | O(n) | O(n) | O(1) khi đã có iterator |
+| Duyệt | rất nhanh | rất nhanh | khá nhanh | chậm |
+
+**Chọn thế nào?** Trả lời theo thứ tự:
+
+1. Kích thước cố định, nhỏ, biết lúc biên dịch? `std::array`.
+2. Thêm hoặc lấy ở **đầu** dãy? `std::deque`.
+3. Phải giữ iterator qua nhiều lần thêm, xóa? `std::list`.
+4. Còn lại, tức là hầu hết: `std::vector`.
+
+**`push_back` hay `emplace_back`?** `push_back` nhận một object có sẵn rồi copy hoặc move vào. `emplace_back` nhận **tham số của constructor** và dựng object ngay trong container. Đã có sẵn object thì hai cách như nhau.
+
+**Một ví dụ dùng ba container, mỗi cái đúng việc.** Tính trung bình ba lần đo gần nhất:
 
 ```cpp run
+#include <array>
+#include <deque>
 #include <iostream>
+#include <string>
+#include <utility>
 #include <vector>
 
-int main() {
-    std::vector<int> a, b;
-    a.reserve(5);   // chỉ có chỗ, chưa có phần tử
-    b.resize(5);    // có 5 phần tử bằng 0
-    std::cout << a.size() << " " << b.size() << "\n";
-    a.push_back(7);
-    b.push_back(7);
-    std::cout << a.size() << " " << b.size() << "\n";
-}
-```
-```output
-0 5
-1 6
-```
-
-Sau `reserve(5)`, viết `a[0] = 7` là UB vì chưa có phần tử nào.
-
-### Lỗi 3: move constructor thiếu noexcept
-
-Khi chuyển phần tử sang khối mới, `vector` chỉ dùng move nếu move **không ném exception**. Nếu không chắc, nó copy, để khi có lỗi giữa chừng thì khối cũ còn nguyên.
-
-```cpp run
-#include <iostream>
-#include <vector>
-
-struct Slow {
-    Slow() = default;
-    Slow(const Slow&) { std::cout << "copy "; }
-    Slow(Slow&&) { std::cout << "move "; }
-};
-struct Fast {
-    Fast() = default;
-    Fast(const Fast&) { std::cout << "copy "; }
-    Fast(Fast&&) noexcept { std::cout << "move "; }
+struct Reading {
+    std::string name;
+    double value;
+    Reading(std::string n, double v) : name(std::move(n)), value(v) {}
 };
 
 int main() {
-    std::vector<Slow> a(1);
-    a.reserve(10);
-    std::vector<Fast> b(1);
-    b.reserve(10);
+    const std::array<double, 5> input{10, 20, 30, 40, 50};    // cỡ cố định
+    std::deque<double> window;  // thêm ở cuối, bỏ ở đầu
+    std::vector<Reading> log;                                 // cất kết quả
+    log.reserve(input.size());  // biết trước số lượng
+
+    for (double x : input) {
+        window.push_back(x);
+        if (window.size() > 3) window.pop_front();
+        double sum = 0;
+        for (double w : window) sum += w;
+        log.emplace_back("avg", sum / window.size());  // dựng ngay trong vector
+    }
+    for (const auto& r : log) std::cout << r.name << "=" << r.value << " ";
     std::cout << "\n";
 }
 ```
 ```output
-copy move 
+avg=10 avg=15 avg=20 avg=30 avg=40 
 ```
 
-### Lỗi 4: `vector<bool>` không phải vector bình thường
+Thay `deque` bằng `vector` ở đây thì chương trình vẫn đúng, nhưng mỗi lần bỏ phần tử đầu là phải dời hai phần tử còn lại. Với cửa sổ 3 thì không đáng kể, với cửa sổ 100 nghìn thì rất khác.
 
-`std::vector<bool>` nén mỗi giá trị vào 1 bit. `v[0]` trả về một object đại diện, không phải `bool&`, nên `bool& x = v[0];` không biên dịch được, còn `auto x = v[0];` thì vẫn dính với vector. Cần mảng cờ bình thường thì dùng `std::vector<char>` hoặc `std::bitset`.
-
-## 3. So sánh
-
-| | array | vector | deque | list |
-|---|---|---|---|---|
-| Bộ nhớ | liền khối, trong object | liền khối, trên heap | nhiều khối | từng nút rời |
-| Truy cập `[i]` | O(1) | O(1) | O(1), chậm hơn vector | không có |
-| Thêm cuối | không | O(1) khấu hao | O(1) | O(1) |
-| Thêm đầu | không | O(n) | O(1) | O(1) |
-| Thêm giữa | không | O(n) | O(n) | O(1) nếu đã có iterator |
-| Tận dụng cache | rất tốt | rất tốt | khá | kém |
-
-| Sau khi | vector | deque | list |
-|---|---|---|---|
-| `push_back` | hỏng hết nếu phải cấp lại | iterator hỏng, tham chiếu còn | còn nguyên |
-| xóa ở giữa | hỏng từ chỗ xóa tới cuối | hỏng hết | chỉ hỏng phần tử bị xóa |
-
-| | `size()` | `capacity()` | `reserve(n)` | `resize(n)` | `shrink_to_fit()` |
-|---|---|---|---|---|---|
-| Ý nghĩa | số phần tử đang có | số chỗ đã cấp | cấp sẵn chỗ | đổi số phần tử | xin trả lại chỗ thừa, không bắt buộc |
-
-## 4. Câu hỏi phỏng vấn
+## 7. Câu hỏi phỏng vấn
 
 ### [sc-array-vs-vector] [fresher] std::vector khác mảng thường và std::array thế nào?
 @short
@@ -314,7 +533,7 @@ Các hướng, từ đơn giản tới phức tạp:
 - cấu trúc theo khối, deque hoặc ring buffer
 - khấu hao không đảm bảo trường hợp xấu nhất
 
-## 5. Trước khi vào phòng phỏng vấn
+## 8. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

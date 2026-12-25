@@ -1,144 +1,442 @@
 # map và unordered_map
 @hook Cả hai đều tra giá trị theo khóa. `map` giữ khóa theo thứ tự bằng một cây cân bằng, `unordered_map` bỏ thứ tự để đổi lấy tốc độ nhờ bảng băm.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **`std::map<K, V>`**: các cặp khóa, giá trị được sắp theo khóa. Tìm, thêm, xóa đều O(log n). Thực tế là **cây đỏ đen**.
-- **`std::unordered_map<K, V>`**: bảng băm. Tìm, thêm, xóa trung bình O(1), xấu nhất O(n). Không có thứ tự.
-- `set` và `unordered_set` giống hệt, chỉ là không có giá trị đi kèm.
+Bạn có một danh bạ: từ **tên** tìm ra **số điện thoại**. Để trong `vector` thì phải dò từng người, một triệu người là một triệu lần so. Có hai cách làm nhanh hơn nhiều:
 
-### Bên dưới: map
+- **Danh bạ giấy sắp theo vần.** Mở ở giữa, so tên, bỏ đi nửa sai, rồi lặp lại. Một triệu người chỉ cần khoảng 20 lần so. Đó là ý tưởng của `std::map`.
+- **Tủ nhiều ngăn kéo.** Từ tên tính ra ngay số ngăn, mở thẳng ngăn đó. Đó là `std::unordered_map`. Nhanh hơn nữa, nhưng các ngăn không theo vần gì cả.
 
-Mỗi phần tử là một nút trên heap, chứa con trỏ tới cha, con trái, con phải, màu và cặp dữ liệu. Cây đỏ đen tự cân bằng nên chiều cao không quá khoảng 2·log₂(n). Với 1 triệu phần tử, một lần tìm đi qua khoảng 20 nút, và mỗi nút có thể là một lần cache miss.
+```map
+std::map :: Khóa luôn theo thứ tự, nhờ một cây cân bằng.
+std::unordered_map :: Từ khóa tính ra chỗ để. Nhanh, không có thứ tự.
+Hàm băm và đụng độ :: Hai khóa rơi vào cùng một ngăn thì sao?
+Load factor và rehash :: Tủ chật thì đổi sang tủ lớn hơn.
+Khóa tự viết :: Dùng struct của bạn làm khóa.
+set và vector đã sắp :: Hai lựa chọn hay bị quên.
+```
 
-### Bên dưới: unordered_map
+## 1. std::map
+
+### Là gì
+
+`std::map<K, V>` giữ các cặp khóa và giá trị, **luôn sắp theo khóa**. Tìm, thêm, xóa đều O(log n). Mỗi khóa chỉ xuất hiện một lần.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <string>
+
+int main() {
+    std::map<std::string, int> stock{{"pear", 3}, {"apple", 5}, {"melon", 1}};
+    stock["kiwi"] = 8;                      // thêm
+    stock["apple"] = 6;                     // ghi đè
+    stock.erase("pear");
+
+    for (const auto& [name, qty] : stock)   // luôn theo thứ tự khóa
+        std::cout << name << "=" << qty << " ";
+    std::cout << "\n";
+
+    auto it = stock.lower_bound("b");       // khóa đầu tiên không nhỏ hơn "b"
+    std::cout << it->first << " " << stock.begin()->first << "\n";
+}
+```
+```output
+apple=6 kiwi=8 melon=1 
+kiwi apple
+```
+
+Hai việc cuối, tìm theo khoảng (`lower_bound`) và lấy khóa nhỏ nhất (`begin()`), là thứ mà bảng băm không làm được.
+
+### Bên dưới
+
+Thư viện nào cũng dùng **cây đỏ đen**, một loại cây tìm kiếm nhị phân tự cân bằng:
+
+```diagram rb-tree
+1. Mọi khóa bên trái nhỏ hơn nút, mọi khóa bên phải lớn hơn. Hai màu là cách đánh dấu để cây tự giữ cho các nhánh dài gần bằng nhau.
+2. Tìm `5`: lớn hơn 4 nên đi phải, nhỏ hơn 6 nên đi trái. Mỗi lần so bỏ được khoảng nửa cây.
+3. Đọc từ trái sang phải là ra thứ tự tăng dần. Vì vậy duyệt `map` luôn có thứ tự.
+4. Vì sao không dùng cây thường? Thêm khóa tăng dần thì nó thành một chuỗi dài, tìm kiếm thành O(n).
+```
+
+Mỗi phần tử là **một nút riêng trên heap**, giữ ba con trỏ (cha, trái, phải), màu và cặp dữ liệu. Với một triệu phần tử, một lần tìm đi qua khoảng 20 nút, và mỗi nút có thể là một lần chờ RAM.
+
+### Khi nào dùng
+
+- Cần duyệt theo thứ tự, tìm theo khoảng, lấy khóa nhỏ nhất hoặc lớn nhất.
+- Cần thời gian ổn định: `map` không có trường hợp xấu O(n).
+
+### Lỗi hay gặp
+
+**`operator[]` lặng lẽ thêm phần tử.** Hỏi thăm một khóa chưa có là tạo luôn nó:
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <string>
+
+int main() {
+    std::map<std::string, int> stock{{"apple", 5}};
+    if (stock["mango"] == 0)                // vừa thêm "mango" với giá trị 0
+        std::cout << "no mango\n";
+    std::cout << stock.size() << "\n";
+}
+```
+```output
+no mango
+2
+```
+
+| Cách tra | Khi khóa chưa có |
+|---|---|
+| `m[k]` | thêm phần tử mới, giá trị mặc định |
+| `m.at(k)` | ném `std::out_of_range` |
+| `m.find(k)` | trả về `m.end()` |
+| `m.contains(k)` (C++20) | trả về `false` |
+
+Vì `[]` có thể thêm nên nó không gọi được trên một `map` `const`.
+
+**Tìm hai lần.** `if (m.contains(k)) use(m[k]);` đi từ gốc cây xuống hai lượt. Viết một lượt: `if (auto it = m.find(k); it != m.end()) use(it->second);`.
+
+**Muốn sửa khóa.** Khóa là `const`, vì sửa nó sẽ phá thứ tự của cây. Từ C++17, dùng `extract` lấy nút ra, đổi khóa, rồi `insert` trở lại.
+
+## 2. std::unordered_map
+
+### Là gì
+
+`std::unordered_map<K, V>` là một **bảng băm** (hash table). Từ khóa tính ra một con số, từ con số ra vị trí ngăn, rồi mở đúng ngăn đó. Tìm, thêm, xóa **trung bình O(1)**, xấu nhất O(n). Không có thứ tự.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+
+int main() {
+    std::istringstream text("to be or not to be");
+    std::unordered_map<std::string, int> count;
+    for (std::string w; text >> w;) ++count[w];      // chưa có thì bắt đầu từ 0
+    std::cout << count["to"] << " " << count.size() << "\n";
+
+    // cần in theo thứ tự thì chép sang map
+    std::map<std::string, int> sorted(count.begin(), count.end());
+    for (const auto& [w, n] : sorted) std::cout << w << "=" << n << " ";
+    std::cout << "\n";
+}
+```
+```output
+2 4
+be=2 not=1 or=1 to=2 
+```
+
+Ở đây việc `[]` tự thêm phần tử lại là điều ta muốn: từ mới gặp lần đầu được tạo với giá trị 0 rồi `++` thành 1.
+
+### Bên dưới
 
 ```diagram hash-table
-1. Bảng là một mảng **bucket**. Mỗi bucket dẫn tới các nút có cùng vị trí.
+1. Bảng là một mảng **bucket** (ngăn). Mỗi bucket dẫn tới các nút có cùng vị trí.
 2. Thêm khóa `"cu"`: tính hash ra một số, rồi lấy dư theo số bucket để biết vị trí.
 3. Bucket 3 đã có `"bo"`. Đây là **đụng độ** (collision), nút mới được nối thêm vào chuỗi.
 4. Khi trung bình mỗi bucket có hơn 1 phần tử, bảng cấp mảng bucket lớn hơn và xếp lại mọi nút. Đó là **rehash**.
 ```
 
-**Load factor** = số phần tử / số bucket. Mặc định, vượt quá 1.0 thì rehash. Một lần rehash tốn O(n) nhưng hiếm, nên trung bình thêm vẫn là O(1) khấu hao.
+Hai phần sau nói kỹ về bước 3 và bước 4.
 
-Chuẩn C++ buộc các phần tử phải nằm trong nút riêng để tham chiếu không bị hỏng khi rehash. Vì vậy `unordered_map` cũng không thân thiện với cache; nó chỉ ít bước hơn `map`.
+### Khi nào dùng
+
+Chỉ cần tra theo khóa, số phần tử nhiều, không quan tâm thứ tự. Đây là lựa chọn cho phần lớn việc tra cứu.
+
+### Lỗi hay gặp
+
+**Trông chờ vào thứ tự duyệt.** Thứ tự có thể đổi sau mỗi lần thêm và khác nhau giữa các thư viện. Test so sánh kết quả in ra sẽ lúc đúng lúc sai.
+
+**Nhiều thread cùng dùng.** Nhiều thread cùng **đọc** thì an toàn. Chỉ cần một thread ghi là phải có khóa bảo vệ. Cẩn thận: `m[key]` trông như đọc nhưng có thể thêm phần tử, tức là **ghi**. Dùng `find` hoặc `at` khi chỉ đọc.
+
+## 3. Hàm băm và đụng độ
+
+### Là gì
+
+**Hàm băm** biến một khóa thành một số nguyên. Nó phải thỏa hai điều: cùng một khóa luôn ra cùng một số, và các khóa khác nhau nên ra những số rải đều.
+
+**Đụng độ** là khi hai khóa khác nhau rơi vào cùng một ngăn. Không tránh hẳn được, vì số ngăn có hạn còn khóa thì vô vàn. `unordered_map` cho phép một ngăn chứa nhiều phần tử, nối thành chuỗi.
+
+### Cách dùng
+
+Hàm băm tốt hay kém khác nhau thế nào? Thử thêm 1000 khóa vào hai bảng, một bảng dùng hàm băm luôn trả về 1:
 
 ```cpp run
+#include <cstddef>
 #include <iostream>
-#include <map>
-#include <string>
+#include <unordered_map>
+
+struct BadHash {
+    // khóa nào cũng ra cùng một số
+    std::size_t operator()(int) const { return 1; }
+};
+
+template <class M>
+std::size_t longest(const M& m) {  // ngăn đông nhất có mấy phần tử
+    std::size_t best = 0;
+    for (std::size_t b = 0; b < m.bucket_count(); ++b)
+        if (m.bucket_size(b) > best) best = m.bucket_size(b);
+    return best;
+}
+
+int main() {
+    std::unordered_map<int, int> good;
+    std::unordered_map<int, int, BadHash> bad;
+    for (int i = 0; i < 1000; ++i) good[i] = bad[i] = i;
+    std::cout << longest(good) << " " << longest(bad) << "\n";
+}
+```
+```output
+1 1000
+```
+
+Bảng thứ hai vẫn chạy đúng, nhưng cả 1000 phần tử nằm chung một ngăn. Mỗi lần tìm phải dò cả chuỗi: đây chính là trường hợp xấu nhất O(n).
+
+### Bên dưới
+
+Một lần tìm gồm ba bước: tính hash của khóa, mở ngăn, rồi so khóa bằng `==` với từng phần tử trong ngăn. Bước cuối là bắt buộc, vì hash bằng nhau chưa chắc khóa bằng nhau.
+
+Tính hash cũng tốn thời gian: với chuỗi thì phải đọc hết mọi ký tự. Vì vậy với vài chục phần tử, `map` hoặc `vector` có khi nhanh hơn.
+
+### Lỗi hay gặp
+
+**Trộn hai trường bằng `^` trần.** `hash(x) ^ hash(y)` cho `(1, 2)` và `(2, 1)` cùng một số, và mọi điểm có `x` bằng `y` đều ra 0.
+
+**Nhận khóa từ người lạ.** Kẻ xấu có thể gửi hàng loạt khóa cố ý trùng hash, làm server chậm lại thành O(n) mỗi lần tra (*hash flooding*). Phòng bằng hàm băm có thành phần ngẫu nhiên như SipHash, hoặc dùng `std::map`.
+
+## 4. Load factor và rehash
+
+### Là gì
+
+**Load factor** = số phần tử chia số ngăn, tức trung bình mỗi ngăn có mấy phần tử. Vượt quá mức cho phép (mặc định 1.0) thì bảng xin một mảng ngăn lớn hơn và xếp lại mọi phần tử. Việc đó gọi là **rehash**.
+
+### Cách dùng
+
+```cpp run varies
+#include <cstddef>
+#include <iostream>
 #include <unordered_map>
 
 int main() {
-    std::map<std::string, int> m{{"mit", 3}, {"cam", 5}, {"oi", 1}};
-    for (const auto& [name, qty] : m) std::cout << name << "=" << qty << " ";
+    std::unordered_map<int, int> m;
+    std::size_t last = 0;
+    for (int i = 0; i < 1000; ++i) {
+        m[i] = i;
+        if (m.bucket_count() != last) std::cout << (last = m.bucket_count()) << " ";
+    }
     std::cout << "\n";
 
-    std::unordered_map<std::string, int> u(m.begin(), m.end());
-    std::cout << u.at("cam") << " " << u.count("xoai") << "\n";
+    std::unordered_map<int, int> r;
+    r.reserve(1000);                        // xin đủ ngăn ngay từ đầu
+    std::size_t before = r.bucket_count();
+    for (int i = 0; i < 1000; ++i) r[i] = i;
+    std::cout << (before == r.bucket_count()) << "\n";     // không rehash lần nào
 }
 ```
 ```output
-cam=5 mit=3 oi=1 
-5 0
+13 29 59 127 257 541 1109 
+1
 ```
 
-## 2. Cách dùng và lưu ý
+Dòng đầu là những lần đổi tủ. Mỗi lần khoảng gấp đôi, nên giống `vector`: một lần rehash tốn O(n) nhưng hiếm, trung bình mỗi lần thêm vẫn O(1).
 
-- Cần duyệt **theo thứ tự**, tìm khoảng (`lower_bound`), lấy khóa nhỏ nhất: `map`.
-- Chỉ cần tra nhanh theo khóa: `unordered_map`.
-- Ít phần tử, hoặc tạo một lần rồi chỉ đọc: `vector` đã sắp cộng tìm nhị phân thường nhanh hơn cả hai.
-- Biết trước số lượng: gọi `reserve(n)` cho `unordered_map` để tránh rehash.
+### Bên dưới
 
-### Lỗi 1: `operator[]` lặng lẽ thêm phần tử
+Khi rehash, các **nút không bị dời đi**, chỉ được nối lại vào ngăn mới. Từ đó suy ra:
+
+- **Con trỏ và tham chiếu** tới phần tử vẫn đúng.
+- **Iterator** thì hỏng.
+
+Cái giá của lời hứa đó: mỗi phần tử phải là một nút riêng trên heap, nên `unordered_map` cũng không thân thiện với cache. Nó chỉ ít bước hơn `map`.
+
+### Khi nào dùng
+
+Biết trước số lượng thì gọi `reserve(n)`. Hạ `max_load_factor` xuống thì ít đụng độ hơn nhưng tốn bộ nhớ hơn, chỉ làm khi đã đo và thấy có lợi.
+
+### Lỗi hay gặp
+
+**Giữ iterator rồi thêm phần tử.** Lần thêm đó có thể gây rehash và iterator hỏng. Giữ con trỏ tới giá trị thì được.
+
+## 5. Khóa tự viết
+
+### Là gì
+
+Muốn dùng struct của bạn làm khóa thì phải trả lời giúp container:
+
+- `map` hỏi: "cái nào nhỏ hơn?". Cần phép `<`.
+- `unordered_map` hỏi: "hai cái có bằng nhau không?" và "số băm là bao nhiêu?". Cần `==` và hàm băm.
+
+Có một quy tắc bắt buộc: **hai khóa bằng nhau phải có hash bằng nhau**.
+
+### Cách dùng
 
 ```cpp run
+#include <compare>
+#include <cstddef>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <string>
-
-int main() {
-    std::map<std::string, int> stock{{"cam", 5}};
-    if (stock["xoai"] == 0) std::cout << "none\n";   // đã thêm "xoai"
-    std::cout << stock.size() << "\n";
-}
-```
-```output
-none
-2
-```
-
-Chỉ muốn kiểm tra thì dùng `find`, `contains` (C++20) hoặc `at`. Vì `[]` có thể thêm nên nó không gọi được trên map `const`.
-
-### Lỗi 2: tra hai lần
-
-`if (m.contains(k)) use(m[k]);` tìm hai lần. Tìm một lần là đủ:
-
-```cpp good run
-#include <iostream>
-#include <map>
-
-int main() {
-    std::map<int, int> m{{1, 10}};
-    if (auto it = m.find(1); it != m.end())
-        std::cout << it->second << "\n";
-}
-```
-```output
-10
-```
-
-### Lỗi 3: khóa tự định nghĩa thiếu hash hoặc so sánh sai
-
-`map` cần so sánh `<`. `unordered_map` cần `==` **và** hàm băm. Quy tắc bắt buộc: **hai khóa bằng nhau phải có hash bằng nhau**. Vi phạm thì tìm không ra phần tử vừa thêm.
-
-```cpp run
-#include <iostream>
 #include <unordered_map>
 
 struct Point {
     int x, y;
-    bool operator==(const Point&) const = default;
+    auto operator<=>(const Point&) const = default;  // C++20: có luôn cả < và ==
 };
 struct PointHash {
     std::size_t operator()(const Point& p) const {
         std::size_t h = std::hash<int>{}(p.x);
-        return h ^ (std::hash<int>{}(p.y) + 0x9e3779b9 + (h << 6) + (h >> 2));
+        return h * 31 + std::hash<int>{}(p.y);          // (1, 2) khác (2, 1)
     }
 };
 
 int main() {
-    std::unordered_map<Point, const char*, PointHash> name;
-    name[{0, 0}] = "origin";
-    std::cout << name.at({0, 0}) << "\n";
+    std::map<Point, std::string> a;                       // cần <
+    std::unordered_map<Point, std::string, PointHash> b;  // cần == và hash
+    a[{1, 0}] = b[{1, 0}] = "east";
+    a[{0, 1}] = b[{0, 1}] = "north";
+    std::cout << a.begin()->second << " " << b.at({1, 0}) << "\n";
 }
 ```
 ```output
-origin
+north east
 ```
 
-Đừng viết `hash(x) ^ hash(y)` trần: `(1, 2)` và `(2, 1)` sẽ đụng nhau, và mọi điểm có x bằng y đều cho 0.
+Trước C++20 phải tự viết `operator<` hoặc `operator==`. Với nhiều trường, cách gọn là `std::tie(x, y) < std::tie(o.x, o.y)`.
 
-## 3. So sánh
+### Lỗi hay gặp
 
-| | map | unordered_map | vector đã sắp |
+**Hash và `==` nhìn vào những thứ khác nhau.** Ví dụ `==` coi `"An"` và `"an"` là một, còn hàm băm thì phân biệt hoa thường. Hai khóa "bằng nhau" rơi vào hai ngăn khác nhau, và bạn tìm không ra thứ vừa thêm vào.
+
+**Hàm so sánh của `map` dùng `<=`.** Với `map`, "không ai nhỏ hơn ai" nghĩa là bằng nhau. Dùng `<=` thì một khóa lại nhỏ hơn chính nó, cây rối loạn, và đó là UB. Luôn dùng `<`.
+
+## 6. set và vector đã sắp
+
+### Là gì
+
+- **`std::set`** và **`std::unordered_set`**: giống hai `map` ở trên nhưng chỉ có khóa. Dùng để hỏi "đã gặp cái này chưa?".
+- **`std::multimap`**, **`std::multiset`**: cho phép nhiều phần tử cùng khóa.
+- **`std::vector` đã sắp** cộng tìm nhị phân: không phải container tra cứu, nhưng nhiều khi thắng cả hai loại `map`.
+
+### Cách dùng
+
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <unordered_set>
+#include <vector>
+
+int main() {
+    std::unordered_set<int> seen;
+    for (int x : {4, 7, 4, 9, 7})
+        if (!seen.insert(x).second)  // insert cho biết đã có hay chưa
+            std::cout << "again " << x << "\n";
+
+    std::vector<int> v{30, 10, 20};
+    std::sort(v.begin(), v.end());
+    std::cout << std::binary_search(v.begin(), v.end(), 20) << "\n";
+}
+```
+```output
+again 4
+again 7
+1
+```
+
+### Bên dưới
+
+Vì sao `vector` đã sắp nhanh? Số bước vẫn là log n như cây, nhưng dữ liệu liền khối: những bước cuối nằm trong cùng một cache line. Nó cũng gọn hơn nhiều. Một nút `map<int, int>` của GCC tốn 40 byte cho 8 byte dữ liệu, chưa kể phần của allocator. Trong `vector` thì chỉ 8 byte.
+
+### Khi nào dùng
+
+Dữ liệu nạp một lần rồi chủ yếu đọc (bảng cấu hình, từ điển), hoặc chỉ có vài chục phần tử.
+
+### Lỗi hay gặp
+
+**Chèn từng phần tử vào `vector` đã sắp.** Mỗi lần chèn phải dời phần sau, tổng O(n²). Hãy thêm hết rồi `sort` một lần.
+
+## 7. Kết hợp và so sánh
+
+| | `map` | `unordered_map` | `vector` đã sắp |
 |---|---|---|---|
 | Cấu trúc | cây đỏ đen | bảng băm nối chuỗi | mảng liền khối |
-| Tìm | O(log n) | O(1) trung bình, O(n) xấu nhất | O(log n), cache tốt |
+| Tìm | O(log n) | O(1) trung bình, O(n) xấu nhất | O(log n), rất thân thiện cache |
 | Thêm, xóa | O(log n) | O(1) trung bình | O(n) |
 | Duyệt theo thứ tự | có | không | có |
-| Yêu cầu với khóa | `<` | `==` và hash | `<` |
-| Iterator sau khi thêm | còn nguyên | hỏng nếu rehash, tham chiếu còn | hỏng |
+| Khóa cần có | `<` | `==` và hash | `<` |
+| Sau khi thêm | mọi thứ còn đúng | iterator hỏng nếu rehash | hỏng |
 
-| Cách thêm | Khi khóa đã có |
+**Chọn thế nào?** Cần thứ tự hoặc tìm theo khoảng: `map`. Chỉ tra theo khóa: `unordered_map`. Nạp một lần rồi đọc: `vector` đã sắp.
+
+**Bốn cách thêm:**
+
+| Cách viết | Khi khóa đã có |
 |---|---|
-| `m[k] = v` | ghi đè (cần V tạo mặc định được) |
-| `insert({k, v})` | giữ giá trị cũ |
-| `insert_or_assign(k, v)` | ghi đè, không cần V tạo mặc định |
-| `try_emplace(k, args...)` | giữ cũ, và không tạo V thừa |
+| `m[k] = v` | ghi đè. Giá trị phải tạo mặc định được |
+| `m.insert({k, v})` | giữ giá trị cũ |
+| `m.insert_or_assign(k, v)` | ghi đè |
+| `m.try_emplace(k, ...)` | giữ giá trị cũ, và không tạo giá trị thừa |
 
-## 4. Câu hỏi phỏng vấn
+`try_emplace` hợp khi giá trị đắt hoặc chỉ move được như `unique_ptr`.
+
+**Một ví dụ dùng cả hai loại.** Danh sách người dùng cần hai kiểu tra: theo mã thì nhanh, theo tên thì có thứ tự.
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <string>
+#include <unordered_map>
+
+struct User { std::string name; int age; };
+
+class Directory {
+    std::unordered_map<int, User> byId;      // tra theo mã: không cần thứ tự
+    std::map<std::string, int> byName;       // liệt kê theo tên: cần thứ tự
+public:
+    bool add(int id, const std::string& name, int age) {
+        auto [it, added] = byId.try_emplace(id, User{name, age});
+        if (added) byName[name] = id;
+        return added;                        // mã đã có thì không ghi đè
+    }
+    // dùng find thay cho [] nên hàm là const được
+    const User* find(int id) const {
+        auto it = byId.find(id);
+        return it == byId.end() ? nullptr : &it->second;
+    }
+    void printFrom(const std::string& start) const {
+        for (auto it = byName.lower_bound(start); it != byName.end(); ++it)
+            std::cout << it->first << " ";
+        std::cout << "\n";
+    }
+};
+
+int main() {
+    Directory d;
+    d.add(7, "Minh", 30);
+    d.add(3, "An", 25);
+    d.add(9, "Chi", 41);
+    std::cout << d.add(3, "Other", 1) << " " << d.find(3)->name << " "
+              << (d.find(5) == nullptr) << "\n";
+    d.printFrom("B");                        // những tên từ vần B trở đi
+}
+```
+```output
+0 An 1
+Chi Minh 
+```
+
+`find` trả về con trỏ tới phần tử trong `byId`. Con trỏ đó vẫn đúng khi thêm người khác, vì rehash không dời các nút. Đổi `byId` thành `vector` thì lời hứa đó mất.
+
+## 8. Câu hỏi phỏng vấn
 
 ### [mh-diff] [fresher] map và unordered_map khác nhau thế nào?
 @short
@@ -278,7 +576,7 @@ Cẩn thận: trả tham chiếu ra ngoài phạm vi khóa là lỗi, vì thread
 - operator[] có thể là thao tác ghi
 - shared_mutex hoặc chia shard
 
-## 5. Trước khi vào phòng phỏng vấn
+## 9. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

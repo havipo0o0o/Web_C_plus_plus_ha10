@@ -1,78 +1,186 @@
 # string, string_view and span
-@hook A `std::string` owns its characters. A `string_view` or a `span` only looks at someone else's data, which makes it very cheap, and very easy to point at something already destroyed.
+@hook A `std::string` owns its characters. A `string_view` and a `span` only look at somebody else's data, which makes them very cheap and very easy to leave pointing at something that has been destroyed.
 
-## 1. Definition and how it works
+## Overview
 
-- **`std::string`**: a resizable sequence of characters that manages its own memory and always has a `\0` at the end.
-- **`std::string_view`** (C++17): a pointer and a length that look at an existing string, read-only.
-- **`std::span<T>`** (C++20): the same idea for any array; it can modify elements when `T` is not `const`.
+In C, a string is just a pointer to the first character. The programmer has to remember three things: how long it is, who allocated the memory and who releases it. Forget one and you get an overflow, a leak or a crash. `std::string` takes care of all three.
 
-### Under the hood: SSO
+But many functions only need to **look** at a string: count letters, find a word. Creating a whole new `string` just to look at it is a waste. So C++17 added `string_view`, and C++20 added `span` for arrays.
+
+For every string, ask one question: **who owns these characters?**
+
+- A `string` is the **house owner**: it has its own house, can rebuild it, and clears it out when it leaves.
+- A `string_view` only holds a **slip of paper with the address**: very light, but useless once the house is torn down.
+
+```map
+std::string :: A string that owns its memory.
+Small string optimization :: Short strings live inside the object and need no heap.
+std::string_view :: Looks, but does not own.
+std::span :: The same idea for any array.
+Joining strings and converting to numbers :: Places that are slow or wrong when you do not expect it.
+```
+
+## 1. std::string
+
+### What it is
+
+A class that holds a contiguous sequence of characters, allocates and releases its own memory, knows its length, and always keeps an extra `\0` at the end so that it can be passed to C functions.
+
+| | `const char*` | `std::string` |
+|---|---|---|
+| What it is | an address | an object that owns memory |
+| Getting the length | count up to `\0`, O(n) | `size()`, O(1) |
+| `==` compares | addresses | contents |
+| Changing, appending | no | yes |
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string s = "hello";
+    s += " world";                                  // append at the end
+    s[0] = 'H';
+    std::cout << s << " " << s.size() << "\n";
+
+    std::cout << s.find("wor") << " " << s.substr(6, 3) << "\n";
+    if (s.find("xyz") == std::string::npos) std::cout << "not found\n";
+    std::cout << (s == "Hello world") << "\n";      // compares the contents
+}
+```
+```output
+Hello world 11
+6 wor
+not found
+1
+```
+
+### Under the hood
+
+Inside it is like a `vector<char>`: a pointer, a length and a `capacity`. When it runs out of room it asks for a block that is larger by a factor and copies everything over. So all the rules about invalid pointers for `vector` hold for `string` too.
+
+### When to use it
+
+When you need to **keep** a string: a class member, an element of a container, the return value of a function.
+
+### Common mistakes
+
+**`if (s.find("x"))`.** `find` returns a **position**. Found at the start means 0, which is `false`. Not found means `npos`, a huge number, which is `true`. Exactly the wrong way round. Always compare with `std::string::npos`, or use `starts_with` (C++20) or `contains` (C++23).
+
+**Keeping the result of `c_str()` across a change.** `const char* p = s.c_str(); s += "...";` can make `s` move to another block, and `p` becomes a dangling pointer.
+
+## 2. Small string optimization
+
+### What it is
+
+Most strings in a program are very short: names, codes, keywords. One heap allocation for each would be a waste. The **small string optimization** (SSO) is how libraries keep a short string **inside the `string` object itself**, without touching the heap.
 
 ```diagram string-sso
-1. A short string lives **inside the object** and needs no heap. This is the *small string optimization* (SSO).
+1. A short string lives **inside the object** and needs no heap.
 2. A string over the limit must allocate on the heap. The object then holds just a pointer, a length and a capacity.
 3. A `string_view` points straight at those characters. Copying it copies just 16 bytes.
 ```
 
-In GCC's library, `sizeof(std::string)` is 32 and strings of up to **15 characters** live inside the object. In Clang's library it is 24 bytes and 22 characters. The C++ standard does not fix these numbers.
+### How to use it
+
+There is nothing to write. But you can check where the characters are:
 
 ```cpp run varies
 #include <iostream>
 #include <string>
-#include <string_view>
+
+// are the characters inside the object itself?
+bool inside(const std::string& s) {
+    auto* obj = reinterpret_cast<const char*>(&s);
+    return s.data() >= obj && s.data() < obj + sizeof s;
+}
 
 int main() {
     std::string a = "short";
-    std::string b(26, 'x');
-    std::cout << sizeof a << " " << a.capacity() << "\n";
-    std::cout << sizeof b << " " << b.capacity() << "\n";
-    std::cout << sizeof(std::string_view) << "\n";
+    std::string b = "a string that is too long to fit inside";
+    std::cout << sizeof a << " " << sizeof b << "\n";
+    std::cout << inside(a) << " " << inside(b) << "\n";
+    std::cout << std::string().capacity() << "\n";
 }
 ```
 ```output
-32 15
-32 26
-16
+32 32
+1 0
+15
 ```
 
-### Under the hood: why string_view is cheap
+With GCC's library the object has 32 bytes and strings of up to **15 characters** fit inside. With Clang's library it is 24 bytes and 22 characters. The C++ standard does not prescribe these numbers.
 
-`substr` on a `std::string` creates a new string: it copies the characters and may allocate. `substr` on a `string_view` only changes the pointer and the length, so it is O(1).
+### Under the hood
 
-On x86-64 Linux, a `string_view` passed by value fits in two registers. So write `void f(std::string_view s)`; no `const&` needed.
+In the past some libraries used another method, **copy-on-write**: several `string`s shared one block of memory, and a private copy was made only when somebody changed it. Nobody does this any more, for two reasons. C++11 introduced requirements that this method cannot meet: `s[i]` must not invalidate pointers taken earlier. And with several threads the shared counter has to be atomic, which often costs more than copying a short string.
 
-## 2. Usage and pitfalls
+### Common mistakes
 
-| Your function | Parameter to use |
-|---|---|
-| only reads the string while it runs | `std::string_view` |
-| needs to keep a copy | `std::string` by value, then `std::move` into the member |
-| calls a C API that needs `\0` | `const std::string&` |
-| reads any sequence of numbers | `std::span<const int>` |
+**Thinking that moving a `string` always just swaps a pointer.** For a short string the characters are inside the object, so a move still has to copy them. A `c_str()` pointer taken from the old object does not point to the new contents either.
 
-```cpp good run
+**Relying on the number 15.** Another compiler, another number. To avoid allocations, use `reserve` or your own buffer.
+
+## 3. std::string_view
+
+### What it is
+
+A `std::string_view` (C++17) consists of just **a pointer and a length**: 16 bytes. It looks at a string that already exists somewhere, is read only, and **owns nothing**.
+
+```diagram view-window
+1. `s` owns these 11 characters.
+2. `v` only notes: start at the letter `w`, length 5. Not a single character is copied.
+3. When `s` is destroyed, the characters are given back. `v` does not know that and still points to the old place: it **dangles**.
+```
+
+### How to use it
+
+```cpp run
 #include <iostream>
-#include <span>
-#include <vector>
+#include <string>
+#include <string_view>
 
-int sum(std::span<const int> a) {
-    int s = 0;
-    for (int x : a) s += x;
-    return s;
+int countA(std::string_view s) {  // accepts std::string and C strings, no copy
+    int n = 0;
+    for (char c : s) n += (c == 'a');
+    return n;
 }
 
 int main() {
-    int raw[] = {1, 2, 3};
-    std::vector<int> v{4, 5, 6, 7};
-    std::cout << sum(raw) << " " << sum(v) << " " << sum(std::span(v).first(2)) << "\n";
+    std::string s = "banana";
+    std::cout << countA(s) << " " << countA("kayak") << "\n";
+
+    std::string_view line = "name=An";
+    auto eq = line.find('=');
+    std::string_view key = line.substr(0, eq);          // creates no new string
+    std::string_view value = line.substr(eq + 1);
+    std::cout << key << " -> " << value << "\n";
 }
 ```
 ```output
-6 22 9
+3 2
+name -> An
 ```
 
-### Mistake 1: a string_view into a temporary string
+### Under the hood
+
+`substr` of a `string` has to create a new string and copy characters. `substr` of a `string_view` only changes two numbers, so it is O(1) no matter how long the piece is.
+
+On Linux x86-64 a `string_view` passed by value fits into two registers. So simply write `void f(std::string_view s)`, no `const&` needed.
+
+### When to use it
+
+| Your function | Parameter |
+|---|---|
+| only reads the string while it runs | `std::string_view` |
+| needs to keep a copy | `std::string`, then `std::move` into the member |
+| has to pass it on to a C function | `const std::string&` |
+
+### Common mistakes
+
+**A view of a temporary string.** The most common bug:
 
 ```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
@@ -87,33 +195,189 @@ int main() {
 }
 ```
 
-The same goes for a `string_view` data member: the original string must outlive the object. If you need to keep the text, store a `std::string`.
+The same applies to a `string_view` as a class member: the original string must outlive the object. If you are not sure, store a `std::string`.
 
-### Mistake 2: assuming a view's `data()` ends with `\0`
+**Passing `v.data()` to a C function.** A C function reads until it meets a `\0`, and a view does not promise a `\0` at its end. For the view "hello" cut out of `"hello world"`, `printf("%s")` prints the rest as well. That is why `string_view` deliberately has **no** `c_str()`. If you need a `\0`, create `std::string(v)`.
 
-`std::string_view("hello world").substr(0, 5).data()` still points at `hello world`. Passing it to `printf("%s")` or `atoi` reads past the view. If you need the `\0`, create a `std::string(v)`; to parse a number, use `std::from_chars`.
+**Looking up a view in an `unordered_map<string, V>`.** `find` requires the exact key type, so a `string` has to be created for every lookup. To avoid that, use *heterogeneous lookup*: for `map`, declare the comparator `std::less<>`; for `unordered_map` (C++20), provide a hash function and a comparison that contain the line `using is_transparent = void;`.
 
-### Mistake 3: pointers and views break when the string changes
+## 4. std::span
 
-Anything that makes the `string` reallocate, such as `append` or `+=`, invalidates any `c_str()`, iterator or `string_view` you took earlier. The rules are the same as for `vector`.
+### What it is
 
-### Mistake 4: concatenating in a loop
+`std::span<T>` (C++20) is the same idea for **any array**: a pointer and a number of elements, looking at a contiguous sequence without owning it. Unlike `string_view` it **can change the elements**, unless you write `span<const T>`.
 
-`s = s + x;` creates a new string on every pass, O(n²) in total. `s += x;` appends in place, amortized O(1) per character. If you know the length, call `reserve` first.
+It replaces the C style pair of parameters `(int* a, size_t n)`, where it is very easy to pass the wrong length.
 
-## 3. Comparison
+### How to use it
+
+```cpp run
+#include <array>
+#include <iostream>
+#include <span>
+#include <vector>
+
+int sum(std::span<const int> a) {              // read only
+    int s = 0;
+    for (int x : a) s += x;
+    return s;
+}
+void doubleAll(std::span<int> a) { for (int& x : a) x *= 2; }      // can modify
+
+int main() {
+    int raw[] = {1, 2, 3};
+    std::vector<int> v{4, 5, 6, 7};
+    std::array<int, 2> a{10, 20};
+    std::cout << sum(raw) << " " << sum(v) << " " << sum(a) << "\n";
+
+    doubleAll(std::span(v).first(2));          // only the first two elements
+    std::cout << v[0] << " " << v[1] << " " << v[2] << "\n";
+}
+```
+```output
+6 22 30
+8 10 6
+```
+
+One function `sum` accepts a C array, a `vector` and a `std::array` without being a template.
+
+### When to use it
+
+For parameters of functions that work on a contiguous sequence of numbers: buffers, images, signals.
+
+### Common mistakes
+
+**Mixing up the two places for `const`.** `span<const int>` means the **elements** must not be changed. `const span<int>` means the span must not be pointed **somewhere else**, while the elements can still be changed. Exactly like `const int*` and `int* const`.
+
+**Keeping a `span` across a `push_back`.** When the `vector` moves house, the `span` dangles like any other pointer.
+
+## 5. Joining strings and converting to numbers
+
+### What it is
+
+Two everyday jobs with strings, and two places where trouble is common: joining many strings easily gets **slow**, and turning a string into a number easily misses **errors**.
+
+### How to use it
+
+`a = a + x` and `a += x` look the same. Count the characters that have to be copied to see the difference:
+
+```cpp run
+#include <cstddef>
+#include <iostream>
+#include <string>
+
+int main() {
+    const int n = 1000;
+    std::size_t copied = 0;
+
+    std::string a;
+    for (int i = 0; i < n; ++i) {
+        a = a + "x";  // builds a new string, copies from the start again
+        copied += a.size();
+    }
+    std::cout << "a = a + x: " << copied << "\n";
+
+    std::string b;
+    b.reserve(n);                    // the length is known
+    for (int i = 0; i < n; ++i) b += "x";
+    std::cout << "b += x: " << b.size() << "\n";
+}
+```
+```output
+a = a + x: 500500
+b += x: 1000
+```
+
+The first way is O(n²), 500 times more work for only 1000 characters. `+=` is amortized O(1), because a `string` grows by a factor just like a `vector`.
+
+For turning a string into a number there are two functions to know. `std::stoi` is convenient but throws exceptions and ignores extra text at the end. `std::from_chars` (C++17) is faster, does not throw, accepts a piece of a `string_view`, and tells you how far it got:
+
+```cpp run
+#include <charconv>
+#include <iostream>
+#include <string_view>
+#include <system_error>
+
+int main() {
+    for (std::string_view s : {"42", "42abc", "abc"}) {
+        int n = 0;
+        auto [end, err] = std::from_chars(s.data(), s.data() + s.size(), n);
+        if (err != std::errc{}) std::cout << "not a number\n";
+        else std::cout << n << ", used " << end - s.data() << " of " << s.size() << "\n";
+    }
+}
+```
+```output
+42, used 2 of 2
+42, used 2 of 5
+not a number
+```
+
+### When to use it
+
+- Joining many pieces: `+=` into one string, with `reserve` first if you can estimate the length.
+- With formatting: C++20's `std::format("{}: {:.2f}", name, x)`, short and type-checked at compile time.
+
+### Common mistakes
+
+**Forgetting to check for left-over text.** The middle line above: `"42abc"` still converts to 42. With user input, check that the whole string was used.
+
+## 6. Putting it together
 
 | | `const char*` | `std::string` | `std::string_view` |
 |---|---|---|---|
-| Owns memory | no | yes | no |
-| Knows its length | no, must count in O(n) | yes, O(1) | yes, O(1) |
+| Owns the memory | no | yes | no |
+| Knows its length | no | yes | yes |
 | Ends with `\0` | by convention | always | not guaranteed |
 | Copying | cheap | may allocate | cheap |
-| Risk | dangling, overflow | lowest | dangling |
+| Main risk | overflow, dangling | the smallest | dangling |
 
-**How to choose:** store with `string`, take read-only parameters as `string_view`, and do not return a `string_view` unless you are sure the original data is still alive.
+**The rule for choosing:** `string` for keeping, `string_view` for read-only parameters, `span` for sequences of numbers. Do not return a `string_view` from a function unless you are certain that the original data is still alive.
 
-## 4. Interview questions
+If several places need to hold one large read-only string, use a `std::shared_ptr<const std::string>`.
+
+**An example with all three, each doing its own job.** Reading a configuration of the form `key=value;...`:
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <span>
+#include <string>
+#include <string_view>
+
+using Config = std::map<std::string, std::string>;    // kept for long: string
+
+Config parse(std::string_view text) {                 // only read: string_view
+    Config out;
+    while (!text.empty()) {
+        auto end = text.find(';');
+        auto item = text.substr(0, end);  // look at a piece, nothing copied yet
+        if (auto eq = item.find('='); eq != item.npos)
+            // the copy happens here
+            out[std::string(item.substr(0, eq))] = item.substr(eq + 1);
+        text.remove_prefix(end == text.npos ? text.size() : end + 1);
+    }
+    return out;
+}
+
+// any array: span
+void print(std::span<const char* const> keys, const Config& c) {
+    for (const char* k : keys) std::cout << k << ": " << c.at(k) << "\n";
+}
+
+int main() {
+    const char* keys[] = {"host", "port"};
+    print(keys, parse("port=8080;host=local;debug"));
+}
+```
+```output
+host: local
+port: 8080
+```
+
+The function `parse` cuts the text into pieces without copying anything. Only the two pairs that really must be kept are copied into `string`s, because they have to outlive `text`. The piece `debug` has no `=`, so it is skipped without a single allocation.
+
+## 7. Interview questions
 
 ### [sv-string-cstr] [fresher] What is the difference between std::string and const char*?
 @short
@@ -270,7 +534,7 @@ GCC switched in version 5, which is why it has two ABIs. A link error that menti
 - atomic reference counts are costly with threads
 - SSO and moves replace it
 
-## 5. Before you walk into the interview
+## 8. Before you walk into the interview
 
 **Five things to remember**
 

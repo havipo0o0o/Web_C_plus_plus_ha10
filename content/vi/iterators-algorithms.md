@@ -1,39 +1,288 @@
 # Iterator và thuật toán STL
 @hook Iterator là cây cầu giữa container và thuật toán. Nhờ nó, một hàm `sort` hay `find` dùng được cho nhiều container, và lỗi iterator bị hỏng là loại lỗi phải nhận ra ngay khi đọc code.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **Iterator**: object chỉ tới một vị trí trong dãy. `*it` lấy phần tử, `++it` sang phần tử kế.
-- **Khoảng** (range): cặp `[begin, end)`. `end` là vị trí **sau** phần tử cuối, không được đọc.
-- **Thuật toán**: hàm template trong `<algorithm>` và `<numeric>`, chỉ làm việc qua iterator nên không biết container là gì.
+Thư viện chuẩn có hơn 10 container và hơn 100 thuật toán. Nếu viết riêng `find` cho `vector`, `find` cho `list`, `find` cho `map` thì phải cần hơn 1000 hàm.
 
-### Bên dưới: iterator là gì với CPU
+STL giải bằng một lớp đứng giữa là **iterator**. Container chỉ cần biết đưa ra iterator. Thuật toán chỉ cần biết dùng iterator. Hai bên không cần biết tới nhau.
 
-Với `vector`, iterator chỉ bọc một con trỏ. Bật tối ưu, vòng lặp bằng iterator, bằng chỉ số và range-for ra mã máy gần như nhau.
+Hãy hình dung ngón tay chỉ trên trang sách: đang chỉ vào một chữ, đọc được chữ đó, dịch sang chữ kế tiếp. Dù là sách giấy, bảng tin hay cuộn giấy, cách dùng ngón tay vẫn như nhau.
 
-Với `std::map`, iterator là con trỏ tới một nút, và `++it` phải đi trong cây để tìm nút kế.
+```map
+Iterator và khoảng :: Chỉ vào một vị trí. Cặp begin và end tạo thành một khoảng.
+Các loại iterator :: Chỉ đi tới, đi lùi được, hay nhảy xa được?
+Thuật toán :: Những hàm có sẵn nên thuộc.
+Hàm so sánh :: Nói cho sort biết cái nào đứng trước.
+Xóa phần tử :: Vì sao remove không xóa gì cả.
+Ranges :: Cách viết gọn hơn của C++20.
+```
 
-### Năm loại iterator
+## 1. Iterator và khoảng
 
-| Loại | Làm được | Ví dụ |
+### Là gì
+
+**Iterator** là object chỉ vào một vị trí trong dãy. Ba thao tác cơ bản: `*it` lấy phần tử, `++it` sang phần tử kế, `it1 == it2` hỏi có cùng vị trí không. Giống hệt cách dùng con trỏ.
+
+Hai iterator tạo thành một **khoảng** (range), viết là `[begin, end)`. `end` là vị trí **sau** phần tử cuối cùng, không có phần tử nào ở đó và không được đọc.
+
+```diagram iterator-range
+1. `begin` chỉ vào phần tử đầu, `end` chỉ vào chỗ sau phần tử cuối.
+2. Đi từng bước bằng `++it`. Dừng khi `it == end`.
+3. `find` không thấy thì trả về `end`. Vì `end` không phải phần tử nào, nó dùng làm dấu hiệu "không có" rất tiện.
+4. Khoảng rỗng thì `begin == end`, nên vòng lặp tự không chạy. Không cần viết trường hợp riêng.
+```
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    std::vector<int> v{7, 2, 9, 4};
+    for (auto it = v.begin(); it != v.end(); ++it) std::cout << *it << " ";
+    std::cout << "\n";
+    // compiler viết lại thành đúng vòng lặp trên
+    for (int x : v) std::cout << x << " ";
+    std::cout << "\n";
+
+    std::map<std::string, int> m{{"b", 2}, {"a", 1}};
+    for (auto it = m.begin(); it != m.end(); ++it) std::cout << it->first << it->second << " ";
+    std::cout << "\n";
+}
+```
+```output
+7 2 9 4 
+7 2 9 4 
+a1 b2 
+```
+
+Hai container khác hẳn nhau, nhưng vòng lặp viết y như nhau.
+
+### Bên dưới
+
+Với `vector`, iterator thật ra chỉ bọc một con trỏ. Bật tối ưu thì vòng lặp bằng iterator, bằng chỉ số và `for (int x : v)` ra mã máy gần như nhau.
+
+Với `map`, iterator giữ con trỏ tới một nút, và `++it` phải đi trong cây để tìm nút kế.
+
+**`++it` hay `it++`?** `it++` phải giữ lại một bản copy của giá trị cũ để trả về. Với con trỏ thì compiler xóa được khác biệt đó, với iterator phức tạp thì chưa chắc. Mặc định dùng `++it`.
+
+### Lỗi hay gặp
+
+**Đọc `*v.end()`.** Không có phần tử nào ở đó, là UB. Luôn kiểm tra kết quả của `find` với `end()` trước khi dùng.
+
+**Trộn iterator của hai container.** `std::sort(a.begin(), b.end())` biên dịch bình thường và là UB.
+
+## 2. Các loại iterator
+
+### Là gì
+
+Không phải iterator nào cũng làm được như nhau. `vector` nhảy thẳng tới phần tử thứ 100 được, `list` thì phải đi 100 bước. Chuẩn chia theo khả năng, loại sau làm được mọi việc của loại trước:
+
+| Loại | Làm thêm được | Ví dụ |
 |---|---|---|
-| input | đọc, đi tới một lần | `istream_iterator` |
-| forward | đọc nhiều lần, đi tới | `forward_list`, `unordered_map` |
-| bidirectional | thêm đi lùi `--` | `list`, `map`, `set` |
-| random access | thêm `it + n`, `it1 - it2`, `<` | `deque` |
-| contiguous (C++20) | thêm: dữ liệu liền khối | `vector`, `array`, `string` |
+| input | đọc và đi tới, một lượt duy nhất | đọc từ bàn phím, file |
+| forward | đi tới nhiều lượt | `forward_list`, `unordered_map` |
+| bidirectional | đi lùi `--it` | `list`, `map`, `set` |
+| random access | nhảy `it + n`, tính khoảng cách `it2 - it1` | `deque` |
+| contiguous (C++20) | dữ liệu liền khối | `vector`, `array`, `string` |
 
-Còn output iterator chỉ để ghi, như `back_inserter`.
+Ngoài ra có output iterator, chỉ để ghi, như `back_inserter` ở phần sau.
 
-`std::sort` cần random access, nên không dùng được cho `std::list`; `list` có hàm thành viên `sort()` riêng.
+### Cách dùng
 
-### Bên dưới: remove không xóa gì
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <iterator>
+#include <list>
+#include <vector>
+
+int main() {
+    std::vector<int> v{5, 1, 4};
+    std::list<int> l{5, 1, 4};
+
+    std::sort(v.begin(), v.end());          // cần nhảy xa
+    // std::sort(l.begin(), l.end());  // lỗi biên dịch: list chỉ đi từng bước
+    l.sort();                               // list có hàm riêng
+
+    std::cout << *(v.begin() + 2) << "\n";            // nhảy thẳng, O(1)
+    std::cout << *std::next(l.begin(), 2) << "\n";    // đi hai bước, O(n)
+}
+```
+```output
+5
+5
+```
+
+### Bên dưới
+
+`std::next`, `std::advance`, `std::distance` nhìn loại iterator lúc biên dịch rồi chọn cách tốt nhất: nhảy thẳng nếu được, không thì đi từng bước. Vì vậy cùng một lời gọi mà với `vector` là O(1), với `list` là O(n).
+
+### Lỗi hay gặp
+
+**Gọi `std::distance` trên `list` trong vòng lặp.** Mỗi lần là một lượt đi hết danh sách, tổng thành O(n²).
+
+## 3. Thuật toán
+
+### Là gì
+
+Hàm template nằm trong `<algorithm>` và `<numeric>`, nhận vào một cặp iterator. Chúng không biết container là gì. Những hàm nên thuộc:
+
+| Việc | Hàm | Độ phức tạp |
+|---|---|---|
+| tìm, đếm | `find`, `find_if`, `any_of`, `count_if` | O(n) |
+| tìm trong dãy **đã sắp** | `lower_bound`, `upper_bound`, `binary_search` | O(log n) |
+| sắp xếp | `sort`, `stable_sort` | O(n log n) |
+| phần tử thứ k, top k | `nth_element`, `partial_sort` | O(n) trung bình, O(n log k) |
+| biến đổi, tính gộp | `transform`, `accumulate` | O(n) |
+| bỏ trùng (đã sắp) | `unique` rồi `erase` | O(n) |
+
+### Cách dùng
+
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <iterator>
+#include <numeric>
+#include <vector>
+
+int main() {
+    std::vector<int> v{5, 3, 8, 3, 9, 1};
+
+    std::cout << std::count(v.begin(), v.end(), 3) << "\n";
+    auto it = std::find_if(v.begin(), v.end(), [](int x) { return x > 7; });
+    std::cout << *it << " at " << it - v.begin() << "\n";
+
+    std::sort(v.begin(), v.end());                       // 1 3 3 5 8 9
+    auto lo = std::lower_bound(v.begin(), v.end(), 3);   // đầu tiên >= 3
+    auto hi = std::upper_bound(v.begin(), v.end(), 3);   // đầu tiên > 3
+    std::cout << lo - v.begin() << " " << hi - v.begin() << " " << hi - lo << "\n";
+
+    std::vector<int> sq;
+    std::transform(v.begin(), v.end(), std::back_inserter(sq), [](int x) { return x * x; });
+    std::cout << std::accumulate(sq.begin(), sq.end(), 0) << "\n";
+}
+```
+```output
+2
+8 at 2
+1 3 2
+189
+```
+
+`lower_bound` và `upper_bound` kẹp hai đầu của đoạn có giá trị 3, nên hiệu của chúng là số lần 3 xuất hiện. `binary_search` thì chỉ trả lời có hay không.
+
+### Bên dưới
+
+`std::sort` thường là **introsort**: bắt đầu bằng quicksort, thấy đệ quy sâu quá thì chuyển sang heapsort, còn đoạn ngắn thì dùng insertion sort. Nhờ vậy nó nhanh trên thực tế mà vẫn đảm bảo O(n log n) trong trường hợp xấu.
+
+Nó **không ổn định**: hai phần tử bằng nhau có thể đổi chỗ cho nhau. Cần giữ thứ tự cũ thì dùng `std::stable_sort`.
+
+### Khi nào dùng
+
+Trước khi viết vòng lặp, hãy nghĩ xem đã có thuật toán làm việc đó chưa. `std::any_of(...)` nói ngay ý định, còn vòng `for` với biến cờ thì phải đọc hết mới hiểu. Vòng lặp tay vẫn hợp khi mỗi bước làm nhiều việc khác nhau.
+
+### Lỗi hay gặp
+
+**Giá trị khởi đầu của `accumulate` sai kiểu:**
+
+```cpp bad run
+#include <iostream>
+#include <numeric>
+#include <vector>
+
+int main() {
+    std::vector<double> v{0.5, 0.5, 0.5};
+    // 0 là int: cắt phần lẻ mỗi bước
+    std::cout << std::accumulate(v.begin(), v.end(), 0) << " "
+              << std::accumulate(v.begin(), v.end(), 0.0) << "\n";
+}
+```
+```output
+0 1.5
+```
+
+Kiểu của tổng lấy theo giá trị khởi đầu, không theo phần tử. Tổng số nguyên lớn thì viết `0LL`.
+
+**Ghi vào chỗ chưa có.** `std::copy(a.begin(), a.end(), b.begin())` khi `b` rỗng là ghi ra ngoài mảng. Thuật toán không thêm phần tử được, vì nó không biết container. Dùng `std::back_inserter(b)`: một iterator mà mỗi lần ghi là một lần `push_back`.
+
+**Tìm nhị phân trên dãy chưa sắp.** Không có cảnh báo nào, chỉ có kết quả sai.
+
+## 4. Hàm so sánh
+
+### Là gì
+
+`std::sort` liên tục hỏi một câu: "`a` có **phải đứng trước** `b` không?". Mặc định nó dùng `<`. Muốn sắp kiểu khác thì đưa vào một hàm trả lời câu đó.
+
+Câu trả lời phải nhất quán, luật gọi là **strict weak ordering**. Nói đơn giản:
+
+- Không ai đứng trước chính mình: `comp(a, a)` luôn là `false`.
+- Đã trả lời `a` trước `b` thì không được trả lời `b` trước `a`.
+- `a` trước `b`, `b` trước `c` thì `a` trước `c`.
+
+### Cách dùng
+
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <string>
+#include <tuple>
+#include <vector>
+
+struct P { std::string name; int age; };
+
+int main() {
+    std::vector<P> v{{"Chi", 25}, {"An", 31}, {"Binh", 25}};
+
+    // tuổi giảm dần, trùng tuổi thì tên tăng dần
+    std::sort(v.begin(), v.end(), [](const P& a, const P& b) {
+        return std::tie(b.age, a.name) < std::tie(a.age, b.name);
+    });
+    for (const auto& p : v) std::cout << p.name << p.age << " ";
+    std::cout << "\n";
+}
+```
+```output
+An31 Binh25 Chi25 
+```
+
+`std::tie` gom các trường thành một bộ, rồi so từng trường từ trái sang phải. Trường nào cần **giảm dần** thì đổi chỗ `a` và `b`.
+
+### Lỗi hay gặp
+
+**Dùng `<=`.** Vi phạm luật đầu tiên, vì `a <= a` là đúng. Đây là UB, và không chỉ trên lý thuyết:
+
+```cpp bad run asan expect=AddressSanitizer
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v(100, 5);                       // toàn phần tử bằng nhau
+    std::sort(v.begin(), v.end(), [](int a, int b) { return a <= b; });
+    std::cout << v[0] << "\n";
+}
+```
+
+Bên trong, `sort` có vòng lặp "đi tới khi gặp phần tử không đứng trước mốc". Với `<=` và toàn phần tử bằng nhau, nó không bao giờ gặp, nên chạy ra ngoài mảng.
+
+## 5. Xóa phần tử
+
+### Là gì
+
+Hàm `std::remove` không xóa gì cả. Nghe lạ, nhưng hợp lý: thuật toán chỉ có iterator, không biết container, nên **không thể đổi kích thước**.
 
 ```diagram erase-remove
 1. Ta muốn bỏ mọi số 0. Thuật toán chỉ có iterator, không có container.
 2. `std::remove` dồn các phần tử giữ lại về đầu và trả về vị trí kết thúc mới. Kích thước **không đổi**, phần đuôi là giá trị không xác định.
 3. `erase` của container mới thật sự cắt bỏ phần đuôi.
 ```
+
+### Cách dùng
 
 ```cpp run
 #include <algorithm>
@@ -43,10 +292,13 @@ Còn output iterator chỉ để ghi, như `back_inserter`.
 int main() {
     std::vector<int> v{3, 0, 5, 0, 7, 9};
     auto newEnd = std::remove(v.begin(), v.end(), 0);
-    std::cout << v.size() << " " << (newEnd - v.begin()) << "\n";
+    // vẫn 6, giữ lại 4
+    std::cout << v.size() << " " << newEnd - v.begin() << "\n";
     v.erase(newEnd, v.end());
     std::cout << v.size() << "\n";
-    std::erase(v, 7);                  // C++20: gọn một dòng
+
+    std::erase(v, 7);  // C++20: một dòng là xong
+    std::erase_if(v, [](int x) { return x > 8; });
     for (int x : v) std::cout << x << " ";
     std::cout << "\n";
 }
@@ -54,23 +306,25 @@ int main() {
 ```output
 6 4
 4
-3 5 9 
+3 5 
 ```
 
-## 2. Cách dùng và lưu ý
+Cặp `erase(remove(...), end())` là thành ngữ nổi tiếng **erase-remove**. Từ C++20 chỉ cần `std::erase` và `std::erase_if`.
 
-Những thuật toán nên thuộc:
+### Bên dưới
 
-| Việc | Thuật toán | Độ phức tạp |
+Xóa xong thì những iterator nào còn dùng được? Tùy container:
+
+| Container | Khi thêm | Khi xóa |
 |---|---|---|
-| tìm | `find`, `find_if`, `any_of`, `count_if` | O(n) |
-| tìm trong dãy đã sắp | `lower_bound`, `upper_bound`, `binary_search` | O(log n) lần so sánh |
-| sắp xếp | `sort`, `stable_sort` | O(n log n) |
-| lấy phần tử thứ k, top k | `nth_element`, `partial_sort` | O(n) trung bình, O(n log k) |
-| biến đổi, gộp | `transform`, `accumulate`, `reduce` | O(n) |
-| bỏ trùng (đã sắp) | `unique` rồi `erase` | O(n) |
+| `vector`, `string` | hỏng hết nếu cấp phát lại, không thì từ chỗ chèn về sau | hỏng từ chỗ xóa về sau |
+| `deque` | iterator hỏng hết | hỏng hết, trừ khi xóa ở hai đầu |
+| `list`, `map`, `set` | không hỏng | chỉ phần tử bị xóa |
+| `unordered_map` | hỏng nếu rehash, tham chiếu còn | chỉ phần tử bị xóa |
 
-### Lỗi 1: xóa trong vòng lặp
+### Lỗi hay gặp
+
+**Xóa trong vòng lặp rồi `++it`.** Sau `erase`, `it` đã hỏng:
 
 ```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
@@ -79,12 +333,12 @@ Những thuật toán nên thuộc:
 int main() {
     std::list<int> a{1, 2, 3, 4};
     for (auto it = a.begin(); it != a.end(); ++it)
-        if (*it % 2 == 0) a.erase(it);   // it hỏng rồi mới ++it
+        if (*it % 2 == 0) a.erase(it);        // it hỏng ở đây, rồi mới tới ++it
     std::cout << a.size() << "\n";
 }
 ```
 
-`erase` trả về iterator kế tiếp. Chỉ `++` khi không xóa:
+`erase` trả về iterator của phần tử kế tiếp. Dùng nó, và chỉ `++` khi không xóa:
 
 ```cpp good run
 #include <iostream>
@@ -103,55 +357,100 @@ int main() {
 2
 ```
 
-C++20 gọn hơn: `std::erase_if(a, [](int x) { return x % 2 == 0; });`
+Với `vector`, cách này đúng nhưng chậm: mỗi lần xóa phải dời phần sau, tổng O(n²). `std::erase_if` chỉ đi một lượt, O(n).
 
-### Lỗi 2: hàm so sánh dùng `<=`
+**`remove` trên `vector` chứa con trỏ thô.** Con trỏ bị ghi đè là mất luôn địa chỉ, vùng nhớ của nó bị rò rỉ. Dùng `vector<unique_ptr<T>>`.
 
-`sort` đòi *strict weak ordering*: một phần tử không được "nhỏ hơn" chính nó. Dùng `<=` là UB, và thực tế có thể đọc ra ngoài mảng khi có nhiều phần tử bằng nhau.
+## 6. Ranges
 
-### Lỗi 3: `accumulate` sai kiểu khởi đầu
+### Là gì
+
+**Ranges** (C++20) là bản mới của các thuật toán, giải quyết ba phiền toái:
+
+- Truyền thẳng **container**, không phải cặp `begin`, `end`. Hết chuyện trộn nhầm hai container.
+- **Projection**: nói "sắp theo trường này" mà không cần viết hàm so sánh.
+- **View**: nối nhiều bước lọc, biến đổi lại với nhau mà không tạo container trung gian.
+
+### Cách dùng
 
 ```cpp run
+#include <algorithm>
 #include <iostream>
-#include <numeric>
+#include <ranges>
+#include <string>
 #include <vector>
 
+struct P { std::string name; int age; };
+
 int main() {
-    std::vector<double> v{0.5, 0.5, 0.5};
-    std::cout << std::accumulate(v.begin(), v.end(), 0) << " "
-              << std::accumulate(v.begin(), v.end(), 0.0) << "\n";
+    std::vector<P> v{{"Chi", 25}, {"An", 31}, {"Binh", 19}};
+
+    std::ranges::sort(v, {}, &P::age);               // sắp theo trường age
+    for (const auto& p : v) std::cout << p.name << " ";
+    std::cout << "\n";
+
+    auto names = v | std::views::filter([](const P& p) { return p.age >= 20; })
+                   | std::views::transform(&P::name);     // chưa chạy gì cả
+    for (const auto& n : names) std::cout << n << " ";    // tới đây mới chạy
+    std::cout << "\n";
 }
 ```
 ```output
-0 1.5
+Binh Chi An 
+Chi An 
 ```
 
-Kiểu của tổng lấy theo giá trị khởi đầu. `0` là `int`, nên mỗi bước đều bị cắt phần lẻ. Tương tự, tổng lớn thì dùng `0LL`.
+### Bên dưới
 
-### Lỗi 4: ghi vào chỗ chưa có
+View **lười** (lazy): dòng tạo `names` chỉ ghi lại công thức. Mỗi khi vòng `for` đòi một phần tử, nó mới đi lọc và biến đổi đúng phần tử đó. Vì vậy không tốn bộ nhớ trung gian.
 
-`std::copy(a.begin(), a.end(), b.begin())` khi `b` rỗng sẽ ghi ra ngoài. Dùng `std::back_inserter(b)`.
+### Khi nào dùng
 
-## 3. So sánh
+Dự án C++20 trở lên: dùng `std::ranges::` làm mặc định cho các thuật toán. View hợp khi có vài bước nối nhau; nhiều bước quá thì khó debug và biên dịch lâu.
 
-Khi nào iterator và tham chiếu bị hỏng:
+### Lỗi hay gặp
 
-| Container | Khi thêm | Khi xóa |
+**Trả về một view nhìn vào biến cục bộ.** View không sở hữu dữ liệu, giống `string_view`. Container chết thì view treo.
+
+**`transform` rồi mới `filter`.** Phần tử được giữ lại sẽ bị tính biến đổi hai lần. Lọc trước, biến đổi sau.
+
+## 7. Kết hợp và so sánh
+
+| Việc | Cách cũ | Cách nên dùng từ C++20 |
 |---|---|---|
-| `vector`, `string` | hỏng hết nếu cấp phát lại; nếu không thì hỏng từ chỗ chèn | hỏng từ chỗ xóa trở đi |
-| `deque` | iterator hỏng hết; thêm ở hai đầu thì tham chiếu còn | ở giữa: hỏng hết; ở hai đầu: chỉ phần tử bị xóa (và `end`) |
-| `list`, `forward_list` | không hỏng | chỉ phần tử bị xóa |
-| `map`, `set` | không hỏng | chỉ phần tử bị xóa |
-| `unordered_*` | iterator hỏng nếu rehash, tham chiếu còn | chỉ phần tử bị xóa |
+| sắp theo một trường | `sort` và lambda so sánh | `std::ranges::sort(v, {}, &P::age)` |
+| xóa theo điều kiện | `erase(remove_if(...), end())` | `std::erase_if(v, điều_kiện)` |
+| kiểm tra có tồn tại | `find(...) != end()` | `std::ranges::contains` (C++23) |
+| lọc rồi biến đổi | hai vòng lặp, một mảng tạm | `views::filter` và `views::transform` |
 
-| Thuật toán | Vòng lặp viết tay |
-|---|---|
-| tên nói rõ ý định | phải đọc hết mới hiểu |
-| ít lỗi biên | dễ sai ở biên |
-| dễ đổi sang bản song song | phải viết lại |
-| debug từng bước khó hơn | dễ đặt breakpoint |
+**Một ví dụ làm sạch dữ liệu.** Bỏ số âm, sắp xếp, bỏ trùng, rồi chèn thêm mà vẫn giữ thứ tự:
 
-## 4. Câu hỏi phỏng vấn
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v{7, -1, 3, 7, 5, -4, 3, 9};
+
+    std::erase_if(v, [](int x) { return x < 0; });       // 7 3 7 5 3 9
+    std::sort(v.begin(), v.end());                       // 3 3 5 7 7 9
+    v.erase(std::unique(v.begin(), v.end()), v.end());   // 3 5 7 9
+    for (int x : v) std::cout << x << " ";
+
+    // chỗ của 6 trong dãy đã sắp
+    auto pos = std::lower_bound(v.begin(), v.end(), 6);
+    v.insert(pos, 6);                                    // pos hỏng sau dòng này
+    std::cout << "| " << v[2] << "\n";
+}
+```
+```output
+3 5 7 9 | 6
+```
+
+Thứ tự các bước là quan trọng. `unique` chỉ bỏ các phần tử trùng **đứng cạnh nhau**, nên phải `sort` trước. Và giống `remove`, nó không đổi kích thước, nên cần `erase` đi kèm.
+
+## 8. Câu hỏi phỏng vấn
 
 ### [ia-what] [fresher] Iterator là gì? Vì sao cần nó?
 @short
@@ -305,7 +604,7 @@ View không sở hữu dữ liệu, nên có cùng rủi ro dangling như `strin
 - views lười, ghép được
 - view không sở hữu dữ liệu
 
-## 5. Trước khi vào phòng phỏng vấn
+## 9. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

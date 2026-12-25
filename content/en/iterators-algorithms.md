@@ -1,39 +1,288 @@
 # Iterators and STL algorithms
-@hook Iterators are the bridge between containers and algorithms. They let one `sort` or `find` work on many containers, and an invalidated iterator is a bug you should recognize as soon as you read the code.
+@hook Iterators are the bridge between containers and algorithms. Thanks to them one `sort` or `find` works for many containers, and an invalidated iterator is a bug you must spot at a glance.
 
-## 1. Definition and how it works
+## Overview
 
-- **Iterator**: an object that refers to a position in a sequence. `*it` gives the element and `++it` moves to the next one.
-- **Range**: a pair `[begin, end)`. `end` is the position **after** the last element and must not be read.
-- **Algorithm**: a function template in `<algorithm>` or `<numeric>` that works only through iterators, so it does not know what the container is.
+The standard library has more than 10 containers and more than 100 algorithms. Writing a `find` for `vector`, a `find` for `list` and a `find` for `map` would take over 1000 functions.
 
-### Under the hood: what an iterator is to the CPU
+The STL solves this with a layer in the middle, the **iterator**. Containers only need to know how to hand out iterators. Algorithms only need to know how to use them. The two sides need not know each other.
 
-For a `vector`, an iterator just wraps a pointer. With optimization on, loops using iterators, indexes and range-for compile to nearly the same machine code.
+Picture a finger on a page: it points at a word, you can read that word, and you can move on to the next one. A book, a notice board or a scroll: you use the finger in the same way.
 
-For a `std::map`, an iterator is a pointer to a node, and `++it` has to walk the tree to find the next one.
+```map
+Iterators and ranges :: Pointing at a position. A pair of begin and end makes a range.
+Iterator categories :: Forward only, backwards too, or jumping anywhere?
+Algorithms :: Ready-made functions worth knowing by heart.
+Comparison functions :: Telling sort what comes first.
+Removing elements :: Why remove does not remove anything.
+Ranges in C++20 :: A shorter way to write it all.
+```
 
-### Five iterator categories
+## 1. Iterators and ranges
 
-| Category | Can do | Example |
+### What it is
+
+An **iterator** is an object that points at a position in a sequence. It has three basic operations: `*it` gives the element, `++it` moves to the next one, `it1 == it2` asks whether two iterators are at the same position. Just like using a pointer.
+
+Two iterators form a **range**, written `[begin, end)`. `end` is the position **after** the last element. There is no element there and you must not read it.
+
+```diagram iterator-range
+1. `begin` points at the first element, `end` points at the place after the last one.
+2. Go step by step with `++it`. Stop when `it == end`.
+3. When `find` finds nothing, it returns `end`. Since `end` is not an element, it makes a handy signal for "not there".
+4. For an empty range `begin == end`, so the loop simply does not run. No special case is needed.
+```
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    std::vector<int> v{7, 2, 9, 4};
+    for (auto it = v.begin(); it != v.end(); ++it) std::cout << *it << " ";
+    std::cout << "\n";
+    // the compiler rewrites this as the loop above
+    for (int x : v) std::cout << x << " ";
+    std::cout << "\n";
+
+    std::map<std::string, int> m{{"b", 2}, {"a", 1}};
+    for (auto it = m.begin(); it != m.end(); ++it) std::cout << it->first << it->second << " ";
+    std::cout << "\n";
+}
+```
+```output
+7 2 9 4 
+7 2 9 4 
+a1 b2 
+```
+
+The two containers could hardly be more different, yet the loops look the same.
+
+### Under the hood
+
+For a `vector` the iterator really just wraps a pointer. With optimization on, a loop with iterators, a loop with an index and `for (int x : v)` give almost the same machine code.
+
+For a `map` the iterator holds a pointer to a node, and `++it` has to walk through the tree to find the next one.
+
+**`++it` or `it++`?** `it++` has to keep a copy of the old value to return it. For pointers the compiler removes the difference, for complex iterators perhaps not. Use `++it` by default.
+
+### Common mistakes
+
+**Reading `*v.end()`.** There is no element there, so it is UB. Always compare the result of `find` with `end()` before you use it.
+
+**Mixing iterators of two containers.** `std::sort(a.begin(), b.end())` compiles without complaint and is UB.
+
+## 2. Iterator categories
+
+### What it is
+
+Not all iterators can do the same things. A `vector` can jump straight to element number 100, a `list` has to walk 100 steps. The standard groups them by ability, and each group can do everything the one before it can:
+
+| Category | Also allows | Examples |
 |---|---|---|
-| input | read, move forward, one pass | `istream_iterator` |
-| forward | read many times, move forward | `forward_list`, `unordered_map` |
-| bidirectional | adds moving back with `--` | `list`, `map`, `set` |
-| random access | adds `it + n`, `it1 - it2`, `<` | `deque` |
-| contiguous (C++20) | adds: the data is contiguous | `vector`, `array`, `string` |
+| input | reading and moving forward, one pass only | reading from the keyboard, a file |
+| forward | going through several times | `forward_list`, `unordered_map` |
+| bidirectional | going back with `--it` | `list`, `map`, `set` |
+| random access | jumping `it + n`, distances `it2 - it1` | `deque` |
+| contiguous (C++20) | the data is contiguous | `vector`, `array`, `string` |
 
-There are also output iterators, which only write, such as `back_inserter`.
+There are also output iterators that can only be written to, like `back_inserter` further below.
 
-`std::sort` needs random access, so it does not work on a `std::list`; `list` has its own `sort()` member function.
+### How to use it
 
-### Under the hood: remove does not remove anything
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <iterator>
+#include <list>
+#include <vector>
+
+int main() {
+    std::vector<int> v{5, 1, 4};
+    std::list<int> l{5, 1, 4};
+
+    std::sort(v.begin(), v.end());          // needs to jump around
+    // compile error: a list only goes step by step
+    l.sort();                               // list has its own version
+
+    std::cout << *(v.begin() + 2) << "\n";            // jumps there, O(1)
+    std::cout << *std::next(l.begin(), 2) << "\n";    // walks two steps, O(n)
+}
+```
+```output
+5
+5
+```
+
+### Under the hood
+
+`std::next`, `std::advance` and `std::distance` look at the category at compile time and choose the best way: jump if possible, otherwise go step by step. So the same call is O(1) for a `vector` and O(n) for a `list`.
+
+### Common mistakes
+
+**Calling `std::distance` on a `list` inside a loop.** Every call walks the whole list, which adds up to O(n²).
+
+## 3. Algorithms
+
+### What it is
+
+Function templates in `<algorithm>` and `<numeric>` that take a pair of iterators. They do not know the container. The ones worth knowing by heart:
+
+| Task | Functions | Complexity |
+|---|---|---|
+| find, count | `find`, `find_if`, `any_of`, `count_if` | O(n) |
+| find in a **sorted** sequence | `lower_bound`, `upper_bound`, `binary_search` | O(log n) |
+| sort | `sort`, `stable_sort` | O(n log n) |
+| the k-th element, top k | `nth_element`, `partial_sort` | O(n) on average, O(n log k) |
+| transform, aggregate | `transform`, `accumulate` | O(n) |
+| drop duplicates (sorted) | `unique`, then `erase` | O(n) |
+
+### How to use it
+
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <iterator>
+#include <numeric>
+#include <vector>
+
+int main() {
+    std::vector<int> v{5, 3, 8, 3, 9, 1};
+
+    std::cout << std::count(v.begin(), v.end(), 3) << "\n";
+    auto it = std::find_if(v.begin(), v.end(), [](int x) { return x > 7; });
+    std::cout << *it << " at " << it - v.begin() << "\n";
+
+    std::sort(v.begin(), v.end());                       // 1 3 3 5 8 9
+    auto lo = std::lower_bound(v.begin(), v.end(), 3);   // the first one >= 3
+    auto hi = std::upper_bound(v.begin(), v.end(), 3);   // the first one > 3
+    std::cout << lo - v.begin() << " " << hi - v.begin() << " " << hi - lo << "\n";
+
+    std::vector<int> sq;
+    std::transform(v.begin(), v.end(), std::back_inserter(sq), [](int x) { return x * x; });
+    std::cout << std::accumulate(sq.begin(), sq.end(), 0) << "\n";
+}
+```
+```output
+2
+8 at 2
+1 3 2
+189
+```
+
+`lower_bound` and `upper_bound` enclose the stretch with the value 3, so their difference is the number of times 3 occurs. `binary_search` only answers yes or no.
+
+### Under the hood
+
+`std::sort` is usually an **introsort**: it starts as quicksort, switches to heapsort when the recursion gets too deep, and uses insertion sort for short pieces. That makes it fast in practice and still guarantees O(n log n) in the worst case.
+
+It is **not stable**: two equal elements may swap places. If the old order must be kept, use `std::stable_sort`.
+
+### When to use it
+
+Before you write a loop, ask whether an algorithm for the job exists. `std::any_of(...)` states the intention at once, while a `for` loop with a flag has to be read to the end. A hand-written loop is still fine when each step does several different things.
+
+### Common mistakes
+
+**The wrong type for the starting value of `accumulate`:**
+
+```cpp bad run
+#include <iostream>
+#include <numeric>
+#include <vector>
+
+int main() {
+    std::vector<double> v{0.5, 0.5, 0.5};
+    // 0 is an int: the fraction is cut off at each step
+    std::cout << std::accumulate(v.begin(), v.end(), 0) << " "
+              << std::accumulate(v.begin(), v.end(), 0.0) << "\n";
+}
+```
+```output
+0 1.5
+```
+
+The type of the sum comes from the starting value, not from the elements. For large integer sums write `0LL`.
+
+**Writing where nothing exists yet.** `std::copy(a.begin(), a.end(), b.begin())` with an empty `b` writes out of bounds. An algorithm cannot add elements, because it does not know the container. Use `std::back_inserter(b)`: an iterator for which every write is a `push_back`.
+
+**Binary search on an unsorted sequence.** There is no warning, only a wrong result.
+
+## 4. Comparison functions
+
+### What it is
+
+`std::sort` keeps asking one question: "**must** `a` come **before** `b`?". By default it uses `<`. For another order you pass a function that answers the question.
+
+The answers must be consistent. The rule is called **strict weak ordering**, and in simple words it says:
+
+- Nobody comes before themselves: `comp(a, a)` is always `false`.
+- If you said that `a` comes before `b`, you must not say that `b` comes before `a`.
+- If `a` is before `b` and `b` is before `c`, then `a` is before `c`.
+
+### How to use it
+
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <string>
+#include <tuple>
+#include <vector>
+
+struct P { std::string name; int age; };
+
+int main() {
+    std::vector<P> v{{"Chi", 25}, {"An", 31}, {"Binh", 25}};
+
+    // age descending, then name ascending
+    std::sort(v.begin(), v.end(), [](const P& a, const P& b) {
+        return std::tie(b.age, a.name) < std::tie(a.age, b.name);
+    });
+    for (const auto& p : v) std::cout << p.name << p.age << " ";
+    std::cout << "\n";
+}
+```
+```output
+An31 Binh25 Chi25 
+```
+
+`std::tie` bundles the fields and compares them one by one from left to right. For a field that should be **descending**, swap `a` and `b`.
+
+### Common mistakes
+
+**Using `<=`.** It breaks the first rule, because `a <= a` is true. This is UB, and not only in theory:
+
+```cpp bad run asan expect=AddressSanitizer
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v(100, 5);                       // all elements are equal
+    std::sort(v.begin(), v.end(), [](int a, int b) { return a <= b; });
+    std::cout << v[0] << "\n";
+}
+```
+
+Inside, `sort` has a loop that says "move on until you meet an element that does not come before the pivot". With `<=` and all elements equal it never meets one, so it runs out of the array.
+
+## 5. Removing elements
+
+### What it is
+
+`std::remove` does not remove anything. That sounds odd but makes sense: an algorithm only has iterators and does not know the container, so it **cannot change the size**.
 
 ```diagram erase-remove
 1. We want to drop every 0. The algorithm only has iterators, not the container.
 2. `std::remove` moves the elements to keep to the front and returns the new end. The size does **not** change, and the tail holds unspecified values.
 3. Only the container's `erase` really cuts off the tail.
 ```
+
+### How to use it
 
 ```cpp run
 #include <algorithm>
@@ -43,10 +292,13 @@ There are also output iterators, which only write, such as `back_inserter`.
 int main() {
     std::vector<int> v{3, 0, 5, 0, 7, 9};
     auto newEnd = std::remove(v.begin(), v.end(), 0);
-    std::cout << v.size() << " " << (newEnd - v.begin()) << "\n";
+    // still 6, with 4 kept
+    std::cout << v.size() << " " << newEnd - v.begin() << "\n";
     v.erase(newEnd, v.end());
     std::cout << v.size() << "\n";
-    std::erase(v, 7);                  // C++20: one line does it
+
+    std::erase(v, 7);  // C++20: a single line
+    std::erase_if(v, [](int x) { return x > 8; });
     for (int x : v) std::cout << x << " ";
     std::cout << "\n";
 }
@@ -54,23 +306,25 @@ int main() {
 ```output
 6 4
 4
-3 5 9 
+3 5 
 ```
 
-## 2. Usage and pitfalls
+The pair `erase(remove(...), end())` is the famous **erase-remove** idiom. Since C++20, `std::erase` and `std::erase_if` are all you need.
 
-Algorithms worth knowing by heart:
+### Under the hood
 
-| Task | Algorithm | Complexity |
+Which iterators can still be used after a removal? It depends on the container:
+
+| Container | On insertion | On removal |
 |---|---|---|
-| search | `find`, `find_if`, `any_of`, `count_if` | O(n) |
-| search a sorted sequence | `lower_bound`, `upper_bound`, `binary_search` | O(log n) comparisons |
-| sort | `sort`, `stable_sort` | O(n log n) |
-| k-th element, top k | `nth_element`, `partial_sort` | O(n) average, O(n log k) |
-| transform, combine | `transform`, `accumulate`, `reduce` | O(n) |
-| remove duplicates (sorted) | `unique` then `erase` | O(n) |
+| `vector`, `string` | all invalid on a reallocation, otherwise from the insertion point on | invalid from the erased place on |
+| `deque` | all iterators invalid | all invalid, unless you erase at either end |
+| `list`, `map`, `set` | none | only the erased element |
+| `unordered_map` | invalid on a rehash, references stay | only the erased element |
 
-### Mistake 1: erasing inside a loop
+### Common mistakes
+
+**Erasing in a loop and then `++it`.** After `erase`, `it` is no longer valid:
 
 ```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
@@ -79,12 +333,12 @@ Algorithms worth knowing by heart:
 int main() {
     std::list<int> a{1, 2, 3, 4};
     for (auto it = a.begin(); it != a.end(); ++it)
-        if (*it % 2 == 0) a.erase(it);   // it is dead, then ++it
+        if (*it % 2 == 0) a.erase(it);  // it goes bad here, and then comes ++it
     std::cout << a.size() << "\n";
 }
 ```
 
-`erase` returns the next iterator. Only `++` when you did not erase:
+`erase` returns an iterator to the next element. Use it, and only do `++` when you did not erase:
 
 ```cpp good run
 #include <iostream>
@@ -103,55 +357,100 @@ int main() {
 2
 ```
 
-C++20 is shorter: `std::erase_if(a, [](int x) { return x % 2 == 0; });`
+For a `vector` this is correct but slow: every removal shifts what follows, O(n²) in total. `std::erase_if` makes a single pass, O(n).
 
-### Mistake 2: a comparator that uses `<=`
+**`remove` on a `vector` of raw pointers.** An overwritten pointer means a lost address, and its memory leaks. Use `vector<unique_ptr<T>>`.
 
-`sort` requires a *strict weak ordering*: an element must not be "less than" itself. Using `<=` is UB, and in practice it can read outside the array when many elements are equal.
+## 6. Ranges in C++20
 
-### Mistake 3: the wrong initial type for `accumulate`
+### What it is
+
+**Ranges** (C++20) are a new version of the algorithms that solves three annoyances:
+
+- You pass the **container** itself instead of a pair of `begin` and `end`. No more mixing up two containers.
+- **Projections**: say "sort by this field" without writing a comparison function.
+- **Views**: chain several filtering and transforming steps without creating containers in between.
+
+### How to use it
 
 ```cpp run
+#include <algorithm>
 #include <iostream>
-#include <numeric>
+#include <ranges>
+#include <string>
 #include <vector>
 
+struct P { std::string name; int age; };
+
 int main() {
-    std::vector<double> v{0.5, 0.5, 0.5};
-    std::cout << std::accumulate(v.begin(), v.end(), 0) << " "
-              << std::accumulate(v.begin(), v.end(), 0.0) << "\n";
+    std::vector<P> v{{"Chi", 25}, {"An", 31}, {"Binh", 19}};
+
+    std::ranges::sort(v, {}, &P::age);               // sort by the field age
+    for (const auto& p : v) std::cout << p.name << " ";
+    std::cout << "\n";
+
+    auto names = v | std::views::filter([](const P& p) { return p.age >= 20; })
+                   | std::views::transform(&P::name);     // nothing has run yet
+    for (const auto& n : names) std::cout << n << " ";    // it runs here
+    std::cout << "\n";
 }
 ```
 ```output
-0 1.5
+Binh Chi An 
+Chi An 
 ```
 
-The type of the sum comes from the initial value. `0` is an `int`, so the fraction is cut off at every step. Likewise, use `0LL` for large sums.
+### Under the hood
 
-### Mistake 4: writing where nothing exists
+Views are **lazy**: the line that creates `names` only writes down the recipe. Each time the `for` loop asks for an element, that one element is filtered and transformed. So no memory is needed in between.
 
-`std::copy(a.begin(), a.end(), b.begin())` writes out of bounds when `b` is empty. Use `std::back_inserter(b)`.
+### When to use it
 
-## 3. Comparison
+In projects with C++20 or later, make `std::ranges::` your default for algorithms. Views suit a few chained steps; with too many they are hard to debug and slow to compile.
 
-When iterators and references become invalid:
+### Common mistakes
 
-| Container | On insertion | On erasure |
+**Returning a view of a local variable.** A view does not own the data, just like `string_view`. When the container dies, the view dangles.
+
+**`transform` before `filter`.** Every element that is kept gets transformed twice. Filter first, transform afterwards.
+
+## 7. Putting it together
+
+| Task | The old way | Recommended since C++20 |
 |---|---|---|
-| `vector`, `string` | all if it reallocates; otherwise from the insertion point | from the erased element on |
-| `deque` | all iterators; references survive insertion at either end | in the middle: all; at either end: only the erased element (and `end`) |
-| `list`, `forward_list` | none | only the erased element |
-| `map`, `set` | none | only the erased element |
-| `unordered_*` | iterators if it rehashes, references survive | only the erased element |
+| sort by one field | `sort` with a comparing lambda | `std::ranges::sort(v, {}, &P::age)` |
+| erase by condition | `erase(remove_if(...), end())` | `std::erase_if(v, condition)` |
+| check that something exists | `find(...) != end()` | `std::ranges::contains` (C++23) |
+| filter, then transform | two loops and a temporary array | `views::filter` and `views::transform` |
 
-| Algorithm | Hand-written loop |
-|---|---|
-| its name states the intent | you must read it all to understand it |
-| fewer boundary bugs | easy to get a boundary wrong |
-| easy to switch to a parallel version | must be rewritten |
-| harder to step through | easy to put a breakpoint in |
+**An example that cleans up data.** Drop negative numbers, sort, remove duplicates, then insert one more and keep the order:
 
-## 4. Interview questions
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v{7, -1, 3, 7, 5, -4, 3, 9};
+
+    std::erase_if(v, [](int x) { return x < 0; });       // 7 3 7 5 3 9
+    std::sort(v.begin(), v.end());                       // 3 3 5 7 7 9
+    v.erase(std::unique(v.begin(), v.end()), v.end());   // 3 5 7 9
+    for (int x : v) std::cout << x << " ";
+
+    // the place for 6 in the sorted sequence
+    auto pos = std::lower_bound(v.begin(), v.end(), 6);
+    v.insert(pos, 6);  // pos is invalid after this line
+    std::cout << "| " << v[2] << "\n";
+}
+```
+```output
+3 5 7 9 | 6
+```
+
+The order of the steps matters. `unique` only drops equal elements that **stand next to each other**, so you must `sort` first. And like `remove` it does not change the size, so it needs `erase` as well.
+
+## 8. Interview questions
 
 ### [ia-what] [fresher] What is an iterator, and why do we need it?
 @short
@@ -305,7 +604,7 @@ A view does not own its data, so it carries the same dangling risk as `string_vi
 - views are lazy and composable
 - a view does not own its data
 
-## 5. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 

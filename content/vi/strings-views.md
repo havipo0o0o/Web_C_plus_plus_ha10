@@ -1,78 +1,185 @@
 # string, string_view và span
 @hook `std::string` sở hữu ký tự của nó. `string_view` và `span` chỉ nhìn vào dữ liệu của người khác, nên rất rẻ, và rất dễ trỏ vào thứ đã bị hủy.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **`std::string`**: chuỗi ký tự co giãn được, tự quản lý bộ nhớ, luôn có `\0` ở cuối.
-- **`std::string_view`** (C++17): một con trỏ và một độ dài, nhìn vào chuỗi có sẵn, chỉ đọc.
-- **`std::span<T>`** (C++20): cùng ý tưởng cho mảng bất kỳ, và có thể sửa phần tử nếu `T` không `const`.
+Trong C, chuỗi chỉ là một con trỏ tới ký tự đầu tiên. Người viết phải tự nhớ ba việc: chuỗi dài bao nhiêu, ai xin bộ nhớ, ai trả. Quên một việc là tràn, rò rỉ hoặc crash. `std::string` lo cả ba.
 
-### Bên dưới: SSO
+Nhưng nhiều hàm chỉ cần **xem** chuỗi: đếm chữ, tìm một từ. Tạo hẳn một `string` mới chỉ để xem thì phí. Vì vậy C++17 thêm `string_view`, và C++20 thêm `span` cho mảng.
+
+Với mọi chuỗi, hãy hỏi một câu: **ai là chủ của các ký tự này?**
+
+- `string` là **chủ nhà**: có nhà riêng, sửa được, và dọn nhà khi đi.
+- `string_view` chỉ cầm **tờ giấy ghi địa chỉ**: rất nhẹ, nhưng nhà bị phá thì tờ giấy thành vô dụng.
+
+```map
+std::string :: Chuỗi sở hữu bộ nhớ của mình.
+Small string optimization :: Chuỗi ngắn nằm ngay trong object, không cần heap.
+std::string_view :: Chỉ nhìn, không sở hữu.
+std::span :: Cùng ý tưởng đó cho mảng bất kỳ.
+Nối chuỗi và đổi sang số :: Những chỗ chậm hoặc sai mà không ngờ.
+```
+
+## 1. std::string
+
+### Là gì
+
+Class giữ một dãy ký tự liền khối, tự xin và tự trả bộ nhớ, biết độ dài của mình, và luôn có thêm một ký tự `\0` ở cuối để đưa được cho hàm C.
+
+| | `const char*` | `std::string` |
+|---|---|---|
+| Là gì | một địa chỉ | object sở hữu bộ nhớ |
+| Lấy độ dài | phải đếm tới `\0`, O(n) | `size()`, O(1) |
+| `==` so sánh | địa chỉ | nội dung |
+| Sửa, nối thêm | không | được |
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string s = "hello";
+    s += " world";                                  // nối thêm vào cuối
+    s[0] = 'H';
+    std::cout << s << " " << s.size() << "\n";
+
+    std::cout << s.find("wor") << " " << s.substr(6, 3) << "\n";
+    if (s.find("xyz") == std::string::npos) std::cout << "not found\n";
+    std::cout << (s == "Hello world") << "\n";      // so nội dung
+}
+```
+```output
+Hello world 11
+6 wor
+not found
+1
+```
+
+### Bên dưới
+
+Bên trong giống `vector<char>`: một con trỏ, một độ dài, một `capacity`. Hết chỗ thì xin khối lớn hơn theo cấp số nhân rồi chép sang. Vì vậy mọi quy tắc về con trỏ hỏng của `vector` cũng đúng với `string`.
+
+### Khi nào dùng
+
+Khi cần **giữ** chuỗi: thành viên của class, phần tử trong container, giá trị trả về của hàm.
+
+### Lỗi hay gặp
+
+**`if (s.find("x"))`.** `find` trả về **vị trí**. Thấy ở đầu chuỗi thì ra 0, tức `false`. Không thấy thì ra `npos`, một số rất lớn, tức `true`. Hoàn toàn ngược. Luôn so với `std::string::npos`, hoặc dùng `starts_with` (C++20), `contains` (C++23).
+
+**Giữ kết quả của `c_str()` qua một lần sửa.** `const char* p = s.c_str(); s += "...";` có thể làm `s` chuyển sang vùng nhớ khác, và `p` thành con trỏ treo.
+
+## 2. Small string optimization
+
+### Là gì
+
+Phần lớn chuỗi trong chương trình rất ngắn: tên, mã, từ khóa. Mỗi chuỗi một lần xin heap thì phí. **Small string optimization** (SSO) là cách thư viện để chuỗi ngắn **ngay trong object `string`**, không đụng tới heap.
 
 ```diagram string-sso
-1. Chuỗi ngắn nằm **ngay trong object**, không cần heap. Đây là *small string optimization* (SSO).
+1. Chuỗi ngắn nằm **ngay trong object**, không cần heap.
 2. Chuỗi dài hơn ngưỡng phải cấp phát heap. Object chỉ còn giữ con trỏ, độ dài và capacity.
 3. `string_view` trỏ thẳng vào các ký tự đó. Copy nó chỉ là copy 16 byte.
 ```
 
-Trên thư viện của GCC, `sizeof(std::string)` là 32 và chuỗi tối đa **15 ký tự** nằm trong object. Thư viện của Clang là 24 byte và 22 ký tự. Chuẩn C++ không quy định các con số này.
+### Cách dùng
+
+Không phải viết gì. Nhưng có thể kiểm tra xem ký tự nằm ở đâu:
 
 ```cpp run varies
 #include <iostream>
 #include <string>
-#include <string_view>
+
+bool inside(const std::string& s) {  // ký tự có nằm trong chính object không?
+    auto* obj = reinterpret_cast<const char*>(&s);
+    return s.data() >= obj && s.data() < obj + sizeof s;
+}
 
 int main() {
     std::string a = "short";
-    std::string b(26, 'x');
-    std::cout << sizeof a << " " << a.capacity() << "\n";
-    std::cout << sizeof b << " " << b.capacity() << "\n";
-    std::cout << sizeof(std::string_view) << "\n";
+    std::string b = "a string that is too long to fit inside";
+    std::cout << sizeof a << " " << sizeof b << "\n";
+    std::cout << inside(a) << " " << inside(b) << "\n";
+    std::cout << std::string().capacity() << "\n";
 }
 ```
 ```output
-32 15
-32 26
-16
+32 32
+1 0
+15
 ```
 
-### Bên dưới: vì sao string_view rẻ
+Với thư viện của GCC: object 32 byte, chuỗi tối đa **15 ký tự** nằm bên trong. Thư viện của Clang: 24 byte và 22 ký tự. Chuẩn C++ không quy định những con số này.
 
-`substr` của `std::string` tạo một chuỗi mới: copy ký tự và có thể cấp phát. `substr` của `string_view` chỉ đổi con trỏ và độ dài, nên là O(1).
+### Bên dưới
 
-Trên Linux x86-64, `string_view` truyền theo giá trị nằm gọn trong hai thanh ghi. Vì vậy hãy viết `void f(std::string_view s)`, không cần `const&`.
+Ngày xưa một số thư viện dùng cách khác, **copy-on-write**: nhiều `string` dùng chung một vùng nhớ, ai sửa thì mới chép riêng. Ngày nay không ai làm vậy nữa, vì hai lý do. C++11 đặt ra những yêu cầu mà cách đó không đáp ứng được: `s[i]` không được làm hỏng con trỏ đã lấy trước đó. Và khi có nhiều thread, bộ đếm dùng chung phải là atomic, thường đắt hơn cả việc chép một chuỗi ngắn.
 
-## 2. Cách dùng và lưu ý
+### Lỗi hay gặp
 
-| Hàm của bạn | Tham số nên dùng |
-|---|---|
-| chỉ đọc chuỗi trong lúc chạy | `std::string_view` |
-| cần giữ lại một bản | `std::string` theo giá trị, rồi `std::move` vào thành viên |
-| cần gọi API C đòi `\0` | `const std::string&` |
-| đọc một dãy số bất kỳ | `std::span<const int>` |
+**Tưởng move một `string` luôn là đổi con trỏ.** Với chuỗi ngắn, ký tự nằm trong object nên move vẫn phải chép. Con trỏ `c_str()` lấy từ object cũ cũng không còn trỏ vào nội dung mới.
 
-```cpp good run
+**Dựa vào con số 15.** Đổi compiler là sai. Muốn tránh cấp phát thì `reserve` hoặc dùng bộ đệm riêng.
+
+## 3. std::string_view
+
+### Là gì
+
+`std::string_view` (C++17) chỉ gồm **một con trỏ và một độ dài**: 16 byte. Nó nhìn vào chuỗi đã có sẵn ở đâu đó, chỉ đọc, và **không sở hữu** gì cả.
+
+```diagram view-window
+1. `s` là chủ của 11 ký tự này.
+2. `v` chỉ ghi lại: bắt đầu từ chữ `w`, dài 5. Không ký tự nào được chép.
+3. `s` bị hủy thì vùng chữ bị trả lại. `v` không biết điều đó và vẫn trỏ vào chỗ cũ: **dangling**.
+```
+
+### Cách dùng
+
+```cpp run
 #include <iostream>
-#include <span>
-#include <vector>
+#include <string>
+#include <string_view>
 
-int sum(std::span<const int> a) {
-    int s = 0;
-    for (int x : a) s += x;
-    return s;
+int countA(std::string_view s) {  // nhận cả string lẫn chuỗi C, không chép
+    int n = 0;
+    for (char c : s) n += (c == 'a');
+    return n;
 }
 
 int main() {
-    int raw[] = {1, 2, 3};
-    std::vector<int> v{4, 5, 6, 7};
-    std::cout << sum(raw) << " " << sum(v) << " " << sum(std::span(v).first(2)) << "\n";
+    std::string s = "banana";
+    std::cout << countA(s) << " " << countA("kayak") << "\n";
+
+    std::string_view line = "name=An";
+    auto eq = line.find('=');
+    std::string_view key = line.substr(0, eq);          // không tạo chuỗi mới
+    std::string_view value = line.substr(eq + 1);
+    std::cout << key << " -> " << value << "\n";
 }
 ```
 ```output
-6 22 9
+3 2
+name -> An
 ```
 
-### Lỗi 1: string_view trỏ vào chuỗi tạm
+### Bên dưới
+
+`substr` của `string` phải tạo một chuỗi mới và chép ký tự. `substr` của `string_view` chỉ đổi hai con số, nên là O(1) dù đoạn đó dài bao nhiêu.
+
+Trên Linux x86-64, một `string_view` truyền theo giá trị nằm gọn trong hai thanh ghi. Vì vậy cứ viết `void f(std::string_view s)`, không cần `const&`.
+
+### Khi nào dùng
+
+| Hàm của bạn | Tham số |
+|---|---|
+| chỉ đọc chuỗi trong lúc chạy | `std::string_view` |
+| cần giữ lại một bản | `std::string`, rồi `std::move` vào thành viên |
+| phải đưa tiếp cho hàm C | `const std::string&` |
+
+### Lỗi hay gặp
+
+**View nhìn vào chuỗi tạm.** Lỗi hay gặp nhất:
 
 ```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
@@ -82,38 +189,194 @@ int main() {
 std::string makeName() { return "a name long enough to live on the heap"; }
 
 int main() {
-    std::string_view v = makeName();   // string tạm chết ở dấu ;
+    std::string_view v = makeName();   // chuỗi tạm chết ngay ở dấu ;
     std::cout << v << "\n";
 }
 ```
 
-Tương tự với `string_view` làm thành viên của class: chuỗi gốc phải sống lâu hơn object. Muốn giữ lại thì lưu `std::string`.
+Tương tự khi để `string_view` làm thành viên của class: chuỗi gốc phải sống lâu hơn object. Không chắc thì lưu `std::string`.
 
-### Lỗi 2: tưởng `data()` của view có `\0`
+**Đưa `v.data()` cho hàm C.** Hàm C đọc tới khi gặp `\0`, mà view không hứa có `\0` ở chỗ kết thúc của nó. View "hello" cắt ra từ `"hello world"` thì `printf("%s")` in luôn cả phần sau. Vì vậy `string_view` cố ý **không có** hàm `c_str()`. Cần `\0` thì tạo `std::string(v)`.
 
-`std::string_view("hello world").substr(0, 5).data()` vẫn trỏ vào `hello world`. Đưa nó cho `printf("%s")` hay `atoi` sẽ đọc quá phần của view. Cần `\0` thì tạo `std::string(v)`; cần đổi ra số thì dùng `std::from_chars`.
+**Tra `unordered_map<string, V>` bằng view.** `find` đòi đúng kiểu khóa, nên phải tạo một `string` mỗi lần tra. Muốn tránh thì dùng *heterogeneous lookup*: với `map` khai báo bộ so sánh `std::less<>`, với `unordered_map` (C++20) tự cung cấp hàm băm và phép so sánh có dòng `using is_transparent = void;`.
 
-### Lỗi 3: con trỏ và view hỏng khi string thay đổi
+## 4. std::span
 
-Mọi thao tác làm `string` cấp phát lại, như `append`, `+=`, đều làm hỏng `c_str()`, iterator và `string_view` đã lấy trước đó. Quy tắc giống hệt `vector`.
+### Là gì
 
-### Lỗi 4: nối chuỗi trong vòng lặp
+`std::span<T>` (C++20) là cùng ý tưởng cho **mảng bất kỳ**: một con trỏ và số phần tử, nhìn vào một dãy liền khối, không sở hữu. Khác `string_view` ở chỗ nó **sửa được phần tử**, trừ khi viết `span<const T>`.
 
-`s = s + x;` tạo chuỗi mới mỗi vòng, tổng cộng O(n²). `s += x;` nối vào cuối, O(1) khấu hao cho mỗi ký tự. Biết độ dài thì gọi `reserve` trước.
+Nó thay cho cặp tham số kiểu C `(int* a, size_t n)`, nơi rất dễ truyền nhầm độ dài.
 
-## 3. So sánh
+### Cách dùng
+
+```cpp run
+#include <array>
+#include <iostream>
+#include <span>
+#include <vector>
+
+int sum(std::span<const int> a) {              // chỉ đọc
+    int s = 0;
+    for (int x : a) s += x;
+    return s;
+}
+void doubleAll(std::span<int> a) { for (int& x : a) x *= 2; }      // sửa được
+
+int main() {
+    int raw[] = {1, 2, 3};
+    std::vector<int> v{4, 5, 6, 7};
+    std::array<int, 2> a{10, 20};
+    std::cout << sum(raw) << " " << sum(v) << " " << sum(a) << "\n";
+
+    doubleAll(std::span(v).first(2));          // chỉ hai phần tử đầu
+    std::cout << v[0] << " " << v[1] << " " << v[2] << "\n";
+}
+```
+```output
+6 22 30
+8 10 6
+```
+
+Một hàm `sum` nhận được cả mảng C, `vector` và `std::array` mà không cần template.
+
+### Khi nào dùng
+
+Tham số của hàm làm việc trên một dãy số liền khối: bộ đệm, ảnh, tín hiệu.
+
+### Lỗi hay gặp
+
+**Nhầm hai chỗ đặt `const`.** `span<const int>` là không được sửa **phần tử**. `const span<int>` là không được cho span trỏ sang **chỗ khác**, còn phần tử vẫn sửa được. Giống hệt `const int*` và `int* const`.
+
+**Giữ `span` qua một lần `push_back`.** `vector` chuyển nhà thì `span` treo, giống mọi con trỏ khác.
+
+## 5. Nối chuỗi và đổi sang số
+
+### Là gì
+
+Hai việc làm hằng ngày với chuỗi, và là hai chỗ hay có vấn đề: nối nhiều chuỗi thì dễ **chậm**, đổi chuỗi thành số thì dễ bỏ sót **lỗi**.
+
+### Cách dùng
+
+`a = a + x` và `a += x` trông như nhau. Đếm số ký tự phải chép để thấy khác biệt:
+
+```cpp run
+#include <cstddef>
+#include <iostream>
+#include <string>
+
+int main() {
+    const int n = 1000;
+    std::size_t copied = 0;
+
+    std::string a;
+    for (int i = 0; i < n; ++i) {
+        a = a + "x";                 // tạo chuỗi mới, chép lại từ đầu
+        copied += a.size();
+    }
+    std::cout << "a = a + x: " << copied << "\n";
+
+    std::string b;
+    b.reserve(n);                    // biết trước độ dài
+    for (int i = 0; i < n; ++i) b += "x";
+    std::cout << "b += x: " << b.size() << "\n";
+}
+```
+```output
+a = a + x: 500500
+b += x: 1000
+```
+
+Cách đầu là O(n²), gấp 500 lần với chỉ 1000 ký tự. `+=` là O(1) khấu hao, vì `string` cũng lớn lên theo cấp số nhân như `vector`.
+
+Đổi chuỗi thành số thì có hai hàm nên biết. `std::stoi` tiện nhưng ném exception và bỏ qua phần thừa phía sau. `std::from_chars` (C++17) nhanh hơn, không ném, nhận được cả đoạn của `string_view`, và cho biết đọc tới đâu:
+
+```cpp run
+#include <charconv>
+#include <iostream>
+#include <string_view>
+#include <system_error>
+
+int main() {
+    for (std::string_view s : {"42", "42abc", "abc"}) {
+        int n = 0;
+        auto [end, err] = std::from_chars(s.data(), s.data() + s.size(), n);
+        if (err != std::errc{}) std::cout << "not a number\n";
+        else std::cout << n << ", used " << end - s.data() << " of " << s.size() << "\n";
+    }
+}
+```
+```output
+42, used 2 of 2
+42, used 2 of 5
+not a number
+```
+
+### Khi nào dùng
+
+- Ghép nhiều mảnh: `+=` vào một chuỗi, `reserve` trước nếu ước lượng được.
+- Có định dạng: `std::format("{}: {:.2f}", name, x)` của C++20, gọn và kiểm tra kiểu lúc biên dịch.
+
+### Lỗi hay gặp
+
+**Quên kiểm tra phần thừa.** Dòng giữa ở trên: `"42abc"` vẫn đổi được thành 42. Với dữ liệu người dùng nhập, phải kiểm tra đã đọc hết chuỗi chưa.
+
+## 6. Kết hợp và so sánh
 
 | | `const char*` | `std::string` | `std::string_view` |
 |---|---|---|---|
 | Sở hữu bộ nhớ | không | có | không |
-| Biết độ dài | không, phải đếm O(n) | có, O(1) | có, O(1) |
-| Có `\0` ở cuối | quy ước là có | luôn có | không chắc |
+| Biết độ dài | không | có | có |
+| Có `\0` ở cuối | theo quy ước | luôn có | không chắc |
 | Copy | rẻ | có thể cấp phát | rẻ |
-| Rủi ro | dangling, tràn | ít nhất | dangling |
+| Rủi ro chính | tràn, treo | ít nhất | treo |
 
-**Quy tắc chọn:** lưu trữ dùng `string`, tham số chỉ đọc dùng `string_view`, và đừng trả về `string_view` trừ khi chắc chắn dữ liệu gốc còn sống.
+**Quy tắc chọn:** cất giữ thì `string`, tham số chỉ đọc thì `string_view`, dãy số thì `span`. Đừng trả về `string_view` từ một hàm, trừ khi chắc chắn dữ liệu gốc còn sống.
 
-## 4. Câu hỏi phỏng vấn
+Cần chia sẻ một chuỗi lớn chỉ đọc cho nhiều nơi cùng giữ thì dùng `std::shared_ptr<const std::string>`.
+
+**Một ví dụ dùng cả ba, mỗi loại đúng việc.** Đọc cấu hình dạng `khóa=giá trị;...`:
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <span>
+#include <string>
+#include <string_view>
+
+using Config = std::map<std::string, std::string>;    // cất lâu dài: string
+
+Config parse(std::string_view text) {                 // chỉ đọc: string_view
+    Config out;
+    while (!text.empty()) {
+        auto end = text.find(';');
+        auto item = text.substr(0, end);              // nhìn một đoạn, chưa chép
+        if (auto eq = item.find('='); eq != item.npos)
+            // tới đây mới chép
+            out[std::string(item.substr(0, eq))] = item.substr(eq + 1);
+        text.remove_prefix(end == text.npos ? text.size() : end + 1);
+    }
+    return out;
+}
+
+// mảng bất kỳ: span
+void print(std::span<const char* const> keys, const Config& c) {
+    for (const char* k : keys) std::cout << k << ": " << c.at(k) << "\n";
+}
+
+int main() {
+    const char* keys[] = {"host", "port"};
+    print(keys, parse("port=8080;host=local;debug"));
+}
+```
+```output
+host: local
+port: 8080
+```
+
+Hàm `parse` cắt chuỗi thành từng mảnh mà không chép gì. Chỉ hai cặp thật sự cần giữ mới được chép thành `string`, vì chúng phải sống lâu hơn `text`. Mảnh `debug` không có dấu `=` nên bị bỏ qua, không tốn lần cấp phát nào.
+
+## 7. Câu hỏi phỏng vấn
 
 ### [sv-string-cstr] [fresher] std::string khác const char* thế nào?
 @short
@@ -270,7 +533,7 @@ GCC đổi sang cách mới từ bản 5, nên có hai ABI. Lỗi link nhắc t�
 - bộ đếm atomic tốn kém khi đa luồng
 - SSO và move thay thế
 
-## 5. Trước khi vào phòng phỏng vấn
+## 8. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 
