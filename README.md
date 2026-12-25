@@ -32,10 +32,34 @@ python tools/check.py <id>
 
 Lệnh này kiểm tra cấu trúc bài, chạy thật mọi code mẫu và lời giải, rồi cập nhật `content/index.json` (danh sách câu hỏi và bài code cho trang chủ và phần phỏng vấn).
 
+## AI, mã code và đồng bộ
+
+Web chỉ có frontend tĩnh, không có máy chủ riêng. Có ba cách dùng:
+
+| Cách dùng | AI | Tiến độ |
+|---|---|---|
+| Không nhập gì | Không có, tự chấm | Lưu trong trình duyệt, tải ra và mở lại bằng file JSON |
+| Nhập DeepSeek API key | Có | Như trên |
+| Nhập mã code của chủ trang | Có, không cần nhập key | Đồng bộ giữa các máy |
+
+### Tạo mã code (chỉ chủ trang, làm một lần)
+
+1. Tạo một repo **private** mới, ví dụ `cpp-progress`. Đây là nơi lưu `progress.json`. Đừng dùng repo của web.
+2. Tạo [fine-grained token](https://github.com/settings/personal-access-tokens/new): *Repository access* chọn *Only select repositories* rồi chọn đúng repo trên, *Permissions* thêm *Contents: Read and write*. Không cấp quyền nào khác.
+3. Mở trang **Tiến độ** của web, mục **Dành cho chủ trang: tạo mã code**. Nhập DeepSeek key, tên repo và token, rồi bấm **Tạo mã code**.
+4. Cất mã code vào trình quản lý mật khẩu. Tải `vault.json` về rồi đưa lên thư mục gốc của repo web.
+5. Trên mỗi máy khác, nhập mã code một lần ở trang Tiến độ.
+
+`vault.json` chứa key và token đã mã hóa (AES-256-GCM, khóa suy ra bằng PBKDF2). File này công khai, nên mã code do máy sinh ngẫu nhiên 125 bit; không đổi thành mã ngắn tự đặt, vì ai cũng tải được file về để dò. Trên máy đã mở khóa, key vẫn nằm trong trình duyệt của máy đó.
+
+Nếu lộ mã code: xóa key ở DeepSeek, xóa token ở GitHub, rồi làm lại từ bước 2. Chỉ xóa `vault.json` là chưa đủ, vì bản cũ còn trong lịch sử git. Token hết hạn cũng làm lại từ bước 2.
+
+*The site is a static frontend with no server. The owner's DeepSeek key and a GitHub token are encrypted into `vault.json`, which only a random 125-bit access code can open. Progress syncs to `progress.json` in a separate private repository. Visitors can use their own DeepSeek key, or no AI at all. If you fork this, run the setup on the Progress page and change the upload link in `config.js`.*
+
 ## Dữ liệu và dịch vụ bên ngoài
 
-- Tiến độ học và code đang viết chỉ lưu trong trình duyệt của bạn.
+- Tiến độ học và code đang viết lưu trong trình duyệt của bạn. Nếu mở khóa bằng mã code có đồng bộ, chúng được lưu thêm vào repo GitHub private của chủ mã.
 - Khi bấm Chạy, Nộp bài hoặc Xem assembly, code được gửi tới [Compiler Explorer](https://godbolt.org) để biên dịch.
-- Phỏng vấn thử dùng [DeepSeek](https://platform.deepseek.com) khi bạn chọn AI chấm. Mỗi người tự nhập API key của mình; key chỉ nằm trong trình duyệt và chỉ được gửi tới api.deepseek.com, cùng câu trả lời hoặc code bạn nhờ chấm. Không có key vẫn phỏng vấn được bằng cách tự chấm.
+- Mọi tính năng AI (hỏi AI, chấm câu trả lời, chấm phân tích, xem code, nhận xét tiến độ) dùng [DeepSeek](https://platform.deepseek.com), model `deepseek-flash`. Key chỉ được gửi tới api.deepseek.com, cùng câu hỏi, câu trả lời, code, phần bài liên quan, và nhật ký học khi bạn nhờ nhận xét tiến độ. AI có thể trả lời sai, nên hãy đối chiếu với bài học.
 - Trả lời bằng giọng nói dùng tính năng có sẵn của trình duyệt. Một số trình duyệt gửi âm thanh tới máy chủ của hãng để nhận dạng.
 - Font chữ được tải từ Google Fonts.

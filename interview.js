@@ -3,8 +3,11 @@ import { esc, mdInline, md, load, save } from "./util.js";
 import { t, lang, LEVEL } from "./i18n.js";
 import { editor } from "./editor.js";
 import * as AI from "./ai.js";
+import * as St from "./store.js";
+import { safe, safeIn, ul, badge, errText, keyPanel, reviewHtml, canSay } from "./aiui.js";
+import { provide } from "./tutor.js";
 
-const LV = Object.keys(LEVEL), SEC = 180, SS = "cpp-mock", HK = "cpp-hist";
+const LV = Object.keys(LEVEL), SEC = 180, SS = "cpp-mock";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const CFG = { kind: "mixed", topic: "", level: "junior", mode: "vi", n: 5, code: 0, ai: true, read: false, ...load("cpp-mock-cfg", {}) };
 let C, S = (() => { try { return JSON.parse(sessionStorage.getItem(SS)); } catch { return null; } })(), root = null, timer = 0, ed = null, jobs = {};
@@ -12,24 +15,8 @@ export const init = ctx => C = ctx;
 const keepS = () => { try { S ? sessionStorage.setItem(SS, JSON.stringify(S)) : sessionStorage.removeItem(SS); } catch {} };
 const qLang = () => S.cfg.mode === "vi" ? "vi" : "en", outLang = () => S.cfg.mode === "en" ? "en" : "vi";
 const opt = (v, s, cur) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${esc(s)}</option>`;
-// Chữ do AI viết: chỉ cho in đậm, nghiêng và `code`, không cho link hay HTML
-const safeIn = s => mdInline(s.replace(/\]\(/g, "] ("));
-const safe = s => s.split(/\n{2,}/).map(p => /^```/.test(p.trim()) ? `<pre><code>${esc(p.replace(/```\w*\n?/g, ""))}</code></pre>` : `<p>${safeIn(p)}</p>`).join("");
-const ul = a => `<ul>${a.map(x => `<li>${safe(x).replace(/^<p>|<\/p>$/g, "")}</li>`).join("")}</ul>`;
 const clock = s => `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`;
-const badge = n => `<strong class="score ${n >= 7 ? "hi" : n >= 5 ? "mid" : "lo"}">${n}<small>/10</small></strong>`;
-export const errText = e => t("ai_" + (e?.kind || "server"));
-
-/* ── Khung nhập key, dùng cả ở trang luyện code ── */
-export const keyPanel = () => `<div class="keybox">${AI.key() ? `<p>${t("keyHave")} ${t(AI.remembered() ? "keyKept" : "keyTab")}</p><div class="row"><button data-key="clear">${t("keyClear")}</button></div>`
-  : `<label class="fld">${t("keyLabel")}<input type="password" class="keyin" autocomplete="off" spellcheck="false" placeholder="sk-…"></label><label class="ck"><input type="checkbox" class="keyrem"> ${t("keyRemember")}</label><div class="row"><button class="go" data-key="save">${t("keySave")}</button><a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">${t("keyGet")}</a></div>`}<p class="dim small">${t("keyNote")}</p></div>`;
-document.addEventListener("click", ev => {
-  const b = ev.target.closest("[data-key]"); if (!b) return;
-  const box = b.closest(".keybox"), v = $(".keyin", box)?.value.trim();
-  if (b.dataset.key === "save") { if (!v) return $(".keyin", box).focus(); AI.setKey(v, $(".keyrem", box).checked); } else AI.setKey("");
-  box.outerHTML = keyPanel();
-  if (root?.isConnected && !S) setup();
-});
+document.addEventListener("ai-ready", () => { if (root?.isConnected && !S) setup(); });
 
 /* ── Chọn câu hỏi ── */
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -81,7 +68,6 @@ function mic(box, l) {
   r.onend = () => rec === r && begin();      // trình duyệt tự ngắt khi im lặng thì nghe tiếp
   msg.textContent = t("micOn"); $$("[data-m=mic]").forEach(b => { b.setAttribute("aria-pressed", "true"); b.textContent = t("micStop"); }); begin();
 }
-const canSay = "speechSynthesis" in window;
 function say(s, l) {
   if (!canSay) return; speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(s.replace(/[`*]/g, "")); u.lang = l === "en" ? "en-US" : "vi-VN"; u.rate = .95;
@@ -92,10 +78,14 @@ export function leave() { stopMic(); if (canSay) speechSynthesis.cancel(); clear
 
 /* ── Trang ── */
 export const page = async () => `<div id="mock"><h1>${t("mock")}</h1></div>`;
-export async function mount() { root = $("#mock"); if (S) return S.end ? result() : step(); return setup(); }
+const reviewCtx = b => {      // ngữ cảnh đang chờ dữ liệu câu hỏi thì lấy từ phần đã hiện trên trang
+  const i = +b.dataset.i, x = S.items[i], a = S.ans[i], q = seen[x.id] || {}, r = a.review || {};
+  return { id: "mock:" + x.id, topic: x.topic, title: q.q || x.id, quick: ["qkLost", "qkShort", "qkSimple"], text: `Mock interview, level ${x.level}.\nQuestion: ${q.q}\nReference answer: ${q.short}\n${(q.detail || "").slice(0, 5000)}\n\nThe candidate answered:\n"""\n${(a.text || "(nothing)").slice(0, 4000)}\n"""\nGrade: ${r.score}/10\nMissing: ${(r.missing || []).join("; ")}\nWrong: ${(r.wrong || []).map(w => w.fix).join("; ")}\nSuggested answer: ${r.better || ""}` };
+};
+export async function mount() { provide("review", reviewCtx); root = $("#mock"); if (S) return S.end ? result() : step(); return setup(); }
 
 async function setup() {
-  const { groups } = await C.index(), B = await C.brief(), weak = Object.values(C.P.q).filter(v => v === 0).length, h = load(HK, []);
+  const { groups } = await C.index(), B = await C.brief(), weak = Object.values(C.P.q).filter(v => v === 0).length, h = C.P.hist;
   if (!root) return;
   const f = (k, label, body) => `<label class="fld" data-f="${k}">${label}<select data-c="${k}">${body}</select></label>`;
   root.innerHTML = `<h1>${t("mock")}</h1><p class="lead">${t("mockSub")}</p>
@@ -118,14 +108,15 @@ async function setup() {
 async function start() {
   const err = k => { const e = $("#mkerr"); e.hidden = false; e.textContent = t(k); };
   if (CFG.kind === "topic") CFG.topic = $("[data-c=topic]").value;
-  if (CFG.ai && !AI.key()) { err("ai_key"); return $(".keyin")?.focus(); }
+  if (CFG.ai && !AI.ready()) { err("ai_key"); return $(".keyin")?.focus(); }
   const items = await choose(CFG);
   if (!items.some(x => x.type === "q")) return err("weakNone");
   S = { cfg: { ...CFG }, items, i: 0, ans: items.map(() => ({})), at: Date.now(), end: false }; jobs = {}; keepS(); step();
 }
 
 const names = async () => Object.fromEntries((await C.index()).groups.flatMap(g => g.topics.map(x => [x.id, x[lang()]])));
-const find = async (x, l) => (await C.lesson(x.topic, l)).questions.find(q => q.id === x.id);
+const seen = {};
+const find = async (x, l) => seen[x.id] = (await C.lesson(x.topic, l)).questions.find(q => q.id === x.id);
 async function step() {
   stopMic(); clearInterval(timer); if (canSay) speechSynthesis.cancel();
   if (S.i >= S.items.length) return finish();
@@ -157,19 +148,13 @@ async function codeStep(x, a, top) {
 function grade(i) {      // một câu chỉ gọi AI một lần, kể cả khi vẽ lại trang
   return jobs[i] ??= (async () => {
     const x = S.items[i], a = S.ans[i], q = await find(x, qLang());
-    try { a.review = a.text.trim() ? await AI.review(q, (await C.lesson(x.topic, "en")).title, a.text, { ans: qLang(), out: outLang() }) : blank(q); a.err = null; weakMark(x.id, a.review.score); }
+    try { a.review = a.text.trim() ? await AI.review(q, (await C.lesson(x.topic, "en")).title, a.text, { ans: qLang(), out: outLang() }) : blank(q); a.err = null; St.addGrade(x.id, a.review); }
     catch (e) { a.err = e.kind || "server"; delete jobs[i]; }
     keepS(); return a;
   })();
 }
 const blank = q => ({ score: 0, right: [], missing: q.key, wrong: [], better: q.short, followup: null, english: null });
-const weakMark = (id, n) => { if (n < 6) C.P.q[id] = 0; else if (C.P.q[id] === 0) delete C.P.q[id]; C.keep(); };
-const reviewHtml = (r, en) => `<div class="rv"><div class="rv-h">${badge(r.score)}<span>${t(r.score >= 7 ? "rvPass" : r.score >= 5 ? "rvNear" : "rvFail")}</span></div>
-  ${r.right.length ? `<h4 class="g">${t("rvRight")}</h4>${ul(r.right)}` : ""}${r.missing.length ? `<h4 class="m">${t("rvMiss")}</h4>${ul(r.missing)}` : ""}
-  ${r.wrong.length ? `<h4 class="b">${t("rvWrong")}</h4><ul>${r.wrong.map(w => `<li>${w.said ? `<q>${esc(w.said)}</q><br>` : ""}${safeIn(w.fix)}</li>`).join("")}</ul>` : ""}
-  ${r.better ? `<h4>${t("rvBetter")}</h4><div class="better" lang="${en ? "en" : "vi"}">${safe(r.better)}${canSay ? `<button data-m="sayb" data-l="${en ? "en" : "vi"}">${t("mkListen")}</button>` : ""}</div>` : ""}
-  ${r.english ? `<h4>${t("rvEn")}${r.english.score === null ? "" : `: ${r.english.score}/10`}</h4>${r.english.fixes.length ? `<ul>${r.english.fixes.map(w => `<li>${w.said ? `<q>${esc(w.said)}</q><br>` : ""}<span lang="en">${esc(w.better)}</span></li>`).join("")}</ul>` : ""}${r.english.tip ? safe(r.english.tip) : ""}` : ""}</div>`;
-const nextBtn = () => `<div class="row"><button class="go" data-m="next">${t(S.i + 1 < S.items.length ? "mkNext" : "mkEnd")}</button><a class="btn" href="${C.url("l", S.items[S.i].topic)}" target="_blank">${t("mkLesson")}</a></div>`;
+const nextBtn = () => `<div class="row"><button class="go" data-m="next">${t(S.i + 1 < S.items.length ? "mkNext" : "mkEnd")}</button><a class="btn" href="${C.url("l", S.items[S.i].topic)}" target="_blank">${t("mkLesson")}</a>${AI.ready() && S.ans[S.i].review ? `<button data-ask="review" data-i="${S.i}">${t("askAi")}</button>` : ""}</div>`;
 async function feedback() {
   const i = S.i, a = S.ans[i], fb = $("#fb"); $("#mkbar").hidden = true; $("#ans").readOnly = true; $("[data-m=mic]")?.closest(".row").remove();
   if (!S.cfg.ai) return selfGrade(a, fb);
@@ -177,7 +162,7 @@ async function feedback() {
   const now = $("#fb"); if (!now) return;
   if (a.err) { now.innerHTML = `<div class="fail-box"><p>${errText({ kind: a.err })}</p></div>${a.err === "key" ? keyPanel() : ""}<div class="row"><button class="go" data-m="again">${t("mkRetry")}</button><button data-m="toself">${t("mkToSelf")}</button><button data-m="next">${t("mkNext")}</button></div>`; return; }
   const f = a.review.followup, u = a.fu;
-  now.innerHTML = reviewHtml(a.review, qLang() === "en") + (f ? `<div class="fu"><h4>${t("follow")}</h4><p class="fuq" lang="${qLang()}">${safeIn(f.q)}</p>${u?.review ? `<div class="rv-h">${badge(u.review.score)}</div>${safe(u.review.comment)}<h4>${t("rvBetter")}</h4><div lang="${qLang()}">${safe(u.review.better)}</div>`
+  now.innerHTML = reviewHtml(a.review, qLang() === "en", true) + (f ? `<div class="fu"><h4>${t("follow")}</h4><p class="fuq" lang="${qLang()}">${safeIn(f.q)}</p>${u?.review ? `<div class="rv-h">${badge(u.review.score)}</div>${safe(u.review.comment)}<h4>${t("rvBetter")}</h4><div lang="${qLang()}">${safe(u.review.better)}</div>`
     : `<textarea id="fu" rows="4" aria-label="${t("mkAnswer")}" lang="${qLang()}">${esc(u?.text || "")}</textarea><div class="row"><button data-m="fsend">${t("mkSend")}</button>${SR ? `<button data-m="mic" aria-pressed="false">${t("mic")}</button><span id="micmsg" class="dim small" role="status"></span>` : ""}</div><div id="fuerr"></div>`}</div>` : "") + nextBtn();
 }
 // Tự chấm: đánh dấu những ý mình đã nói được
@@ -187,14 +172,14 @@ const selfTick = async e => {
   const { i, k } = e.target.dataset; if (!k) return;
   const a = S.ans[i], q = await find(S.items[i], qLang()); a.self[k] = e.target.checked;
   const n = Math.round(a.self.filter(Boolean).length / q.key.length * 10);
-  a.review = { ...blank(q), score: n, missing: q.key.filter((_, j) => !a.self[j]), self: true }; weakMark(q.id, n); keepS();
+  a.review = { ...blank(q), score: n, missing: q.key.filter((_, j) => !a.self[j]), self: true }; St.scored(q.id, n); keepS();
   e.target.closest(".selfb").querySelector(".selfn").innerHTML = badge(n);
   if (S.end) total();
 };
 async function selfGrade(a, fb) {
   const q = await find(S.items[S.i], qLang());
   fb.innerHTML = `<div class="rv">${selfBox(S.i, q)}<h4>${t("q30")}</h4>${md(q.short)}${q.trap ? `<h4 class="b">${t("trap")}</h4>${md(q.trap)}` : ""}</div>${nextBtn()}`;
-  if (!a.self.some(Boolean)) weakMark(q.id, 0); keepS(); root.onchange = selfTick;
+  if (!a.self.some(Boolean)) St.scored(q.id, 0); keepS(); root.onchange = selfTick;
 }
 const go = async () => { S.i++; keepS(); await step(); };
 const act = {
@@ -231,7 +216,7 @@ async function finish() {
   if (!S.end) {
     S.end = true;
     const sc = S.items.map((x, i) => scoreOf(x, S.ans[i])).filter(n => n !== null), en = S.ans.map(a => a.review?.english?.score).filter(n => typeof n === "number");
-    if (sc.length) save(HK, [{ at: S.at, kind: S.cfg.kind, level: S.cfg.level, n: S.items.length, avg: mean(sc), en: mean(en) }, ...load(HK, [])].slice(0, 30));
+    if (sc.length) St.addHist({ at: S.at, kind: S.cfg.kind, level: S.cfg.level, n: S.items.length, avg: mean(sc), en: mean(en) });
     keepS();
   }
   if (root) result();
@@ -250,7 +235,7 @@ async function result() {
   ${weak.length ? `<h2>${t("sumWeak")}</h2><ul class="weak">${weak.map(([k, w]) => `<li><a href="${C.url("l", k)}">${esc(nm[k])}</a><span>${safeIn(w)}</span></li>`).join("")}</ul>` : ""}
   ${F?.plan.length ? `<h2>${t("sumPlan")}</h2>${ul(F.plan)}` : ""}
   ${S.cfg.ai && !F && !miss ? `<div class="row"><button data-m="sum">${t("sumAsk")}</button><span class="dim small">${t("sumAskNote")}</span></div><div id="ferr"></div>` : ""}
-  <h2>${t("sumAll")}</h2>${rows.map(r => { const { x, a, n, q } = r; return `<details class="q"><summary><span>${x.type === "q" ? mdInline(q.q) : esc(q["title." + lang()])}</span>${n === null ? "" : badge(n)}</summary><div class="qa">${x.type === "q" ? `<h4>${t("mkYours")}</h4><p class="yours">${esc(a.text?.trim() || t("mkNoAns"))}</p>${r.box || (a.review && !a.review.self ? reviewHtml(a.review, qLang() === "en") : a.review?.missing.length ? `<h4 class="m">${t("rvMiss")}</h4>${ul(a.review.missing)}` : "")}<h4>${t("q30")}</h4>${md(q.short)}<p><a href="${C.url("l", x.topic)}">${esc(nm[x.topic])}</a></p>`
+  <h2>${t("sumAll")}</h2>${rows.map(r => { const { x, a, n, q } = r; return `<details class="q"><summary><span>${x.type === "q" ? mdInline(q.q) : esc(q["title." + lang()])}</span>${n === null ? "" : badge(n)}</summary><div class="qa">${x.type === "q" ? `<h4>${t("mkYours")}</h4><p class="yours">${esc(a.text?.trim() || t("mkNoAns"))}</p>${r.box || (a.review && !a.review.self ? reviewHtml(a.review, qLang() === "en", true) : a.review?.missing.length ? `<h4 class="m">${t("rvMiss")}</h4>${ul(a.review.missing)}` : "")}<h4>${t("q30")}</h4>${md(q.short)}<p class="row"><a href="${C.url("l", x.topic, "q-" + x.id)}">${esc(nm[x.topic])}</a>${AI.ready() ? `<button data-ask="review" data-i="${S.items.indexOf(x)}">${t("askAi")}</button>` : ""}</p>`
     : `<p>${a.judge ? a.judge.build ? t("compileErr") : `${a.judge.ok}/${a.judge.all} ${t("passed")}` : t("mkNoAns")}</p><p><a href="${C.url("code", x.topic, x.id)}">${t("mkOpenEx")}</a></p>`}</div></details>`; }).join("")}
   <div class="row"><button class="go" data-m="redo">${t("mkAgain")}</button></div>`;
   root.onclick = click; root.onchange = selfTick; scrollTo(0, 0);
@@ -263,11 +248,11 @@ async function final() {
 }
 
 /* ── AI xem code ở trang luyện code ── */
-export async function codeHelp(e, src, res, out, hint) {
-  if (!AI.key()) return out.innerHTML = `<div class="call"><b>${t("aiNeed")}</b></div>${keyPanel()}`;
+export async function codeHelp(e, src, res, out, hint, an) {
+  if (!AI.ready()) return out.innerHTML = `<div class="call"><b>${t("aiNeed")}</b></div>${keyPanel()}`;
   out.innerHTML = `<p class="dim wait">${t("aiReading")}</p>`;
   try {
-    const r = await AI.code(e, src, res, lang(), hint);
+    const r = await AI.code(e, src, res, lang(), hint, an);
     out.innerHTML = hint ? `<div class="rv">${r.seen ? safe(r.seen) : ""}<h4>${t("hint")}</h4>${safe(r.hint)}</div>`
       : `<div class="rv">${safe(r.summary)}${r.complexity ? `<p><b>${t("aiCx")}</b> ${safeIn(r.complexity)}</p>` : ""}${r.issues.length ? `<h4 class="b">${t("aiIssue")}</h4><ul>${r.issues.map(x => `<li>${x.where ? `<code>${esc(x.where)}</code><br>` : ""}${safeIn(x.fix)}</li>`).join("")}</ul>` : ""}${r.style.length ? `<h4>${t("aiStyle")}</h4>${ul(r.style)}` : ""}${r.next.length ? `<h4>${t("follow")}</h4>${ul(r.next)}` : ""}</div>`;
   } catch (x) { out.innerHTML = `<p class="fail-box">${errText(x)}</p>${x.kind === "key" ? keyPanel() : ""}`; }
