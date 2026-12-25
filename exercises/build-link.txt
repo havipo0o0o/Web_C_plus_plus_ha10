@@ -1,0 +1,259 @@
+=== bl-predict-preprocess
+level: 1
+time: 8
+title.vi: Preprocessor thấy gì?
+title.en: What does the preprocessor see?
+--- desc.vi
+Hãy tự làm việc của preprocessor: thay macro và bỏ nhánh `#if` không dùng. Viết ra những gì chương trình in.
+--- desc.en
+Do the preprocessor's job yourself: replace the macros and drop the unused `#if` branches. Write down what the program prints.
+--- code
+#include <iostream>
+
+#define LEVEL 2
+#define NAME(x) #x
+#define JOIN(a, b) a##b
+
+#if LEVEL > 2
+#define MODE "high"
+#elif defined(LEVEL)
+#define MODE "mid"
+#else
+#define MODE "low"
+#endif
+
+#undef LEVEL
+
+int main() {
+    int xy = 7;
+    std::cout << MODE << " " << NAME(1 + 2) << " " << JOIN(x, y) << " ";
+#ifdef LEVEL
+    std::cout << "on";
+#else
+    std::cout << "off";
+#endif
+    std::cout << "\n";
+}
+--- expected
+mid 1 + 2 7 off
+--- hints.vi
+- `#x` biến đối số thành chuỗi, không tính toán.
+- `a##b` dán hai mẩu thành một tên.
+- `#undef` có tác dụng từ dòng đó trở xuống; `MODE` đã được chọn từ trước.
+--- hints.en
+- `#x` turns the argument into a string without evaluating it.
+- `a##b` glues two pieces into one name.
+- `#undef` takes effect from that line on; `MODE` was chosen earlier.
+--- explain.vi
+Compiler không bao giờ thấy `LEVEL`, `NAME` hay các nhánh bị bỏ. Muốn xem đúng thứ compiler nhận được, chạy `g++ -E file.cpp`.
+--- explain.en
+The compiler never sees `LEVEL`, `NAME` or the dropped branches. To see exactly what the compiler receives, run `g++ -E file.cpp`.
+
+=== bl-fix-forward
+level: 3
+time: 12
+title.vi: Hai class cần nhau
+title.en: Two classes that need each other
+--- desc.vi
+`Team` giữ con trỏ tới các `Player`, và `Player` giữ con trỏ về `Team`. Bản đang có né vấn đề bằng cách dùng `void*` rồi bỏ trống việc tính. Sửa lại:
+
+- `Player::team` phải có kiểu `Team*`.
+- `Player::teamSize()` trả về số người trong đội, chưa có đội thì trả 0.
+
+Gợi ý: thứ tự khai báo và định nghĩa là mấu chốt, giống khi tách file `.h` và `.cpp`.
+--- desc.en
+`Team` holds pointers to its `Player`s and a `Player` points back to its `Team`. The current version avoids the problem with a `void*` and leaves the calculation out. Fix it:
+
+- `Player::team` must have type `Team*`.
+- `Player::teamSize()` returns the number of players in the team, or 0 without a team.
+
+The order of declarations and definitions is the key, just as when splitting `.h` and `.cpp` files.
+--- starter
+#include <iostream>
+#include <vector>
+
+struct Player {
+    void* team = nullptr;
+    int teamSize() const { return 0; }
+};
+
+struct Team {
+    std::vector<Player*> players;
+    void add(Player& p) {
+        players.push_back(&p);
+        p.team = this;
+    }
+};
+
+int main() {
+    Team t;
+    Player a, b;
+    t.add(a);
+    t.add(b);
+    std::cout << a.teamSize() << "\n";    // 2
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+struct Team;                              // khai báo trước: đủ cho con trỏ / forward declaration: enough for a pointer
+
+struct Player {
+    Team* team = nullptr;
+    int teamSize() const;                 // chỉ khai báo, vì Team chưa đầy đủ / only declared: Team is incomplete here
+};
+
+struct Team {
+    std::vector<Player*> players;
+    void add(Player& p) {
+        players.push_back(&p);
+        p.team = this;
+    }
+};
+
+int Player::teamSize() const {            // giờ đã thấy Team / Team is complete now
+    return team ? static_cast<int>(team->players.size()) : 0;
+}
+
+int main() {
+    Team t;
+    Player a, b;
+    t.add(a);
+    t.add(b);
+    std::cout << a.teamSize() << "\n";    // 2
+}
+--- wrong
+#include <vector>
+struct Team;
+struct Player { Team* team = nullptr; int teamSize() const; };
+struct Team { std::vector<Player*> players; void add(Player& p) { players.push_back(&p); p.team = this; } };
+int Player::teamSize() const { return team ? 2 : 0; }
+--- tests
+#include <type_traits>
+TEST("Đếm người trong đội|Counts the team") { Team t; Player a, b, c; t.add(a); t.add(b); t.add(c); CHECK_EQ(a.teamSize(), 3); CHECK_EQ(c.teamSize(), 3); }
+TEST("Chưa có đội|No team yet") { Player p; CHECK_EQ(p.teamSize(), 0); }
+HIDDEN("Đúng kiểu con trỏ|Right pointer type") { CHECK((std::is_same_v<decltype(Player::team), Team*>)); }
+HIDDEN("Đội một người|A team of one") { Team t; Player p; t.add(p); CHECK_EQ(p.teamSize(), 1); CHECK(p.team == &t); }
+--- hints.vi
+- `struct Team;` là khai báo trước. Compiler biết có kiểu đó nhưng chưa biết bên trong.
+- Với kiểu chưa đầy đủ, bạn khai báo được con trỏ, nhưng không đọc được thành viên.
+- Khai báo `teamSize` trong class, viết thân **sau** khi `Team` đã được định nghĩa.
+--- hints.en
+- `struct Team;` is a forward declaration. The compiler knows the type exists but not what is inside.
+- With an incomplete type you can declare a pointer, but you cannot access members.
+- Declare `teamSize` in the class and write its body **after** `Team` is defined.
+--- explain.vi
+Trong dự án thật: `player.h` chỉ có `class Team;` và khai báo hàm. `player.cpp` mới include `team.h` và viết thân. Nhờ vậy sửa `team.h` không làm biên dịch lại mọi file dùng `player.h`.
+--- explain.en
+In a real project, `player.h` has only `class Team;` and the function declaration. `player.cpp` includes `team.h` and writes the body. That way, changing `team.h` does not recompile every file that uses `player.h`.
+
+=== bl-write-demangle
+level: 4
+time: 20
+title.vi: Đọc tên đã mã hóa
+title.en: Read a mangled name
+--- desc.vi
+Viết `demangle(s)` cho một dạng đơn giản: `_Z` + độ dài tên + tên + các mã tham số. Mã: `i` = int, `d` = double, `c` = char, `b` = bool, `v` = không có tham số. Tiền tố `P` nghĩa là con trỏ, có thể lặp.
+
+- `_Z3addii` → `add(int, int)`
+- `_Z4freePc` → `free(char*)`
+- `_Z4mainv` → `main()`
+
+Không đúng dạng (không bắt đầu bằng `_Z`, thiếu ký tự, mã lạ) thì trả lại nguyên `s`.
+--- desc.en
+Write `demangle(s)` for a simplified form: `_Z` + length of the name + the name + parameter codes. Codes: `i` = int, `d` = double, `c` = char, `b` = bool, `v` = no parameters. The prefix `P` means pointer and may repeat.
+
+- `_Z3addii` → `add(int, int)`
+- `_Z4freePc` → `free(char*)`
+- `_Z4mainv` → `main()`
+
+If the form is wrong (does not start with `_Z`, characters missing, unknown code), return `s` unchanged.
+--- starter
+#include <cctype>
+#include <iostream>
+#include <string>
+
+std::string demangle(const std::string& s) {
+    // viết ở đây / write here
+    return s;
+}
+
+int main() {
+    std::cout << demangle("_Z3addii") << "\n";    // add(int, int)
+}
+--- solution
+#include <cctype>
+#include <iostream>
+#include <string>
+
+std::string demangle(const std::string& s) {
+    if (s.rfind("_Z", 0) != 0) return s;
+    std::size_t i = 2, len = 0;
+    while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i])) && len < 10000)
+        len = len * 10 + static_cast<std::size_t>(s[i++] - '0');
+    if (len == 0 || len >= s.size() - i) return s;          // cần ít nhất một mã tham số phía sau / at least one code must follow
+
+    std::string out = s.substr(i, len) + "(", args;
+    i += len;
+    if (s.substr(i) == "v") return out + ")";
+
+    while (i < s.size()) {
+        std::string stars;
+        for (; i < s.size() && s[i] == 'P'; ++i) stars += '*';
+        if (i == s.size()) return s;
+        std::string type;
+        switch (s[i++]) {
+            case 'i': type = "int"; break;
+            case 'd': type = "double"; break;
+            case 'c': type = "char"; break;
+            case 'b': type = "bool"; break;
+            default: return s;
+        }
+        if (!args.empty()) args += ", ";
+        args += type + stars;
+    }
+    return out + args + ")";
+}
+
+int main() {
+    std::cout << demangle("_Z3addii") << "\n";    // add(int, int)
+}
+--- wrong
+#include <string>
+std::string demangle(const std::string& s) {
+    if (s.size() < 4 || s[0] != '_' || s[1] != 'Z') return s;
+    std::size_t n = static_cast<std::size_t>(s[2] - '0');
+    if (n > s.size() - 3) return s;
+    std::string out = s.substr(3, n) + "(", a;
+    for (std::size_t i = 3 + n; i < s.size(); ++i) {
+        std::string st; while (i < s.size() && s[i] == 'P') { st += '*'; ++i; }
+        if (i >= s.size()) return s;
+        std::string t = s[i] == 'i' ? "int" : s[i] == 'd' ? "double" : s[i] == 'c' ? "char" : s[i] == 'b' ? "bool" : "";
+        if (s[i] == 'v') break;
+        if (t.empty()) return s;
+        a += (a.empty() ? "" : ", ") + t + st;
+    }
+    return out + a + ")";
+}
+--- tests
+TEST("Ví dụ trong đề|Examples from the task") { CHECK_EQ(demangle("_Z3addii"), "add(int, int)"); CHECK_EQ(demangle("_Z4freePc"), "free(char*)"); CHECK_EQ(demangle("_Z4mainv"), "main()"); }
+TEST("Không đúng dạng|Wrong form") { CHECK_EQ(demangle("add"), "add"); CHECK_EQ(demangle("_Z3addx"), "_Z3addx"); CHECK_EQ(demangle(""), ""); }
+HIDDEN("Tên dài hơn 9 ký tự|Names longer than 9 characters") { CHECK_EQ(demangle("_Z12computeTotaldd"), "computeTotal(double, double)"); }
+HIDDEN("Con trỏ lồng nhau|Nested pointers") { CHECK_EQ(demangle("_Z1fPPcib"), "f(char**, int, bool)"); }
+HIDDEN("Bị cắt cụt|Truncated input") { CHECK_EQ(demangle("_Z9abc"), "_Z9abc"); CHECK_EQ(demangle("_Z3add"), "_Z3add"); CHECK_EQ(demangle("_Z1fP"), "_Z1fP"); CHECK_EQ(demangle("_Z"), "_Z"); }
+--- hints.vi
+- Độ dài có thể có nhiều chữ số: đọc trong vòng lặp, `len = len * 10 + digit`.
+- Trước khi `substr`, kiểm tra còn đủ ký tự.
+- Đếm số `P` trước, rồi đọc mã kiểu, rồi nối `*` vào sau tên kiểu.
+--- hints.en
+- The length can have several digits: read it in a loop, `len = len * 10 + digit`.
+- Before calling `substr`, check that enough characters are left.
+- Count the `P`s first, read the type code, then append the `*`s after the type name.
+--- explain.vi
+Đây là phần nhỏ nhất của Itanium C++ ABI, thứ GCC và Clang dùng. Tên thật còn mã hóa namespace, template và viết tắt các phần lặp lại. Dùng công cụ `c++filt` để đọc.
+
+Chú ý cách viết `len >= s.size() - i` thay vì `i + len >= s.size()`: khi `len` rất lớn, phép cộng có thể tràn.
+--- explain.en
+This is the smallest part of the Itanium C++ ABI that GCC and Clang use. Real names also encode namespaces and templates and abbreviate repeated parts. Use the `c++filt` tool to read them.
+
+Note `len >= s.size() - i` instead of `i + len >= s.size()`: with a huge `len`, the addition could overflow.

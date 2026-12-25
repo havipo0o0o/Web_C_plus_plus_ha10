@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 270">
+<text x="14" y="24" class="m">a.cpp</text><text x="236" y="24" class="m">b.cpp</text>
+<g class="data"><rect class="box" x="14" y="34" width="150" height="34"/><text x="89" y="56" class="m mid">int total = 0;</text></g>
+<g data-from="2"><g class="gray"><rect class="box dash" x="236" y="34" width="150" height="34"/><text x="311" y="56" class="m mid">extern int total;</text><path class="arr" d="M236 51h-60"/><path class="tip" d="M165 51l11-5v10z"/></g></g>
+<g data-from="3"><g class="heap"><rect class="box" x="14" y="92" width="150" height="34"/><text x="89" y="114" class="m mid">static int hits;</text></g><g class="text"><rect class="box" x="236" y="92" width="150" height="34"/><text x="311" y="114" class="m mid">static int hits;</text></g><text x="200" y="114" class="m mid">≠</text></g>
+<g data-from="4"><g class="ro"><rect class="box" x="14" y="150" width="372" height="34"/><text x="200" y="172" class="m mid">inline int config = 5;</text></g></g>
+<g data-to="1"><text x="14" y="230" class="d" data-en="external linkage: the linker sees the name">external linkage: linker thấy tên này</text></g>
+<g data-from="2" data-to="2"><text x="14" y="230" class="d" data-en="extern: declared here, storage is in a.cpp">extern: chỉ khai báo, ô nhớ nằm ở a.cpp</text></g>
+<g data-from="3" data-to="3"><text x="14" y="230" class="d" data-en="internal linkage: two unrelated variables">internal linkage: hai biến không liên quan</text></g>
+<g data-from="4"><text x="14" y="230" class="d" data-en="inline: defined in both, the linker keeps one">inline: có ở cả hai file, linker giữ một</text></g>
+</svg>

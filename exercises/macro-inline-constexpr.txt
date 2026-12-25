@@ -1,0 +1,261 @@
+=== mc-predict-expand
+level: 1
+time: 8
+title.vi: Macro thiếu ngoặc
+title.en: A macro without parentheses
+--- desc.vi
+Thay chữ bằng tay từng dòng, rồi viết ra những gì chương trình in.
+--- desc.en
+Do the text replacement by hand, line by line, then write down what the program prints.
+--- code
+#include <iostream>
+
+#define DOUBLE_IT(x) x + x
+#define HALF(x) ((x) / 2)
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+
+int main() {
+    std::cout << 3 * DOUBLE_IT(4) << "\n";
+    std::cout << HALF(3 + 4) << "\n";
+
+    int i = 1, j = 8;
+    int m = MAX(i++, j++);
+    std::cout << m << " " << i << " " << j << "\n";
+}
+--- expected
+16
+3
+9 2 10
+--- hints.vi
+- `3 * DOUBLE_IT(4)` thành `3 * 4 + 4`.
+- `HALF` có đủ ngoặc; đây là chia số nguyên.
+- Trong `MAX`, vế được chọn bị tính thêm một lần nữa.
+--- hints.en
+- `3 * DOUBLE_IT(4)` becomes `3 * 4 + 4`.
+- `HALF` has all its parentheses; this is integer division.
+- In `MAX`, the chosen side is evaluated once more.
+--- explain.vi
+`MAX(i++, j++)` thành `((i++) > (j++) ? (i++) : (j++))`. So sánh 1 với 8, cả hai tăng: `i = 2`, `j = 9`. Điều kiện sai nên chạy `j++` lần nữa: trả về 9, `j = 10`.
+--- explain.en
+`MAX(i++, j++)` becomes `((i++) > (j++) ? (i++) : (j++))`. It compares 1 with 8 and both increase: `i = 2`, `j = 9`. The condition is false, so `j++` runs again: it returns 9 and `j` is 10.
+
+=== mc-fill-constexpr
+level: 2
+time: 8
+title.vi: Tính lúc biên dịch
+title.en: Compute at compile time
+--- desc.vi
+Điền vào `____` để `power` tính được lúc biên dịch, và `kTable` là hằng số chung cho mọi file include nó.
+--- desc.en
+Fill in the `____` so that `power` can run at compile time and `kTable` is one constant shared by every file that includes it.
+--- starter
+#include <array>
+#include <iostream>
+
+____ long long power(long long base, int exp) {
+    long long r = 1;
+    for (int i = 0; i < exp; ++i) r *= ____;
+    return r;
+}
+
+// Hằng số trong header / a constant in a header
+____ constexpr std::array<long long, 4> kTable{power(10, 0), power(10, 1), power(10, 2), power(10, 3)};
+
+int main() {
+    ____(power(2, 10) == 1024);          // kiểm tra lúc biên dịch / checked at compile time
+    std::cout << kTable[3] << "\n";      // 1000
+}
+--- solution
+#include <array>
+#include <iostream>
+
+constexpr long long power(long long base, int exp) {
+    long long r = 1;
+    for (int i = 0; i < exp; ++i) r *= base;
+    return r;
+}
+
+// Hằng số trong header / a constant in a header
+inline constexpr std::array<long long, 4> kTable{power(10, 0), power(10, 1), power(10, 2), power(10, 3)};
+
+int main() {
+    static_assert(power(2, 10) == 1024); // kiểm tra lúc biên dịch / checked at compile time
+    std::cout << kTable[3] << "\n";      // 1000
+}
+--- wrong
+#include <array>
+constexpr long long power(long long base, int exp) {
+    long long r = 1;
+    for (int i = 1; i < exp; ++i) r *= base;
+    return r;
+}
+inline constexpr std::array<long long, 4> kTable{power(10, 0), power(10, 1), power(10, 2), power(10, 3)};
+--- tests
+template <long long V> struct Known { static constexpr long long value = V; };
+TEST("Dùng được làm hằng số|Usable as a constant") { long long v = Known<power(2, 10)>::value; CHECK_EQ(v, 1024); }
+TEST("Bảng lũy thừa của 10|Powers of 10") { CHECK_EQ(kTable[0], 1); CHECK_EQ(kTable[1], 10); CHECK_EQ(kTable[3], 1000); }
+HIDDEN("Gọi với giá trị lúc chạy|Called with run-time values") { volatile int e = 5; CHECK_EQ(power(3, e), 243); CHECK_EQ(power(-2, 3), -8); CHECK_EQ(power(7, 0), 1); }
+--- hints.vi
+- Từ khóa cho phép hàm chạy lúc biên dịch cũng là từ khóa dùng cho hằng số.
+- Từ khóa cho phép một định nghĩa nằm ở nhiều file `.cpp` là gì?
+- Kiểm tra lúc biên dịch dùng `static_assert`, không phải `assert`.
+--- hints.en
+- The keyword that lets a function run at compile time is the same one used for constants.
+- Which keyword allows one definition in several `.cpp` files?
+- The compile-time check is `static_assert`, not `assert`.
+--- explain.vi
+`inline constexpr` cho cả chương trình một biến duy nhất. Nếu bỏ `inline`, vẫn chạy đúng, nhưng mỗi file `.cpp` có một bản.
+--- explain.en
+`inline constexpr` gives the whole program a single variable. Without `inline` it still works, but each `.cpp` file has its own copy.
+
+=== mc-fix-macros
+level: 3
+time: 12
+title.vi: Thay macro bằng hàm
+title.en: Replace macros with functions
+--- desc.vi
+Ba hàm dưới đây ra kết quả sai vì hai macro. Thay macro bằng hàm thật (`constexpr`, template nếu muốn) và sửa cho đúng:
+
+- `squareOfSum(a, b)` = (a + b)²
+- `maxPlusOne(a, b)` = số lớn hơn, cộng 1
+- `takeMax(p, limit)` đọc `*p`, tăng `p` **đúng một** bước, trả về số lớn hơn giữa giá trị đọc được và `limit`
+--- desc.en
+The three functions below give wrong results because of two macros. Replace the macros with real functions (`constexpr`, a template if you like) and make them correct:
+
+- `squareOfSum(a, b)` = (a + b)²
+- `maxPlusOne(a, b)` = the larger one, plus 1
+- `takeMax(p, limit)` reads `*p`, advances `p` by **exactly one**, and returns the larger of the value read and `limit`
+--- starter
+#include <iostream>
+
+#define SQUARE(x) x * x
+#define MAX(a, b) a > b ? a : b
+
+int squareOfSum(int a, int b) { return SQUARE(a + b); }
+int maxPlusOne(int a, int b) { return MAX(a, b) + 1; }
+int takeMax(const int*& p, int limit) { return MAX(*p++, limit); }
+
+int main() {
+    std::cout << squareOfSum(1, 2) << "\n";    // 9
+}
+--- solution
+#include <iostream>
+
+constexpr int square(int x) { return x * x; }
+
+template <typename T>
+constexpr const T& larger(const T& a, const T& b) { return a > b ? a : b; }
+
+int squareOfSum(int a, int b) { return square(a + b); }
+int maxPlusOne(int a, int b) { return larger(a, b) + 1; }
+int takeMax(const int*& p, int limit) { return larger(*p++, limit); }
+
+int main() {
+    std::cout << squareOfSum(1, 2) << "\n";    // 9
+}
+--- wrong
+#define SQUARE(x) ((x) * (x))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+int squareOfSum(int a, int b) { return SQUARE(a + b); }
+int maxPlusOne(int a, int b) { return MAX(a, b) + 1; }
+int takeMax(const int*& p, int limit) { return MAX(*p++, limit); }
+--- tests
+TEST("Bình phương của tổng|Square of a sum") { CHECK_EQ(squareOfSum(1, 2), 9); CHECK_EQ(squareOfSum(-5, 2), 9); }
+TEST("Số lớn hơn cộng 1|Larger plus one") { CHECK_EQ(maxPlusOne(5, 3), 6); CHECK_EQ(maxPlusOne(3, 5), 6); }
+HIDDEN("Con trỏ chỉ tiến một bước|The pointer advances once") { int a[] = {9, 1, 1}; const int* p = a; CHECK_EQ(takeMax(p, 5), 9); CHECK_EQ(p - a, 1); }
+HIDDEN("Giới hạn lớn hơn|The limit is larger") { int a[] = {2, 7}; const int* p = a; CHECK_EQ(takeMax(p, 5), 5); CHECK_EQ(takeMax(p, 5), 7); CHECK_EQ(p - a, 2); }
+--- hints.vi
+- Thêm ngoặc vào macro sửa được hai hàm đầu, nhưng không sửa được `takeMax`. Vì sao?
+- `*p++` bị chép vào hai chỗ, nên con trỏ có thể tiến hai bước.
+- Hàm nhận tham số nên chỉ tính `*p++` một lần.
+--- hints.en
+- Adding parentheses fixes the first two functions but not `takeMax`. Why?
+- `*p++` is pasted into two places, so the pointer can advance twice.
+- A function takes a parameter, so `*p++` is evaluated once.
+--- explain.vi
+Trong code thật, dùng luôn `std::max`. Bài này cho thấy vì sao thêm ngoặc cho macro vẫn chưa đủ.
+--- explain.en
+In real code just use `std::max`. This exercise shows why adding parentheses to a macro is still not enough.
+
+=== mc-write-table
+level: 4
+time: 15
+title.vi: Bảng tra tính lúc biên dịch
+title.en: A lookup table built at compile time
+--- desc.vi
+Viết `makeBitTable()` trả về `std::array<unsigned char, 256>`, phần tử `i` là số bit 1 của `i`. Hàm phải chạy được lúc biên dịch để khởi tạo `kBits`.
+
+Rồi viết `countBits(x)` đếm bit 1 của số 32 bit, chỉ dùng `kBits`, không lặp qua từng bit.
+--- desc.en
+Write `makeBitTable()` returning a `std::array<unsigned char, 256>` where element `i` is the number of 1 bits in `i`. It must run at compile time to initialize `kBits`.
+
+Then write `countBits(x)`, which counts the 1 bits of a 32-bit number using only `kBits`, without looping over single bits.
+--- starter
+#include <array>
+#include <cstdint>
+#include <iostream>
+
+constexpr std::array<unsigned char, 256> makeBitTable() {
+    std::array<unsigned char, 256> t{};
+    // viết ở đây / write here
+    return t;
+}
+
+inline constexpr auto kBits = makeBitTable();
+
+constexpr int countBits(std::uint32_t x) {
+    // viết ở đây / write here
+    return static_cast<int>(x & 0);
+}
+
+int main() {
+    std::cout << countBits(255) << "\n";    // 8
+}
+--- solution
+#include <array>
+#include <cstdint>
+#include <iostream>
+
+constexpr std::array<unsigned char, 256> makeBitTable() {
+    std::array<unsigned char, 256> t{};
+    for (std::size_t i = 1; i < t.size(); ++i)
+        t[i] = static_cast<unsigned char>(t[i / 2] + (i & 1));    // bỏ bit cuối là số đã biết / dropping the last bit gives a known number
+    return t;
+}
+
+inline constexpr auto kBits = makeBitTable();
+
+constexpr int countBits(std::uint32_t x) {
+    return kBits[x & 0xFF] + kBits[(x >> 8) & 0xFF] + kBits[(x >> 16) & 0xFF] + kBits[x >> 24];
+}
+
+int main() {
+    std::cout << countBits(255) << "\n";    // 8
+}
+--- wrong
+#include <array>
+#include <cstdint>
+constexpr std::array<unsigned char, 256> makeBitTable() {
+    std::array<unsigned char, 256> t{};
+    for (std::size_t i = 1; i < t.size(); ++i) t[i] = static_cast<unsigned char>(t[i / 2] + (i & 1));
+    return t;
+}
+inline constexpr auto kBits = makeBitTable();
+constexpr int countBits(std::uint32_t x) { return kBits[x & 0xFF] + kBits[(x >> 8) & 0xFF]; }
+--- tests
+TEST("Bảng đúng|The table is right") { CHECK_EQ(static_cast<int>(kBits[0]), 0); CHECK_EQ(static_cast<int>(kBits[7]), 3); CHECK_EQ(static_cast<int>(kBits[128]), 1); CHECK_EQ(static_cast<int>(kBits[255]), 8); }
+TEST("Số nhỏ|Small numbers") { CHECK_EQ(countBits(0), 0); CHECK_EQ(countBits(255), 8); CHECK_EQ(countBits(256), 1); }
+HIDDEN("Đủ cả 4 byte|All four bytes") { CHECK_EQ(countBits(0xFFFFFFFFu), 32); CHECK_EQ(countBits(0x80000000u), 1); CHECK_EQ(countBits(0x01010101u), 4); }
+HIDDEN("So với đếm từng bit|Compared with bit by bit") { for (std::uint32_t x = 1; x < 4000000000u; x = x * 3 + 7) { int n = 0; for (auto y = x; y; y &= y - 1) ++n; CHECK_EQ(countBits(x), n); if (x > 1300000000u) break; } }
+--- hints.vi
+- Số bit của `i` bằng số bit của `i / 2` cộng bit cuối của `i`.
+- Số 32 bit gồm 4 byte. Mỗi byte là một chỉ số từ 0 tới 255.
+- Lấy byte thứ k: `(x >> (8 * k)) & 0xFF`.
+--- hints.en
+- The bit count of `i` is that of `i / 2` plus the last bit of `i`.
+- A 32-bit number has 4 bytes, each an index from 0 to 255.
+- Byte k is `(x >> (8 * k)) & 0xFF`.
+--- explain.vi
+Bảng nằm sẵn trong vùng chỉ đọc của file chạy, không tốn thời gian khởi tạo. Trong thực tế dùng `std::popcount` (C++20): CPU đời mới có lệnh `popcnt`, nhanh hơn tra bảng.
+--- explain.en
+The table sits in the executable's read-only section, so there is no start-up cost. In practice use `std::popcount` (C++20): modern CPUs have a `popcnt` instruction that beats a table.

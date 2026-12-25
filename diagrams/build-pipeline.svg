@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+<g class="gray"><rect class="box" x="14" y="24" width="110" height="34"/><text x="69" y="46" class="m mid">main.cpp</text><rect class="box" x="14" y="154" width="110" height="34"/><text x="69" y="176" class="m mid">math.cpp</text></g>
+<g data-from="2"><g class="data"><rect class="box" x="14" y="82" width="110" height="34"/><text x="69" y="104" class="m mid">main.i</text><rect class="box" x="14" y="212" width="110" height="34"/><text x="69" y="234" class="m mid">math.i</text></g><g class="gray"><path class="arr" d="M69 58v14"/><path class="tip" d="M69 81l-5-10h10z"/><path class="arr" d="M69 188v14"/><path class="tip" d="M69 211l-5-10h10z"/></g></g>
+<g data-from="2" data-to="2"><text x="140" y="104" class="d" data-en="#include pasted, macros">đã chèn #include, macro</text></g>
+<g data-from="3"><g class="text"><rect class="box" x="160" y="70" width="96" height="58"/><text x="208" y="92" class="m mid">main.o</text><text x="208" y="114" class="m mid">U add</text><rect class="box" x="160" y="200" width="96" height="58"/><text x="208" y="222" class="m mid">math.o</text><text x="208" y="244" class="m mid">T add</text></g><g class="gray"><path class="arr" d="M124 99h24"/><path class="tip" d="M159 99l-11-5v10z"/><path class="arr" d="M124 229h24"/><path class="tip" d="M159 229l-11-5v10z"/></g></g>
+<g data-from="4"><g class="heap"><rect class="box" x="292" y="126" width="94" height="66"/><text x="339" y="154" class="m mid">app</text><text x="339" y="176" class="m mid">call add</text></g><g class="gray"><path class="arr" d="M256 99L288 128"/><path class="tip" d="M297 126l-13 1 7-8z"/><path class="arr" d="M256 229L288 199"/><path class="tip" d="M297 192l-6 11-7-8z"/></g></g>
+<g data-to="1"><text x="14" y="286" class="d" data-en="two separate translation units">hai đơn vị biên dịch riêng</text></g>
+<g data-from="2" data-to="2"><text x="14" y="286" class="m">g++ -E</text></g>
+<g data-from="3" data-to="3"><text x="14" y="286" class="m">g++ -c</text><text x="92" y="286" class="d" data-en="U = undefined, T = defined here">U = chưa có, T = có ở đây</text></g>
+<g data-from="4"><text x="14" y="286" class="m">g++ main.o math.o -o app</text></g>
+</svg>

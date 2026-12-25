@@ -12,9 +12,10 @@ read = lambda p: (ROOT / p).read_text(encoding="utf-8")
 API = "https://godbolt.org/api/compiler/g142/compile"
 BASE = "-std=c++20 -Wall -Wextra -g -fdiagnostics-color=never"
 ASAN = " -O1 -fno-omit-frame-pointer -fsanitize=address,undefined"
-ASAN_OPT = 'extern "C" const char* __asan_default_options() { return "exitcode=77:detect_leaks=1:detect_stack_use_after_return=1:color=never"; }\n'
+ASAN_OPT = 'extern "C" const char* __asan_default_options() { return "exitcode=77:detect_leaks=1:detect_stack_use_after_return=1:color=never"; }\n' \
+    'extern "C" const char* __ubsan_default_options() { return "halt_on_error=1:exitcode=78:color=never"; }\n'
 JOBS = 4  # dịch vụ miễn phí dùng chung: đừng tăng, và đừng chạy nhiều tiến trình cùng lúc
-resume_at = 0.0  # bị báo quá nhiều yêu cầu (429) thì mọi luồng cùng chờ tới lúc này
+resume_at = 0.0  # máy chấm báo quá nhiều yêu cầu (429) hoặc trục trặc (5xx) thì mọi luồng cùng chờ tới lúc này
 problems = []
 bad = lambda *a: problems.append(" ".join(map(str, a)))
 
@@ -30,7 +31,7 @@ def run(src, flags):
             r = urllib.request.Request(API, json.dumps(body).encode(), {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "cpp-prep-check"})
             d = json.load(urllib.request.urlopen(r, timeout=40)); break
         except urllib.error.HTTPError as e:
-            if e.code != 429 or turn == 3: raise
+            if e.code != 429 and e.code < 500 or turn == 3: raise   # 5xx: máy chấm trục trặc tạm thời
             wait = e.headers.get("Retry-After", ""); resume_at = time.time() + (int(wait) if wait.isdigit() else 15)
         except OSError:
             if turn == 3: raise

@@ -1,0 +1,226 @@
+=== sl-predict-order
+level: 1
+time: 8
+title.vi: Tạo lúc nào, hủy lúc nào
+title.en: Created when, destroyed when
+--- desc.vi
+Viết ra những gì chương trình in, đúng thứ tự. Mỗi object in một chữ khi tạo và chữ đó kèm dấu `~` khi hủy.
+--- desc.en
+Write down what the program prints, in order. Each object prints a letter when created and the letter with `~` when destroyed.
+--- code
+#include <iostream>
+
+struct Noisy {
+    char c;
+    explicit Noisy(char x) : c(x) { std::cout << c << " "; }
+    ~Noisy() { std::cout << "~" << c << " "; }
+};
+
+Noisy global('G');
+
+void f() {
+    static Noisy s('S');
+    Noisy local('L');
+}
+
+int main() {
+    std::cout << "main ";
+    f();
+    f();
+    std::cout << "end ";
+}
+--- expected
+G main S L ~L L ~L end ~S ~G
+--- hints.vi
+- Biến toàn cục được tạo trước `main`.
+- `s` chỉ được tạo ở lần gọi `f` đầu tiên.
+- Object static bị hủy sau khi `main` kết thúc, ngược thứ tự tạo.
+--- hints.en
+- Globals are created before `main`.
+- `s` is created only on the first call to `f`.
+- Static objects are destroyed after `main` ends, in reverse order of creation.
+--- explain.vi
+Nếu `f` không bao giờ được gọi thì `S` không được tạo và cũng không bị hủy. Đó là lý do static cục bộ giải quyết được vấn đề thứ tự khởi tạo: nó có mặt đúng lúc cần.
+--- explain.en
+If `f` were never called, `S` would be neither created nor destroyed. That is why a local static solves the initialization order problem: it exists exactly when it is needed.
+
+=== sl-fix-registry
+level: 3
+time: 12
+title.vi: Dùng trước khi được tạo
+title.en: Used before it exists
+--- desc.vi
+Các `Plugin` toàn cục tự đăng ký tên vào `registry`. Nhưng `registry` được khởi tạo **sau** chúng, nên việc đăng ký ghi vào một object chưa tồn tại.
+
+Đổi `registry` thành **hàm** `registry()` trả về tham chiếu tới danh sách, sao cho nó luôn có mặt khi cần. Đừng đổi thứ tự khai báo: trong dự án thật chúng nằm ở các file khác nhau.
+--- desc.en
+Global `Plugin`s register their names in `registry`. But `registry` is initialized **after** them, so registration writes into an object that does not exist yet.
+
+Turn `registry` into a **function** `registry()` that returns a reference to the list, so that it always exists when needed. Do not reorder the declarations: in a real project they are in different files.
+--- starter
+#include <iostream>
+#include <string>
+#include <vector>
+
+extern std::vector<std::string> storage;
+std::vector<std::string>& registry() { return storage; }
+
+struct Plugin {
+    explicit Plugin(const std::string& name) { registry().push_back(name); }
+};
+
+Plugin audio("audio");
+Plugin video("video");
+
+std::vector<std::string> makeStorage() {
+    std::vector<std::string> v;
+    v.reserve(16);
+    return v;
+}
+std::vector<std::string> storage = makeStorage();     // khởi tạo sau hai plugin / initialized after the two plugins
+
+int main() {
+    std::cout << registry().size() << "\n";    // 2
+}
+--- solution
+#include <iostream>
+#include <string>
+#include <vector>
+
+std::vector<std::string>& registry() {
+    static std::vector<std::string> storage;    // tạo ở lần gọi đầu tiên / created on the first call
+    return storage;
+}
+
+struct Plugin {
+    explicit Plugin(const std::string& name) { registry().push_back(name); }
+};
+
+Plugin audio("audio");
+Plugin video("video");
+
+int main() {
+    std::cout << registry().size() << "\n";    // 2
+}
+--- wrong
+#include <string>
+#include <vector>
+std::vector<std::string>& registry() {
+    static std::vector<std::string> storage;
+    storage.clear();
+    return storage;
+}
+struct Plugin { explicit Plugin(const std::string& name) { registry().push_back(name); } };
+Plugin audio("audio");
+Plugin video("video");
+--- tests
+TEST("Hai plugin đã đăng ký|Both plugins registered") { CHECK_EQ(registry().size(), 2u); }
+TEST("Đúng tên và thứ tự|Right names and order") { CHECK_EQ(registry().size(), 2u); CHECK_EQ(registry()[0], "audio"); CHECK_EQ(registry()[1], "video"); }
+HIDDEN("Plugin tạo sau cũng vào cùng danh sách|Later plugins join the same list") { Plugin p("net"); CHECK_EQ(registry().size(), 3u); CHECK_EQ(registry().back(), "net"); }
+HIDDEN("Luôn là cùng một object|Always the same object") { CHECK(&registry() == &registry()); }
+--- hints.vi
+- Biến static cục bộ được tạo khi nào?
+- Hàm phải trả về tham chiếu (`&`), nếu không mỗi lần gọi là một bản copy.
+- Đặt vector vào trong hàm, thêm `static`, rồi bỏ biến toàn cục.
+--- hints.en
+- When is a local static created?
+- The function must return a reference (`&`), otherwise every call makes a copy.
+- Move the vector into the function, add `static`, and drop the global.
+--- explain.vi
+Đây là cách chữa chuẩn cho *static initialization order fiasco*. Các framework test và hệ thống plugin tự đăng ký đều làm như vậy.
+--- explain.en
+This is the standard cure for the *static initialization order fiasco*. Test frameworks and self-registering plugin systems work this way.
+
+=== sl-write-counter
+level: 4
+time: 15
+title.vi: Đếm object còn sống
+title.en: Count live objects
+--- desc.vi
+Viết class `Tracked` có:
+
+- `id()`: số thứ tự duy nhất, bắt đầu từ 1. Bản copy và bản move có `id` **mới**. Gán không đổi `id`.
+- `Tracked::alive()`: số object đang sống.
+- `Tracked::created()`: tổng số object đã được tạo.
+--- desc.en
+Write a class `Tracked` with:
+
+- `id()`: a unique number starting at 1. Copies and moved-to objects get a **new** `id`. Assignment does not change it.
+- `Tracked::alive()`: how many objects are alive.
+- `Tracked::created()`: how many objects have been created in total.
+--- starter
+#include <iostream>
+
+class Tracked {
+public:
+    int id() const { return 0; }
+    static int alive() { return 0; }
+    static int created() { return 0; }
+    // viết ở đây / write here
+};
+
+int main() {
+    Tracked a, b;
+    std::cout << b.id() << " " << Tracked::alive() << "\n";    // 2 2
+}
+--- solution
+#include <iostream>
+
+class Tracked {
+public:
+    Tracked() : id_(++created_) { ++alive_; }
+    Tracked(const Tracked&) : Tracked() {}              // dùng cho cả move / also used for moves
+    Tracked& operator=(const Tracked&) { return *this; }
+    ~Tracked() { --alive_; }
+
+    int id() const { return id_; }
+    static int alive() { return alive_; }
+    static int created() { return created_; }
+
+private:
+    inline static int created_ = 0;
+    inline static int alive_ = 0;
+    int id_;
+};
+
+int main() {
+    Tracked a, b;
+    std::cout << b.id() << " " << Tracked::alive() << "\n";    // 2 2
+}
+--- wrong
+class Tracked {
+public:
+    Tracked() : id_(++created_) { ++alive_; }
+    ~Tracked() { --alive_; }
+    int id() const { return id_; }
+    static int alive() { return alive_; }
+    static int created() { return created_; }
+private:
+    inline static int created_ = 0;
+    inline static int alive_ = 0;
+    int id_;
+};
+--- tests
+#include <utility>
+#include <vector>
+TEST("Id tăng dần|Increasing ids") { Tracked a, b; CHECK_EQ(a.id(), 1); CHECK_EQ(b.id(), 2); }
+TEST("Hết khối thì giảm|Drops when the block ends") { Tracked a; { Tracked b; CHECK_EQ(Tracked::alive(), 2); } CHECK_EQ(Tracked::alive(), 1); CHECK_EQ(Tracked::created(), 2); }
+HIDDEN("Bản copy và move|Copies and moves") { Tracked a; Tracked b = a; Tracked c = std::move(a); CHECK_EQ(b.id(), 2); CHECK_EQ(c.id(), 3); CHECK_EQ(Tracked::alive(), 3); }
+HIDDEN("Gán giữ nguyên id|Assignment keeps the id") { Tracked a, b; b = a; CHECK_EQ(b.id(), 2); CHECK_EQ(Tracked::alive(), 2); }
+HIDDEN("Trong vector|Inside a vector") { { std::vector<Tracked> v(5); v.reserve(100); CHECK_EQ(Tracked::alive(), 5); } CHECK_EQ(Tracked::alive(), 0); }
+--- hints.vi
+- Hai bộ đếm thuộc về class: `inline static int`. Còn `id_` thuộc về từng object.
+- Copy constructor tự sinh không chạy constructor của bạn, nên bộ đếm bị lệch.
+- Copy constructor gọi lại constructor mặc định: `Tracked(const Tracked&) : Tracked() {}`.
+--- hints.en
+- The two counters belong to the class: `inline static int`. `id_` belongs to each object.
+- The generated copy constructor does not run your constructor, so the counter goes wrong.
+- Let the copy constructor delegate: `Tracked(const Tracked&) : Tracked() {}`.
+--- explain.vi
+Quên copy constructor là lỗi hay gặp nhất: số đang sống sẽ xuống **âm**. Khi có copy constructor do bạn viết, move constructor không tự sinh, nên move cũng gọi vào nó.
+
+Muốn dùng với nhiều thread thì hai bộ đếm phải là `std::atomic<int>`.
+--- explain.en
+Forgetting the copy constructor is the most common bug: the live count goes **negative**. Once you write a copy constructor, no move constructor is generated, so moves call it too.
+
+To use it with several threads, both counters must be `std::atomic<int>`.

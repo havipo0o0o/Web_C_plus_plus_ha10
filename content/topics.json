@@ -9,25 +9,29 @@
      "id": "build-link",
      "vi": "Quá trình biên dịch và link",
      "en": "Compiling and linking",
-     "tags": "preprocessor linker symbol odr undefined reference header include guard"
+     "tags": "preprocessor linker symbol odr undefined reference header include guard",
+     "ready": true
     },
     {
      "id": "macro-inline-constexpr",
      "vi": "Macro, inline, const, constexpr",
      "en": "Macros, inline, const, constexpr",
-     "tags": "define consteval"
+     "tags": "define consteval",
+     "ready": true
     },
     {
      "id": "integers-ub",
      "vi": "Kiểu số, ép kiểu ngầm và UB",
      "en": "Integers, conversions and UB",
-     "tags": "overflow unsigned signed undefined behavior enum class"
+     "tags": "overflow unsigned signed undefined behavior enum class",
+     "ready": true
     },
     {
      "id": "static-linkage",
      "vi": "static, extern và linkage",
      "en": "static, extern and linkage",
-     "tags": "storage duration global"
+     "tags": "storage duration global",
+     "ready": true
     }
    ]
   },

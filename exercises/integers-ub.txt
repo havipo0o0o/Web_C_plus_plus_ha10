@@ -1,0 +1,214 @@
+=== iu-predict-convert
+level: 1
+time: 8
+title.vi: Ngầm đổi kiểu
+title.en: Implicit conversions
+--- desc.vi
+Viết ra những gì chương trình in. Chú ý kiểu dùng để tính ở từng dòng.
+--- desc.en
+Write down what the program prints. Watch which type each line computes in.
+--- code
+#include <cstdint>
+#include <iostream>
+
+int main() {
+    std::uint8_t a = 250;
+    a += 10;
+    std::cout << static_cast<int>(a) << "\n";
+
+    std::int8_t b = -1;
+    std::cout << static_cast<int>(static_cast<std::uint8_t>(b)) << "\n";
+
+    unsigned u = 0;
+    std::cout << (u - 1 > 100) << "\n";
+
+    std::cout << 7 / 2 * 2.0 << " " << 7 / 2.0 * 2 << "\n";
+    std::cout << -8 % 3 << "\n";
+}
+--- expected
+4
+255
+1
+6 7
+-2
+--- hints.vi
+- 260 không vừa trong 8 bit: còn lại 260 - 256.
+- `u - 1` tính bằng unsigned nên quay vòng thành số rất lớn.
+- `7 / 2` là chia số nguyên, tính trước khi nhân với `2.0`.
+--- hints.en
+- 260 does not fit in 8 bits: 260 - 256 is left.
+- `u - 1` is computed as unsigned, so it wraps to a huge number.
+- `7 / 2` is integer division, done before multiplying by `2.0`.
+--- explain.vi
+Phép chia số nguyên cắt về phía 0, nên phần dư mang dấu của số bị chia: `-8 = 3 * (-2) + (-2)`. Muốn phần dư luôn không âm: `((x % n) + n) % n`.
+--- explain.en
+Integer division truncates toward zero, so the remainder takes the sign of the dividend: `-8 = 3 * (-2) + (-2)`. For a remainder that is never negative use `((x % n) + n) % n`.
+
+=== iu-fix-overflow
+level: 3
+time: 12
+title.vi: Ba hàm bị tràn số
+title.en: Three functions that overflow
+--- desc.vi
+Sửa ba hàm sao cho đúng với mọi `int`, kể cả giá trị rất lớn, và không có UB:
+
+- `area(w, h)`: tích, trả về `long long`.
+- `average(a, b)`: trung bình cộng, làm tròn về phía 0.
+- `lastNegative(v)`: chỉ số của số âm cuối cùng, không có thì -1.
+--- desc.en
+Fix the three functions so they are right for every `int`, including very large values, without UB:
+
+- `area(w, h)`: the product, as a `long long`.
+- `average(a, b)`: the mean, rounded toward zero.
+- `lastNegative(v)`: the index of the last negative number, or -1.
+--- starter
+#include <iostream>
+#include <vector>
+
+long long area(int w, int h) { return w * h; }
+
+int average(int a, int b) { return (a + b) / 2; }
+
+int lastNegative(const std::vector<int>& v) {
+    for (unsigned i = static_cast<unsigned>(v.size()) - 1; i > 0; --i)
+        if (v[i] < 0) return static_cast<int>(i);
+    return -1;
+}
+
+int main() {
+    std::cout << area(100000, 100000) << "\n";    // 10000000000
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+long long area(int w, int h) { return 1LL * w * h; }          // đổi kiểu trước khi nhân / convert before multiplying
+
+int average(int a, int b) { return static_cast<int>((0LL + a + b) / 2); }
+
+int lastNegative(const std::vector<int>& v) {
+    for (std::size_t i = v.size(); i-- > 0;)                  // so sánh rồi mới trừ / compare, then decrement
+        if (v[i] < 0) return static_cast<int>(i);
+    return -1;
+}
+
+int main() {
+    std::cout << area(100000, 100000) << "\n";    // 10000000000
+}
+--- wrong
+#include <vector>
+long long area(int w, int h) { return 1LL * w * h; }
+int average(int a, int b) { return a + (b - a) / 2; }
+int lastNegative(const std::vector<int>& v) { for (std::size_t i = v.size(); i-- > 0;) if (v[i] < 0) return static_cast<int>(i); return -1; }
+--- tests
+#include <climits>
+TEST("Giá trị nhỏ|Small values") { CHECK_EQ(area(3, 4), 12); CHECK_EQ(average(2, 6), 4); CHECK_EQ(lastNegative({1, -2, 3}), 1); }
+TEST("Tích lớn|A large product") { CHECK_EQ(area(100000, 100000), 10000000000LL); }
+HIDDEN("Trung bình của hai số lớn|Mean of two large numbers") { CHECK_EQ(average(INT_MAX, INT_MAX - 2), INT_MAX - 1); CHECK_EQ(average(INT_MIN, INT_MAX), 0); }
+HIDDEN("Trung bình số âm|Mean of negative numbers") { CHECK_EQ(average(-3, 0), -1); }
+HIDDEN("Phần tử đầu và mảng rỗng|First element and empty input") { CHECK_EQ(lastNegative({-1, 2}), 0); CHECK_EQ(lastNegative({}), -1); CHECK_EQ(lastNegative({-5}), 0); }
+--- hints.vi
+- Kiểu của phép nhân do hai toán hạng quyết định, không phải do kiểu trả về.
+- `a + (b - a) / 2` vẫn tràn khi `a` rất âm và `b` rất lớn. Tính bằng kiểu rộng hơn.
+- Vòng lặp lùi an toàn: `for (size_t i = n; i-- > 0;)`.
+--- hints.en
+- The type of a multiplication comes from its operands, not from the return type.
+- `a + (b - a) / 2` still overflows when `a` is very negative and `b` very large. Use a wider type.
+- A safe countdown: `for (size_t i = n; i-- > 0;)`.
+--- explain.vi
+Công thức `a + (b - a) / 2` chỉ an toàn khi `0 <= a <= b`, như trong tìm nhị phân. C++20 có `std::midpoint` xử lý mọi trường hợp, nhưng làm tròn về phía `a`.
+--- explain.en
+The formula `a + (b - a) / 2` is only safe when `0 <= a <= b`, as in binary search. C++20's `std::midpoint` handles every case, but rounds toward `a`.
+
+=== iu-write-parse
+level: 4
+time: 20
+title.vi: Đổi chuỗi thành số, chặn tràn
+title.en: Parse an integer, clamping overflow
+--- desc.vi
+Viết `parseInt(s)` giống `atoi`:
+
+- bỏ dấu cách ở đầu, nhận một dấu `+` hoặc `-`;
+- đọc các chữ số, dừng ở ký tự đầu tiên không phải chữ số;
+- không có chữ số nào thì trả 0;
+- vượt miền `int` thì trả `INT_MAX` hoặc `INT_MIN`.
+
+Chỉ dùng `int`, không dùng `long long` hay hàm có sẵn.
+--- desc.en
+Write `parseInt(s)`, similar to `atoi`:
+
+- skip leading spaces and accept one `+` or `-`;
+- read digits and stop at the first non-digit;
+- return 0 if there are no digits;
+- if it is out of range for `int`, return `INT_MAX` or `INT_MIN`.
+
+Use only `int`: no `long long` and no library conversion.
+--- starter
+#include <climits>
+#include <iostream>
+#include <string>
+
+int parseInt(const std::string& s) {
+    // viết ở đây / write here
+    return static_cast<int>(s.size() * 0);
+}
+
+int main() {
+    std::cout << parseInt("  -42abc") << "\n";    // -42
+}
+--- solution
+#include <climits>
+#include <iostream>
+#include <string>
+
+int parseInt(const std::string& s) {
+    std::size_t i = 0;
+    while (i < s.size() && s[i] == ' ') ++i;
+
+    bool negative = false;
+    if (i < s.size() && (s[i] == '+' || s[i] == '-')) negative = s[i++] == '-';
+
+    int value = 0;                                            // luôn giữ số âm: miền âm rộng hơn một / kept negative: that side is one larger
+    for (; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) {
+        int d = s[i] - '0';
+        if (value < (INT_MIN + d) / 10) return negative ? INT_MIN : INT_MAX;   // kiểm tra trước khi tính / check before computing
+        value = value * 10 - d;
+    }
+    if (negative) return value;
+    return value == INT_MIN ? INT_MAX : -value;
+}
+
+int main() {
+    std::cout << parseInt("  -42abc") << "\n";    // -42
+}
+--- wrong
+#include <climits>
+#include <string>
+int parseInt(const std::string& s) {
+    std::size_t i = 0;
+    while (i < s.size() && s[i] == ' ') ++i;
+    bool neg = false;
+    if (i < s.size() && (s[i] == '+' || s[i] == '-')) neg = s[i++] == '-';
+    unsigned v = 0;
+    for (; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) v = v * 10 + static_cast<unsigned>(s[i] - '0');
+    if (v > static_cast<unsigned>(INT_MAX)) return neg ? INT_MIN : INT_MAX;
+    return neg ? -static_cast<int>(v) : static_cast<int>(v);
+}
+--- tests
+TEST("Ví dụ trong đề|Example from the task") { CHECK_EQ(parseInt("  -42abc"), -42); CHECK_EQ(parseInt("+7"), 7); CHECK_EQ(parseInt("0012"), 12); }
+TEST("Không có chữ số|No digits") { CHECK_EQ(parseInt(""), 0); CHECK_EQ(parseInt("abc"), 0); CHECK_EQ(parseInt("+-3"), 0); CHECK_EQ(parseInt("-"), 0); }
+HIDDEN("Đúng ở hai đầu miền|Right at both ends of the range") { CHECK_EQ(parseInt("2147483647"), INT_MAX); CHECK_EQ(parseInt("-2147483648"), INT_MIN); CHECK_EQ(parseInt("-2147483647"), -2147483647); }
+HIDDEN("Vượt một đơn vị|One past the range") { CHECK_EQ(parseInt("2147483648"), INT_MAX); CHECK_EQ(parseInt("-2147483649"), INT_MIN); }
+HIDDEN("Vượt rất xa|Far out of range") { CHECK_EQ(parseInt("4294967301"), INT_MAX); CHECK_EQ(parseInt("-99999999999999999999"), INT_MIN); }
+--- hints.vi
+- Trước khi làm `value * 10 + d`, kiểm tra `value > (INT_MAX - d) / 10`.
+- Tránh dùng unsigned rồi so sánh sau: số quá lớn quay vòng về số nhỏ và lọt qua.
+- `INT_MIN` không có số đối trong `int`. Cộng dồn theo phía âm thì không cần xử lý riêng.
+--- hints.en
+- Before `value * 10 + d`, check `value > (INT_MAX - d) / 10`.
+- Do not compute in unsigned and compare afterwards: a huge number wraps to a small one and slips through.
+- `INT_MIN` has no positive counterpart in `int`. Accumulating on the negative side avoids a special case.
+--- explain.vi
+Điểm interviewer nhìn: bạn có kiểm tra **trước** khi tính không, và có nghĩ tới `INT_MIN` không. Trong code thật dùng `std::from_chars`: nhanh, không cấp phát, và báo tràn rõ ràng.
+--- explain.en
+What the interviewer watches: do you check **before** computing, and do you think of `INT_MIN`? In real code use `std::from_chars`: it is fast, does not allocate and reports overflow clearly.

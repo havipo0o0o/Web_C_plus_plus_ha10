@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 270">
+<text x="14" y="22" class="h">Macro</text>
+<g class="data"><rect class="box" x="14" y="32" width="150" height="34"/><text x="89" y="54" class="m mid">MAX(i++, 3)</text></g>
+<g data-from="2"><g class="gray"><path class="arr" d="M89 66v16"/><path class="tip" d="M89 91l-5-10h10z"/></g><text x="104" y="84" class="d" data-en="text pasted before compiling">chép chữ, trước khi biên dịch</text><g class="red"><rect class="box" x="14" y="92" width="372" height="34"/><text x="200" y="114" class="m mid">((i++) &gt; (3) ? (i++) : (3))</text></g></g>
+<g data-from="3"><text x="14" y="146" class="m">i = 5 → 7</text><text x="110" y="146" class="d" data-en="i++ ran twice, the result is 6">i++ chạy hai lần, kết quả là 6</text></g>
+<g data-from="4"><text x="14" y="180" class="h" data-en="Function">Hàm</text><g class="heap"><rect class="box" x="14" y="190" width="150" height="34"/><text x="89" y="212" class="m mid">max(i++, 3)</text><rect class="box" x="222" y="190" width="164" height="34"/><text x="304" y="212" class="m mid">a = 5, b = 3</text></g><g class="gray"><path class="arr" d="M164 207h46"/><path class="tip" d="M221 207l-11-5v10z"/></g><text x="14" y="246" class="m">i = 5 → 6</text><text x="110" y="246" class="d" data-en="computed once, the result is 5">tính một lần, kết quả là 5</text></g>
+</svg>
