@@ -34,7 +34,7 @@ const T = {
   keyLabel: ["DeepSeek API key, hoặc mã code nếu bạn có", "DeepSeek API key, or your access code if you have one"], keyRemember: ["Nhớ trên máy này (đừng chọn nếu dùng chung máy)", "Remember on this device (not on a shared computer)"], keySave: ["Lưu", "Save"], keyGet: ["Lấy key ở DeepSeek", "Get a key from DeepSeek"], keyClear: ["Xóa key", "Remove key"],
   keyHave: ["Đã có key.", "Key saved."], keyKept: ["Key được nhớ trên máy này.", "It is remembered on this device."], keyTab: ["Key sẽ mất khi bạn đóng tab.", "It is forgotten when you close this tab."],
   keyNote: ["Key chỉ được gửi tới api.deepseek.com, cùng câu hỏi, câu trả lời, code và phần bài liên quan. Phí tính vào tài khoản DeepSeek của key.", "The key is sent only to api.deepseek.com, with your questions, answers, code and the related lesson text. Usage is billed to the DeepSeek account of that key."],
-  ai_key: ["Cần DeepSeek API key hợp lệ. Hãy nhập lại key, hoặc chọn Tự chấm.", "A valid DeepSeek API key is needed. Enter it again, or choose Self-grade."],
+  ai_key: ["Cần DeepSeek API key hợp lệ. Hãy kiểm tra lại key.", "A valid DeepSeek API key is needed. Please check your key."],
   ai_money: ["Tài khoản DeepSeek đã hết tiền. Nạp thêm trên trang DeepSeek rồi thử lại.", "Your DeepSeek account is out of credit. Top up on the DeepSeek site, then try again."],
   ai_busy: ["DeepSeek đang giới hạn số lần gọi. Chờ khoảng một phút rồi thử lại.", "DeepSeek is rate-limiting requests. Wait about a minute, then try again."],
   ai_server: ["DeepSeek đang gặp lỗi. Thử lại sau ít phút.", "DeepSeek is having problems. Try again in a few minutes."],

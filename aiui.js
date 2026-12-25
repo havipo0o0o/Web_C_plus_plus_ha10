@@ -33,6 +33,8 @@ document.addEventListener("click", async ev => {
   document.dispatchEvent(new CustomEvent("ai-ready"));
 });
 
+// Lỗi do key thì cho sửa key ngay tại chỗ
+export const failHtml = e => `<p class="fail-box">${errText(e)}</p>${e?.kind === "key" && AI.ready() ? keyPanel() : ""}`;
 export const canSay = "speechSynthesis" in window;
 // talk: có nút nghe (chỉ trang phỏng vấn mới xử lý nút này)
 export const reviewHtml = (r, en, talk) => `<div class="rv"><div class="rv-h">${badge(r.score)}<span>${t(r.score >= 7 ? "rvPass" : r.score >= 5 ? "rvNear" : "rvFail")}</span></div>

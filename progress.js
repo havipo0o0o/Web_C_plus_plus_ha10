@@ -4,7 +4,7 @@ import { t, lang } from "./i18n.js";
 import * as AI from "./ai.js";
 import * as St from "./store.js";
 import { UPLOAD } from "./config.js";
-import { safe, safeIn, ul, errText, linkText, keyPanel, when } from "./aiui.js";
+import { safe, safeIn, ul, failHtml, linkText, keyPanel, when } from "./aiui.js";
 import { provide } from "./tutor.js";
 
 const { P } = St, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -40,7 +40,7 @@ async function draw() {
   <h2>${t("redo")}</h2>${worst.length ? `<ul class="weak">${worst.map(d => `<li><a href="${C.url("l", d.id)}">${esc(nm[d.id])}</a><span class="dim">${esc(why(d))}</span>${d.weakQ.length ? `<ul>${d.weakQ.slice(0, 3).map(q => linkQ(d.id, q.id, qText(d.id, q.id) || q.id)).join("")}</ul>` : ""}${d.stuck.length ? `<ul>${d.stuck.slice(0, 2).map(e => `<li><a href="${C.url("code", d.id, e.id)}">${esc(e["title." + lang()])}</a></li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : `<p>${t("redoNone")}</p>`}
   ${fresh.length ? `<h2>${t("newNext")}</h2><ul class="weak">${fresh.map(d => `<li><a href="${C.url("l", d.id)}">${esc(nm[d.id])}</a></li>`).join("")}</ul>` : ""}
   <h2>${t("advH")}</h2><div id="adv">${plan ? `<p class="dim small">${when(plan.t)}</p>${safe(plan.sum)}${plan.redo.length ? `<h3>${t("sumWeak")}</h3><ul class="weak">${plan.redo.map(x => `<li><a href="${C.url("l", x.topic, "s" + x.part)}">${esc(nm[x.topic])}: ${esc(L[x.topic].parts[x.part].head.replace(/^\d+\.\s*/, ""))}</a><span>${safeIn(x.why)}</span>${x.ids.length ? `<ul>${x.ids.filter(i => qText(x.topic, i)).map(i => linkQ(x.topic, i, qText(x.topic, i))).join("")}</ul>` : ""}</li>`).join("")}</ul>` : ""}${plan.next.length ? `<h3>${t("sumPlan")}</h3>${ul(plan.next)}` : ""}` : `<p>${t("advSub")}</p>`}</div>
-  ${err ? `<p class="fail-box">${errText(err)}</p>` : ""}${AI.ready() ? "" : keyPanel()}<div class="row"><button class="go" data-me="advise" ${waiting ? "disabled" : ""}>${t(waiting ? "mkGrading" : plan ? "advAgain" : "advBtn")}</button>${AI.ready() ? `<button data-ask="me">${t("askAi")}</button>` : ""}<span class="dim small">${t("sumAskNote")}</span></div>
+  ${err ? failHtml(err) : ""}${AI.ready() ? "" : keyPanel()}<div class="row"><button class="go" data-me="advise" ${waiting ? "disabled" : ""}>${t(waiting ? "mkGrading" : plan ? "advAgain" : "advBtn")}</button>${AI.ready() ? `<button data-ask="me">${t("askAi")}</button>` : ""}<span class="dim small">${t("sumAskNote")}</span></div>
   <h2>${t("byTopic")}</h2><div class="scroll" tabindex="0"><table class="tp"><thead><tr><th>${t("filterTopic")}</th><th>${t("tpRead")}</th><th>${t("stSure")}</th><th>${t("stAvg")}</th><th>${t("stEx")}</th></tr></thead><tbody>${D.map(d => `<tr class="${d.used ? "" : "dim"}"><td><a href="${C.url("l", d.id)}">${esc(nm[d.id])}</a></td><td>${d.read ? "✓" : "–"}</td><td>${d.sure}/${d.q.length}</td><td>${d.avg ?? "–"}</td><td>${d.ok}/${d.e.length}</td></tr>`).join("")}</tbody></table></div>
   <h2 id="sync">${t("syncH")}</h2>${syncBox()}`;
   provide("me", () => ({ id: "me", topic: "", title: t("me"), quick: ["qkToday", "qkWeak", "qkReady"], text: `The learner's progress log. Topics in the site: ${D.map(d => nm[d.id]).join(", ")}.\n\n${JSON.stringify(rows(D, {})).slice(0, 11000)}\n${plan ? `\nLast advice given: ${plan.sum}` : ""}` }));
@@ -98,5 +98,5 @@ document.addEventListener("change", async e => {
   if (e.target.id !== "pfile" || !e.target.files[0]) return;
   try { St.importText(await e.target.files[0].text()); await draw(); msg("filemsg", t("fileOk")); } catch { msg("filemsg", t("fileBad")); }
 });
-document.addEventListener("ai-ready", () => { if (root?.isConnected) draw(); });
+document.addEventListener("ai-ready", () => { err = null; if (root?.isConnected) draw(); });
 St.onChange(changed => { if (!root?.isConnected) return; const l = $("#syncline"); if (l) l.textContent = syncLine(); if (changed && !$("input:focus", root) && !waiting) draw(); });

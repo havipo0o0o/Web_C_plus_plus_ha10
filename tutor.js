@@ -3,7 +3,7 @@ import { esc } from "./util.js";
 import { t, lang } from "./i18n.js";
 import * as AI from "./ai.js";
 import * as St from "./store.js";
-import { safe, errText, keyPanel } from "./aiui.js";
+import { safe, failHtml, keyPanel } from "./aiui.js";
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const box = document.createElement("aside"); box.id = "tutor"; box.hidden = true; box.setAttribute("role", "dialog"); document.body.append(box);
@@ -47,7 +47,7 @@ function draw() {
   box.innerHTML = `<div class="tt-h"><div><b>${t("askAi")}</b><p class="dim small">${t("askAbout")}: ${esc(now.title)}</p></div><button data-tt="close" class="ico" aria-label="${t("close")}">✕</button></div>
   <div class="tt-b" aria-live="polite">${AI.ready() ? "" : `<p>${t("askNeed")}</p>${keyPanel()}`}${now.pick ? `<blockquote>${esc(now.pick.slice(0, 300))}${now.pick.length > 300 ? "…" : ""}</blockquote>` : ""}
     ${T.map(m => m.role === "user" ? `<div class="me">${esc(m.content)}</div>` : `<div class="ai">${safe(m.content)}</div>`).join("")}
-    ${now.wait ? `<p class="dim wait">${t("askWait")}</p>` : ""}${now.err ? `<p class="fail-box">${errText(now.err)}</p><button data-tt="again">${t("mkRetry")}</button>` : ""}
+    ${now.wait ? `<p class="dim wait">${t("askWait")}</p>` : ""}${now.err ? `${failHtml(now.err)}<button data-tt="again">${t("mkRetry")}</button>` : ""}
     ${!T.length && AI.ready() ? `<div class="qk">${now.quick.map(k => `<button data-tt="quick">${t(k)}</button>`).join("")}</div>` : ""}</div>
   <form class="tt-f"><textarea rows="2" aria-label="${t("askPh")}" placeholder="${t("askPh")}">${esc(now.draft || "")}</textarea><button class="go" ${now.wait ? "disabled" : ""}>${t("send")}</button></form>`;
   const b = $(".tt-b", box); const last = $$(".me", b).at(-1); b.scrollTop = last ? last.offsetTop - 12 : 0;
@@ -62,14 +62,14 @@ async function answer() {
 function send(s) {
   s = s.trim(); if (!s || now.wait) return;
   if (!AI.ready()) return $(".keyin", box)?.focus();
-  const T = talk(); if (now.err && T.at(-1)?.role === "user") T.pop();
+  const T = talk(); if (T.at(-1)?.role === "user") T.pop();      // câu trước chưa được trả lời thì thay bằng câu này
   T.push({ role: "user", content: s }); St.addAsk(now.topic, s); now.draft = ""; answer(); $("textarea", box).value = "";
 }
 box.addEventListener("submit", e => { e.preventDefault(); send($("textarea", box).value); });
 box.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target.matches("textarea") && matchMedia("(pointer:fine)").matches) { e.preventDefault(); send(e.target.value); } });
 box.addEventListener("click", e => { const b = e.target.closest("[data-tt]"); if (!b) return; ({ close, again: answer, quick: () => send(b.textContent) })[b.dataset.tt](); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
-document.addEventListener("ai-ready", () => { if (now) { now.draft = $("textarea", box).value; draw(); } });
+document.addEventListener("ai-ready", () => { if (now) { now.err = null; now.draft = $("textarea", box).value; draw(); } });
 document.addEventListener("click", e => { const b = e.target.closest("[data-ask]"); if (!b) return; const c = context(b); if (c) show(c, b); });
 
 /* ── Bôi đen đoạn nào hỏi đoạn đó ── */

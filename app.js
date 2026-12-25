@@ -7,7 +7,7 @@ import * as AI from "./ai.js";
 import * as St from "./store.js";
 import * as Me from "./progress.js";
 import * as Tutor from "./tutor.js";
-import { safeIn, errText, keyPanel, reviewHtml, analysisHtml, badge } from "./aiui.js";
+import { safeIn, failHtml, keyPanel, reviewHtml, analysisHtml } from "./aiui.js";
 
 const app = document.getElementById("app"), top = document.getElementById("top");
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -160,7 +160,7 @@ function mount(e, hints) {
       if (!AI.ready()) return out.innerHTML = `<div class="call"><b>${t("aiNeed")}</b></div>${keyPanel()}`;
       b.disabled = true; out.innerHTML = `<p class="dim wait">${t("mkGrading")}</p>`;
       try { const r = await AI.analysis(e, an(), ed?.value || "", !!mine().ok, lang()); store({ an: { ...an(), r, t: Date.now() } }, true); out.innerHTML = analysisHtml(r); }
-      catch (x) { out.innerHTML = `<p class="fail-box">${errText(x)}</p>`; }
+      catch (x) { out.innerHTML = failHtml(x); }
       b.disabled = false;
     },
     toan: () => { tab("problem"); $("#an").scrollIntoView(); $("[data-an=idea]").focus({ preventScroll: true }); },
@@ -215,7 +215,7 @@ const acts = {
     try {
       const r = await AI.review(q, (await lesson(here.id, "en")).title, s, { ans: l, out: l }); St.addGrade(id, r); if (!card.isConnected) return;
       card.classList.remove("trying"); box.innerHTML = `${tryBtn(id)}<p class="yours">${esc(s)}</p>${reviewHtml(r, l === "en")}${r.followup ? `<details class="fu"><summary>${t("follow")}: ${safeIn(r.followup.q)}</summary>${safeIn(r.followup.a)}</details>` : ""}`; $(".mark", card).innerHTML = marks(id);
-    } catch (e) { b.disabled = false; out.innerHTML = `<p class="fail-box">${errText(e)}</p>`; }
+    } catch (e) { b.disabled = false; out.innerHTML = failHtml(e); }
   },
   dual: b => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); $$(".other").forEach(e => e.hidden = !on); if (on && !$(".q[open]")) $(".q").open = true; },
   open: b => { const on = b.dataset.on !== "1"; b.dataset.on = on ? "1" : ""; b.textContent = t(on ? "closeAll" : "openAll"); $$(".q").forEach(d => d.open = on); },
