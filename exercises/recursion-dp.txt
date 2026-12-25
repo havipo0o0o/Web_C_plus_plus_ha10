@@ -1,0 +1,382 @@
+=== dp-write-stairs
+level: 4
+time: 10
+title.vi: Leo cầu thang
+title.en: Climbing stairs
+--- desc.vi
+Mỗi bước bạn leo 1 hoặc 2 bậc. Viết `climb(n)` trả về số cách khác nhau để leo đúng `n` bậc, với `1 ≤ n ≤ 90`.
+
+Yêu cầu O(n) thời gian và O(1) bộ nhớ.
+--- desc.en
+Each move climbs 1 or 2 stairs. Write `climb(n)`, which returns the number of different ways to climb exactly `n` stairs, for `1 ≤ n ≤ 90`.
+
+It must take O(n) time and O(1) memory.
+--- starter
+#include <iostream>
+
+long long climb(int n) {
+    // viết ở đây / write here
+    return 0;
+}
+
+int main() {
+    std::cout << climb(5) << "\n";   // 8
+}
+--- solution
+#include <iostream>
+
+long long climb(int n) {
+    long long prev = 1, cur = 1;          // số cách cho bậc 0 và bậc 1 / ways for stairs 0 and 1
+    for (int i = 2; i <= n; ++i) {
+        long long next = prev + cur;
+        prev = cur;
+        cur = next;
+    }
+    return cur;
+}
+
+int main() {
+    std::cout << climb(5) << "\n";   // 8
+}
+--- wrong
+long long climb(int n) { return n <= 2 ? n : climb(n - 1) + climb(n - 2); }
+--- tests
+TEST("Các giá trị nhỏ|Small values") { CHECK_EQ(climb(1), 1); CHECK_EQ(climb(2), 2); CHECK_EQ(climb(3), 3); CHECK_EQ(climb(5), 8); }
+HIDDEN("n = 45 phải nhanh|n = 45 must be fast") { CHECK_EQ(climb(45), 1836311903LL); }
+HIDDEN("n = 90 vượt int|n = 90 exceeds an int") { CHECK_EQ(climb(90), 4660046610375530309LL); }
+--- hints.vi
+- Bước cuối cùng là 1 bậc hoặc 2 bậc. Trước bước đó bạn đứng ở đâu?
+- `f(n) = f(n - 1) + f(n - 2)`. Đệ quy trần quá chậm vì tính lại nhiều lần.
+- Chỉ cần nhớ hai giá trị gần nhất. Dùng `long long`.
+--- hints.en
+- The last move is 1 stair or 2. Where were you before it?
+- `f(n) = f(n - 1) + f(n - 2)`. Plain recursion is too slow because it recomputes values.
+- You only need the last two values. Use `long long`.
+--- explain.vi
+Đây là dãy Fibonacci lệch một vị trí.
+
+`f(0) = 1` nghĩa là có đúng một cách để không leo bậc nào. Nhờ vậy công thức đúng ngay từ `n = 2`.
+
+**Interviewer hay hỏi tiếp:** leo được 1, 2 hoặc 3 bậc thì sao? Giữ ba giá trị gần nhất.
+--- explain.en
+This is the Fibonacci sequence shifted by one.
+
+`f(0) = 1` means there is exactly one way to climb nothing. That makes the formula right from `n = 2` on.
+
+**A likely follow-up:** what if you can climb 1, 2 or 3 stairs? Keep the last three values.
+
+=== dp-fix-kadane
+level: 3
+time: 8
+title.vi: Tổng lớn nhất khi toàn số âm
+title.en: Largest sum of negatives
+--- desc.vi
+`maxSubarray(a)` trả về tổng lớn nhất của một đoạn con liên tiếp **không rỗng**. Mảng có ít nhất một phần tử. Hàm đang sai với một số đầu vào và còn có thể tràn số. Sửa cả hai.
+--- desc.en
+`maxSubarray(a)` returns the largest sum of a **non-empty** contiguous subarray. The array has at least one element. The function is wrong for some inputs and can also overflow. Fix both.
+--- starter
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+long long maxSubarray(const std::vector<int>& a) {
+    int best = 0, cur = 0;
+    for (int x : a) {
+        cur = std::max(0, cur + x);
+        best = std::max(best, cur);
+    }
+    return best;
+}
+
+int main() {
+    std::cout << maxSubarray({-2, 1, -3, 4, -1, 2, 1, -5, 4}) << "\n";   // 6
+    std::cout << maxSubarray({-3, -1, -2}) << "\n";                      // -1
+}
+--- solution
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+long long maxSubarray(const std::vector<int>& a) {
+    long long best = a[0], cur = a[0];
+    for (std::size_t i = 1; i < a.size(); ++i) {
+        cur = std::max<long long>(a[i], cur + a[i]);
+        best = std::max(best, cur);
+    }
+    return best;
+}
+
+int main() {
+    std::cout << maxSubarray({-2, 1, -3, 4, -1, 2, 1, -5, 4}) << "\n";   // 6
+    std::cout << maxSubarray({-3, -1, -2}) << "\n";                      // -1
+}
+--- wrong
+#include <algorithm>
+#include <vector>
+long long maxSubarray(const std::vector<int>& a) {
+    int best = a[0], cur = a[0];
+    for (std::size_t i = 1; i < a.size(); ++i) { cur = std::max(a[i], cur + a[i]); best = std::max(best, cur); }
+    return best;
+}
+--- tests
+TEST("Ví dụ kinh điển|The classic example") { CHECK_EQ(maxSubarray({-2, 1, -3, 4, -1, 2, 1, -5, 4}), 6); }
+TEST("Toàn số âm|All negative") { CHECK_EQ(maxSubarray({-3, -1, -2}), -1); }
+HIDDEN("Một phần tử|Single element") { CHECK_EQ(maxSubarray({-7}), -7); CHECK_EQ(maxSubarray({0}), 0); }
+HIDDEN("Tổng vượt quá int|Sum larger than an int") { CHECK_EQ(maxSubarray({2000000000, 2000000000, -1, 5}), 4000000004LL); }
+--- hints.vi
+- Với `{-3, -1, -2}` hàm trả về 0, nhưng 0 không phải tổng của đoạn không rỗng nào.
+- Khởi đầu cả hai biến bằng `a[0]`, và ở mỗi bước chọn giữa "bắt đầu lại từ `a[i]`" và "nối tiếp".
+- Hàm trả về `long long` nhưng phép cộng bên trong đang làm bằng `int`.
+--- hints.en
+- For `{-3, -1, -2}` the function returns 0, but 0 is not the sum of any non-empty subarray.
+- Start both variables at `a[0]`, and at each step choose between "start again from `a[i]`" and "extend".
+- The function returns `long long`, but the additions inside are done in `int`.
+--- explain.vi
+Trạng thái: `cur` là tổng lớn nhất của đoạn **kết thúc tại** `i`.
+
+`std::max(a[i], cur + a[i])` không biên dịch được khi hai vế khác kiểu, nên phải ghi rõ `std::max<long long>`.
+--- explain.en
+The state: `cur` is the largest sum of a subarray **ending at** `i`.
+
+`std::max(a[i], cur + a[i])` does not compile when the two sides have different types, so spell out `std::max<long long>`.
+
+=== dp-write-knapsack
+level: 4
+time: 18
+title.vi: Cái túi 0/1
+title.en: 0/1 knapsack
+--- desc.vi
+Có các món đồ, món thứ `i` nặng `weight[i]` (> 0) và có giá trị `value[i]`. Túi chứa được tối đa `cap`. Mỗi món chỉ được lấy **một lần**.
+
+Viết `knapsack(weight, value, cap)` trả về tổng giá trị lớn nhất.
+--- desc.en
+There are items, where item `i` weighs `weight[i]` (> 0) and is worth `value[i]`. The bag holds at most `cap`. Each item can be taken **once**.
+
+Write `knapsack(weight, value, cap)`, which returns the largest total value.
+--- starter
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int knapsack(const std::vector<int>& weight, const std::vector<int>& value, int cap) {
+    // viết ở đây / write here
+    return 0;
+}
+
+int main() {
+    std::cout << knapsack({1, 3, 4, 5}, {1, 4, 5, 7}, 7) << "\n";   // 9
+}
+--- solution
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int knapsack(const std::vector<int>& weight, const std::vector<int>& value, int cap) {
+    std::vector<int> dp(cap + 1, 0);                    // dp[w]: giá trị tốt nhất với sức chứa w / best value for capacity w
+    for (std::size_t i = 0; i < weight.size(); ++i)
+        for (int w = cap; w >= weight[i]; --w)          // từ lớn xuống nhỏ / from large to small
+            dp[w] = std::max(dp[w], dp[w - weight[i]] + value[i]);
+    return dp[cap];
+}
+
+int main() {
+    std::cout << knapsack({1, 3, 4, 5}, {1, 4, 5, 7}, 7) << "\n";   // 9
+}
+--- wrong
+#include <algorithm>
+#include <vector>
+int knapsack(const std::vector<int>& weight, const std::vector<int>& value, int cap) {
+    std::vector<int> dp(cap + 1, 0);
+    for (std::size_t i = 0; i < weight.size(); ++i)
+        for (int w = weight[i]; w <= cap; ++w) dp[w] = std::max(dp[w], dp[w - weight[i]] + value[i]);
+    return dp[cap];
+}
+--- tests
+TEST("Ví dụ trong đề|The example") { CHECK_EQ(knapsack({1, 3, 4, 5}, {1, 4, 5, 7}, 7), 9); }
+TEST("Mỗi món chỉ một lần|Each item only once") { CHECK_EQ(knapsack({1}, {10}, 5), 10); }
+HIDDEN("Tham lam theo tỷ lệ là sai|Greedy by ratio fails") { CHECK_EQ(knapsack({10, 20, 30}, {60, 100, 120}, 50), 220); }
+HIDDEN("Sức chứa 0, không có món nào, món quá nặng|Zero capacity, no items, too heavy") { CHECK_EQ(knapsack({1, 2}, {5, 5}, 0), 0); CHECK_EQ(knapsack({}, {}, 10), 0); CHECK_EQ(knapsack({11}, {99}, 10), 0); }
+HIDDEN("100 món, sức chứa 100 000|100 items, capacity 100,000") { std::vector<int> w, v; for (int i = 1; i <= 100; ++i) { w.push_back(i * 13); v.push_back(i); } CHECK_EQ(knapsack(w, v, 100000), 5050); }
+--- hints.vi
+- Với mỗi món có hai lựa chọn: bỏ qua, hoặc lấy nó và còn lại sức chứa `w - weight[i]`.
+- `dp[w]` là giá trị tốt nhất với sức chứa `w`: `dp[w] = max(dp[w], dp[w - weight[i]] + value[i])`.
+- Duyệt `w` từ `cap` **xuống** `weight[i]`. Duyệt xuôi thì một món bị lấy nhiều lần.
+--- hints.en
+- For each item there are two choices: skip it, or take it and have `w - weight[i]` capacity left.
+- `dp[w]` is the best value for capacity `w`: `dp[w] = max(dp[w], dp[w - weight[i]] + value[i])`.
+- Loop `w` from `cap` **down** to `weight[i]`. Going up takes an item several times.
+--- explain.vi
+O(n · cap) thời gian, O(cap) bộ nhớ.
+
+Nên bắt đầu bằng bản hai chiều `dp[i][w]` cho dễ hiểu, rồi nhận ra hàng `i` chỉ cần hàng `i - 1` và rút xuống một chiều.
+
+Điều kiện `w >= weight[i]` trong vòng lặp cũng lo luôn trường hợp món nặng hơn túi.
+--- explain.en
+O(n · cap) time, O(cap) memory.
+
+It helps to start with the two-dimensional `dp[i][w]`, then notice that row `i` only needs row `i - 1` and reduce it to one dimension.
+
+The loop condition `w >= weight[i]` also takes care of items heavier than the bag.
+
+=== dp-write-permutations
+level: 4
+time: 15
+title.vi: Liệt kê mọi hoán vị
+title.en: List all permutations
+--- desc.vi
+Viết `permutations(a)` trả về mọi hoán vị của các số **khác nhau** trong `a`, theo thứ tự nào cũng được. Tự viết bằng quay lui, không dùng `std::next_permutation`.
+--- desc.en
+Write `permutations(a)`, which returns every permutation of the **distinct** numbers in `a`, in any order. Write it with backtracking; do not use `std::next_permutation`.
+--- starter
+#include <iostream>
+#include <utility>
+#include <vector>
+
+std::vector<std::vector<int>> permutations(std::vector<int> a) {
+    // viết ở đây, có thể thêm hàm phụ / write here, helpers are fine
+    return {};
+}
+
+int main() {
+    std::cout << permutations({1, 2, 3}).size() << "\n";   // 6
+}
+--- solution
+#include <iostream>
+#include <utility>
+#include <vector>
+
+void extend(std::vector<int>& a, std::size_t fixed, std::vector<std::vector<int>>& out) {
+    if (fixed == a.size()) {
+        out.push_back(a);
+        return;
+    }
+    for (std::size_t i = fixed; i < a.size(); ++i) {
+        std::swap(a[fixed], a[i]);        // chọn / choose
+        extend(a, fixed + 1, out);        // đi tiếp / explore
+        std::swap(a[fixed], a[i]);        // hoàn tác / undo
+    }
+}
+
+std::vector<std::vector<int>> permutations(std::vector<int> a) {
+    std::vector<std::vector<int>> out;
+    extend(a, 0, out);
+    return out;
+}
+
+int main() {
+    std::cout << permutations({1, 2, 3}).size() << "\n";   // 6
+}
+--- wrong
+#include <utility>
+#include <vector>
+void go(std::vector<int>& a, std::size_t k, std::vector<std::vector<int>>& out) {
+    if (k == a.size()) { out.push_back(a); return; }
+    for (std::size_t i = k; i < a.size(); ++i) { std::swap(a[k], a[i]); go(a, k + 1, out); }
+}
+std::vector<std::vector<int>> permutations(std::vector<int> a) { std::vector<std::vector<int>> o; go(a, 0, o); return o; }
+--- tests
+#include <set>
+static std::size_t distinct(std::vector<int> a) { auto r = permutations(a); std::set<std::vector<int>> s(r.begin(), r.end()); for (auto& p : r) { std::multiset<int> x(p.begin(), p.end()), y(a.begin(), a.end()); if (x != y) return 0; } return s.size() == r.size() ? s.size() : 0; }
+TEST("Ba số cho sáu hoán vị khác nhau|Three numbers, six distinct permutations") { CHECK_EQ(permutations({1, 2, 3}).size(), 6u); CHECK_EQ(distinct({1, 2, 3}), 6u); }
+TEST("Một số|One number") { CHECK_EQ(distinct({5}), 1u); }
+HIDDEN("Mảng rỗng có một hoán vị rỗng|Empty input has one empty permutation") { auto r = permutations({}); CHECK(r.size() == 1u && r[0].empty()); }
+HIDDEN("Bảy số|Seven numbers") { CHECK_EQ(distinct({1, 2, 3, 4, 5, 6, 7}), 5040u); }
+--- hints.vi
+- Cố định vị trí đầu bằng từng phần tử một, rồi hoán vị phần còn lại bằng cách gọi đệ quy.
+- Mẫu quay lui có ba bước: chọn, đi tiếp, **hoàn tác**. Ở đây "chọn" là đổi chỗ hai phần tử.
+- Khi đã cố định hết mọi vị trí thì lưu một bản copy của `a`.
+--- hints.en
+- Fix the first position with each element in turn, then permute the rest with a recursive call.
+- Backtracking has three steps: choose, explore, **undo**. Here "choose" means swapping two elements.
+- When every position is fixed, store a copy of `a`.
+--- explain.vi
+Có n! kết quả, mỗi kết quả dài n, nên O(n · n!). Không thể nhanh hơn vì phải in ra hết.
+
+Thiếu bước hoàn tác thì mảng bị xáo trộn cho nhánh sau, sinh ra hoán vị trùng và thiếu.
+
+**Interviewer hay hỏi tiếp:** có số trùng thì sao? Ở mỗi vị trí, bỏ qua giá trị đã từng được chọn cho vị trí đó.
+--- explain.en
+There are n! results of length n, so O(n · n!). It cannot be faster, because all of them must be produced.
+
+Without the undo step the array stays scrambled for the next branch, which gives duplicates and misses others.
+
+**A likely follow-up:** what if there are duplicates? At each position, skip a value already tried for that position.
+
+=== dp-write-lis
+level: 4
+time: 18
+title.vi: Dãy con tăng dài nhất
+title.en: Longest increasing subsequence
+--- desc.vi
+Viết `lis(a)` trả về độ dài của dãy con **tăng nghiêm ngặt** dài nhất. Dãy con giữ thứ tự nhưng không cần liên tiếp.
+
+`{10, 9, 2, 5, 3, 7, 101, 18}` cho 4 (ví dụ `2 3 7 18`). Yêu cầu O(n log n).
+--- desc.en
+Write `lis(a)`, which returns the length of the longest **strictly increasing** subsequence. A subsequence keeps the order but need not be contiguous.
+
+`{10, 9, 2, 5, 3, 7, 101, 18}` gives 4 (for example `2 3 7 18`). It must be O(n log n).
+--- starter
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int lis(const std::vector<int>& a) {
+    // viết ở đây / write here
+    return 0;
+}
+
+int main() {
+    std::cout << lis({10, 9, 2, 5, 3, 7, 101, 18}) << "\n";   // 4
+}
+--- solution
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int lis(const std::vector<int>& a) {
+    std::vector<int> tail;   // tail[k]: phần tử cuối nhỏ nhất của dãy tăng dài k+1 / smallest end of a run of length k+1
+    for (int x : a) {
+        auto it = std::lower_bound(tail.begin(), tail.end(), x);
+        if (it == tail.end()) tail.push_back(x);
+        else *it = x;
+    }
+    return static_cast<int>(tail.size());
+}
+
+int main() {
+    std::cout << lis({10, 9, 2, 5, 3, 7, 101, 18}) << "\n";   // 4
+}
+--- wrong
+#include <algorithm>
+#include <vector>
+int lis(const std::vector<int>& a) {
+    std::vector<int> t;
+    for (int x : a) { auto it = std::upper_bound(t.begin(), t.end(), x); if (it == t.end()) t.push_back(x); else *it = x; }
+    return (int)t.size();
+}
+--- tests
+TEST("Ví dụ trong đề|The example") { CHECK_EQ(lis({10, 9, 2, 5, 3, 7, 101, 18}), 4); }
+TEST("Số bằng nhau không tính là tăng|Equal numbers do not count") { CHECK_EQ(lis({7, 7, 7}), 1); }
+HIDDEN("Rỗng, giảm dần|Empty, decreasing") { CHECK_EQ(lis({}), 0); CHECK_EQ(lis({5, 4, 3}), 1); }
+HIDDEN("So với cách O(n²)|Matches the O(n²) version") { bool ok = true; unsigned s = 3; for (int t = 0; t < 200; ++t) { std::vector<int> a, d; for (int i = 0; i < 40; ++i) { s = s * 1103515245u + 12345u; a.push_back(int(s >> 16) % 30); } int best = 0; for (int i = 0; i < 40; ++i) { d.push_back(1); for (int j = 0; j < i; ++j) if (a[j] < a[i]) d[i] = std::max(d[i], d[j] + 1); best = std::max(best, d[i]); } ok = ok && lis(a) == best; } CHECK(ok); }
+HIDDEN("200 000 phần tử|200,000 elements") { std::vector<int> a(200000); for (int i = 0; i < 200000; ++i) a[i] = i; CHECK_EQ(lis(a), 200000); }
+--- hints.vi
+- Bắt đầu với cách O(n²): `dp[i]` là độ dài dãy tăng dài nhất **kết thúc tại** `i`.
+- Để nhanh hơn: với mỗi độ dài, chỉ cần nhớ phần tử cuối **nhỏ nhất** có thể, vì nó dễ nối tiếp nhất.
+- Mảng đó luôn tăng. Dùng `std::lower_bound` để tìm chỗ thay `x`, hoặc thêm vào cuối nếu không có.
+--- hints.en
+- Start with the O(n²) way: `dp[i]` is the length of the longest increasing subsequence **ending at** `i`.
+- To go faster: for each length, remember only the **smallest** possible last element, since it is the easiest to extend.
+- That array is always increasing. Use `std::lower_bound` to find where `x` goes, or append it if there is no such place.
+--- explain.vi
+Mỗi phần tử tốn một lần tìm nhị phân: O(n log n).
+
+`lower_bound` cho tăng nghiêm ngặt, `upper_bound` cho không giảm. Với `{7, 7, 7}`, `upper_bound` sẽ trả về 3.
+
+Trong phỏng vấn, viết đúng bản O(n²) trước rồi mới cải tiến.
+--- explain.en
+Each element costs one binary search: O(n log n).
+
+`lower_bound` gives strictly increasing, `upper_bound` gives non-decreasing. For `{7, 7, 7}`, `upper_bound` would return 3.
+
+In an interview, get the O(n²) version right first, then improve it.

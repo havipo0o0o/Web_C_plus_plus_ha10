@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 190">
+<g class="heap"><rect class="box" x="40" y="66" width="60" height="40" rx="3"/><rect class="box" x="150" y="66" width="60" height="40" rx="3"/><rect class="box" x="260" y="66" width="60" height="40" rx="3"/><text x="70" y="91" class="m mid">1</text><text x="180" y="91" class="m mid">2</text><text x="290" y="91" class="m mid">3</text></g>
+<g data-to="1" class="heap"><path class="arr" d="M100 86h38"/><path class="tip" d="M149 86l-10-6v12z"/></g>
+<g data-to="3" class="heap"><path class="arr" d="M210 86h38"/><path class="tip" d="M259 86l-10-6v12z"/></g>
+<g data-to="4" class="gray"><path class="arr" d="M320 86h26"/><text x="352" y="90" class="m">∅</text></g>
+<g data-from="2" class="red"><path class="arr" d="M40 86H26"/><text x="12" y="90" class="m">∅</text></g>
+<g data-from="4" class="red"><path class="arr" d="M150 86h-38"/><path class="tip" d="M101 86l10-6v12z"/></g>
+<g data-from="5" class="red"><path class="arr" d="M260 86h-38"/><path class="tip" d="M211 86l10-6v12z"/></g>
+<g class="stack"><g data-to="1"><text x="20" y="46" class="h tc mid">prev</text><text x="70" y="46" class="h tc mid">cur</text></g>
+<g data-from="2" data-to="2"><text x="20" y="46" class="h tc mid">prev</text><text x="70" y="46" class="h tc mid">cur</text><text x="180" y="46" class="h tc mid">next</text></g>
+<g data-from="3" data-to="3"><text x="70" y="46" class="h tc mid">prev</text><text x="180" y="46" class="h tc mid">cur</text></g>
+<g data-from="4" data-to="4"><text x="180" y="46" class="h tc mid">prev</text><text x="290" y="46" class="h tc mid">cur</text></g>
+<g data-from="5"><text x="290" y="46" class="h tc mid">prev</text><text x="356" y="46" class="h tc mid">cur = ∅</text></g></g>
+<g data-from="1" data-to="1"><text x="20" y="150" class="d" data-en="start: prev = null, cur = head">bắt đầu: prev = null, cur = head</text></g>
+<g data-from="2" data-to="2"><text x="20" y="150" class="m">next = cur-&gt;next; cur-&gt;next = prev;</text></g>
+<g data-from="3" data-to="3"><text x="20" y="150" class="m">prev = cur; cur = next;</text></g>
+<g data-from="4" data-to="4"><text x="20" y="150" class="d" data-en="same three moves again">lặp lại đúng ba việc đó</text></g>
+<g data-from="5"><text x="20" y="150" class="d" data-en="cur is null: prev is the new head">cur là null: prev là đầu mới</text></g>
+</svg>

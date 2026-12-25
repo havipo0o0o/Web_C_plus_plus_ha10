@@ -18,6 +18,8 @@ const T = {
   markSure: ["Đã chắc", "Solid"], markWeak: ["Cần ôn lại", "Review again"],
   dual: ["Hiện thêm tiếng Anh", "Also show Vietnamese"], openAll: ["Mở tất cả", "Open all"], closeAll: ["Đóng tất cả", "Close all"],
   tryCode: ["Luyện code của bài này", "Code exercises for this topic"], done: ["Đã qua", "Passed"], todo: ["Chưa làm", "Not done"],
+  filterTopic: ["Chủ đề", "Topic"],
+  allTopics: ["Tất cả chủ đề", "All topics"],
   practiceSub: ["Bắt đầu từ bậc 1. Mỗi bậc cần tự viết nhiều hơn bậc trước.", "Start at level 1. Each level asks you to write more yourself."],
   problem: ["Đề", "Problem"], code: ["Code", "Code"], result: ["Kết quả", "Result"],
   submit: ["Nộp bài", "Submit"], tryRun: ["Chạy thử", "Run"], reset: ["Viết lại từ đầu", "Start over"], resetSure: ["Xóa code đang viết?", "Discard your code?"], yes: ["Xóa", "Discard"], no: ["Giữ lại", "Keep"],

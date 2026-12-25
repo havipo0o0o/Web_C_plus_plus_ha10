@@ -1,0 +1,358 @@
+=== tp-fill-dedupe
+level: 2
+time: 8
+title.vi: Bỏ phần tử trùng tại chỗ
+title.en: Remove duplicates in place
+--- desc.vi
+Mảng `a` đã sắp tăng. Điền vào các chỗ `____` để `dedupe` giữ mỗi giá trị một lần ở đầu mảng và trả về số giá trị khác nhau.
+
+`read` đọc từng phần tử, `write` là chỗ ghi tiếp theo.
+--- desc.en
+The array `a` is sorted. Fill in each `____` so that `dedupe` keeps each value once at the front and returns how many distinct values there are.
+
+`read` visits every element, and `write` is the next slot to fill.
+--- starter
+#include <iostream>
+#include <vector>
+
+int dedupe(std::vector<int>& a) {
+    if (a.empty()) return 0;
+    int write = 1;
+    for (int read = 1; read < static_cast<int>(a.size()); ++read) {
+        if (a[read] != a[____]) {
+            a[write] = a[____];
+            ++write;
+        }
+    }
+    return ____;
+}
+
+int main() {
+    std::vector<int> a{1, 1, 2, 2, 2, 5};
+    int n = dedupe(a);
+    for (int i = 0; i < n; ++i) std::cout << a[i] << " ";   // 1 2 5
+    std::cout << "\n";
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+int dedupe(std::vector<int>& a) {
+    if (a.empty()) return 0;
+    int write = 1;
+    for (int read = 1; read < static_cast<int>(a.size()); ++read) {
+        if (a[read] != a[write - 1]) {
+            a[write] = a[read];
+            ++write;
+        }
+    }
+    return write;
+}
+
+int main() {
+    std::vector<int> a{1, 1, 2, 2, 2, 5};
+    int n = dedupe(a);
+    for (int i = 0; i < n; ++i) std::cout << a[i] << " ";   // 1 2 5
+    std::cout << "\n";
+}
+--- wrong
+#include <vector>
+int dedupe(std::vector<int>& a) {
+    if (a.empty()) return 0;
+    int write = 1;
+    for (int read = 1; read < static_cast<int>(a.size()); ++read)
+        if (a[read] != a[write]) { a[write] = a[read]; ++write; }
+    return write;
+}
+--- tests
+static std::vector<int> go(std::vector<int> a) { int n = dedupe(a); a.resize(n); return a; }
+using V = std::vector<int>;
+TEST("Có nhiều phần tử trùng|Many duplicates") { CHECK_EQ(go({1, 1, 2, 2, 2, 5}), (V{1, 2, 5})); }
+TEST("Không có gì trùng|Nothing repeated") { CHECK_EQ(go({1, 2, 3}), (V{1, 2, 3})); }
+HIDDEN("Rỗng và một phần tử|Empty and single") { CHECK_EQ(go({}).size(), 0u); CHECK_EQ(go({7}), (V{7})); }
+HIDDEN("Tất cả giống nhau|All equal") { CHECK_EQ(go({4, 4, 4, 4}), (V{4})); }
+--- hints.vi
+- Phần tử được giữ gần nhất nằm ở đâu? Ngay trước `write`.
+- So `a[read]` với `a[write - 1]`. Khác nhau nghĩa là gặp giá trị mới.
+- Khi kết thúc, `write` vừa là chỗ ghi tiếp theo, vừa là số phần tử đã giữ.
+--- hints.en
+- Where is the last element you kept? Right before `write`.
+- Compare `a[read]` with `a[write - 1]`. If they differ, you have met a new value.
+- At the end, `write` is both the next slot and the number of elements kept.
+--- explain.vi
+Mẫu **con trỏ đọc, con trỏ ghi**: `write` không bao giờ vượt `read`, nên ghi đè không làm mất dữ liệu chưa đọc.
+
+O(n) thời gian, O(1) bộ nhớ. `std::unique` làm đúng việc này.
+--- explain.en
+This is the **read pointer, write pointer** pattern: `write` never passes `read`, so overwriting never loses unread data.
+
+O(n) time, O(1) memory. `std::unique` does exactly this.
+
+=== tp-write-longest-unique
+level: 4
+time: 18
+title.vi: Đoạn dài nhất không có ký tự lặp
+title.en: Longest substring without repeats
+--- desc.vi
+Viết `longestUnique(s)` trả về độ dài của đoạn con **liên tiếp** dài nhất mà không ký tự nào lặp lại.
+
+`"abcabcbb"` cho 3 (`abc`). `"pwwkew"` cho 3 (`wke`). Yêu cầu O(n).
+--- desc.en
+Write `longestUnique(s)`, which returns the length of the longest **contiguous** substring with no repeated character.
+
+`"abcabcbb"` gives 3 (`abc`). `"pwwkew"` gives 3 (`wke`). It must be O(n).
+--- starter
+#include <iostream>
+#include <string>
+
+int longestUnique(const std::string& s) {
+    // viết ở đây / write here
+    return 0;
+}
+
+int main() {
+    std::cout << longestUnique("abcabcbb") << "\n";   // 3
+}
+--- solution
+#include <algorithm>
+#include <array>
+#include <iostream>
+#include <string>
+
+int longestUnique(const std::string& s) {
+    std::array<int, 256> last;
+    last.fill(-1);
+    int best = 0;
+    for (int l = 0, r = 0; r < static_cast<int>(s.size()); ++r) {
+        unsigned char c = static_cast<unsigned char>(s[r]);
+        l = std::max(l, last[c] + 1);
+        last[c] = r;
+        best = std::max(best, r - l + 1);
+    }
+    return best;
+}
+
+int main() {
+    std::cout << longestUnique("abcabcbb") << "\n";   // 3
+}
+--- wrong
+#include <algorithm>
+#include <array>
+#include <string>
+int longestUnique(const std::string& s) {
+    std::array<int, 256> last;
+    last.fill(-1);
+    int best = 0;
+    for (int l = 0, r = 0; r < static_cast<int>(s.size()); ++r) {
+        unsigned char c = static_cast<unsigned char>(s[r]);
+        if (last[c] >= 0) l = last[c] + 1;
+        last[c] = r;
+        best = std::max(best, r - l + 1);
+    }
+    return best;
+}
+--- tests
+TEST("Ví dụ trong đề|The examples") { CHECK_EQ(longestUnique("abcabcbb"), 3); CHECK_EQ(longestUnique("pwwkew"), 3); }
+TEST("Một ký tự lặp mãi|One repeated character") { CHECK_EQ(longestUnique("bbbbb"), 1); }
+HIDDEN("Chuỗi rỗng, một ký tự, khoảng trắng|Empty, single, a space") { CHECK_EQ(longestUnique(""), 0); CHECK_EQ(longestUnique("x"), 1); CHECK_EQ(longestUnique(" "), 1); }
+HIDDEN("Mép trái không được lùi lại|The left edge must not move back") { CHECK_EQ(longestUnique("abba"), 2); CHECK_EQ(longestUnique("tmmzuxt"), 5); }
+HIDDEN("Ký tự ngoài ASCII|Bytes outside ASCII") { CHECK_EQ(longestUnique("\xff\xfe\xff"), 2); }
+HIDDEN("Chuỗi một triệu ký tự|A million characters") { std::string s(1000000, 'a'); for (size_t i = 0; i < s.size(); ++i) s[i] = char('a' + i % 26); CHECK_EQ(longestUnique(s), 26); }
+--- hints.vi
+- Giữ cửa sổ `[l, r]` luôn không có ký tự lặp. Mỗi bước thêm `s[r]`.
+- Nhớ vị trí gần nhất của từng ký tự trong mảng 256 ô. Khi gặp lại, `l` nhảy tới ngay sau vị trí cũ.
+- Cẩn thận `"abba"`: vị trí cũ có thể nằm **trước** `l`. Dùng `l = max(l, last + 1)` để không lùi lại.
+--- hints.en
+- Keep a window `[l, r]` that never contains a repeat. Each step adds `s[r]`.
+- Remember the last position of each character in a 256-slot array. When one repeats, `l` jumps to just after its old position.
+- Watch out for `"abba"`: the old position may be **before** `l`. Use `l = max(l, last + 1)` so it never moves back.
+--- explain.vi
+O(n) thời gian, bộ nhớ cố định 256 ô.
+
+Hai bẫy: cho `l` lùi lại (sai với `"abba"`), và dùng `char` làm chỉ số khi `char` có thể âm.
+
+Cách khác dễ viết hơn khi căng thẳng: giữ mảng đếm, và `while (count[c] > 1) --count[s[l++]];`.
+--- explain.en
+O(n) time with a fixed 256-slot array.
+
+Two traps: letting `l` move back (wrong for `"abba"`), and using a `char` as an index when `char` may be negative.
+
+An alternative that is easier to write under pressure: keep counts, and `while (count[c] > 1) --count[s[l++]];`.
+
+=== tp-write-three-colors
+level: 4
+time: 12
+title.vi: Sắp mảng 0, 1, 2 trong một lượt
+title.en: Sort 0s, 1s and 2s in one pass
+--- desc.vi
+Viết `sortColors(a)` sắp mảng chỉ gồm 0, 1, 2 theo thứ tự tăng, **tại chỗ** và chỉ đi qua mảng một lượt. Không dùng `std::sort`.
+--- desc.en
+Write `sortColors(a)`, which sorts an array containing only 0, 1 and 2, **in place** and in a single pass. Do not use `std::sort`.
+--- starter
+#include <iostream>
+#include <utility>
+#include <vector>
+
+void sortColors(std::vector<int>& a) {
+    // viết ở đây / write here
+}
+
+int main() {
+    std::vector<int> a{2, 0, 2, 1, 1, 0};
+    sortColors(a);
+    for (int x : a) std::cout << x << " ";   // 0 0 1 1 2 2
+    std::cout << "\n";
+}
+--- solution
+#include <iostream>
+#include <utility>
+#include <vector>
+
+void sortColors(std::vector<int>& a) {
+    int low = 0, mid = 0, high = static_cast<int>(a.size()) - 1;
+    while (mid <= high) {
+        if (a[mid] == 0) std::swap(a[low++], a[mid++]);
+        else if (a[mid] == 2) std::swap(a[mid], a[high--]);
+        else ++mid;
+    }
+}
+
+int main() {
+    std::vector<int> a{2, 0, 2, 1, 1, 0};
+    sortColors(a);
+    for (int x : a) std::cout << x << " ";   // 0 0 1 1 2 2
+    std::cout << "\n";
+}
+--- wrong
+#include <utility>
+#include <vector>
+void sortColors(std::vector<int>& a) {
+    int low = 0, mid = 0, high = static_cast<int>(a.size()) - 1;
+    while (mid <= high) {
+        if (a[mid] == 0) std::swap(a[low++], a[mid++]);
+        else if (a[mid] == 2) std::swap(a[mid++], a[high--]);
+        else ++mid;
+    }
+}
+--- tests
+#include <algorithm>
+using V = std::vector<int>;
+TEST("Ví dụ trong đề|The example") { V a{2, 0, 2, 1, 1, 0}; sortColors(a); CHECK_EQ(a, (V{0, 0, 1, 1, 2, 2})); }
+TEST("Hai số 2 đứng cạnh nhau|Two 2s side by side") { V a{2, 2, 0}; sortColors(a); CHECK_EQ(a, (V{0, 2, 2})); }
+HIDDEN("Rỗng và một phần tử|Empty and single") { V a; sortColors(a); CHECK_EQ(a.size(), 0u); V b{1}; sortColors(b); CHECK_EQ(b, (V{1})); }
+HIDDEN("Mọi mảng dài 6|Every array of length 6") { bool ok = true; for (int m = 0; m < 729; ++m) { V a; for (int k = 0, x = m; k < 6; ++k, x /= 3) a.push_back(x % 3); V b = a; std::sort(b.begin(), b.end()); sortColors(a); ok = ok && a == b; } CHECK(ok); }
+--- hints.vi
+- Chia mảng thành ba vùng: đầu toàn 0, giữa toàn 1, cuối toàn 2, và một vùng chưa xét.
+- `mid` xét từng phần tử. Gặp 0 đổi với `low`, gặp 2 đổi với `high`.
+- Sau khi đổi với `high`, phần tử mới ở `mid` chưa được xét, nên **không** tăng `mid`.
+--- hints.en
+- Split the array into three regions: 0s at the front, 1s in the middle, 2s at the end, plus an unexamined part.
+- `mid` examines each element. On a 0 swap with `low`; on a 2 swap with `high`.
+- After swapping with `high`, the new element at `mid` has not been examined, so do **not** advance `mid`.
+--- explain.vi
+Bất biến ở mỗi bước: `a[0..low)` toàn 0, `a[low..mid)` toàn 1, `a(high..n)` toàn 2.
+
+Mỗi bước hoặc tăng `mid` hoặc giảm `high`, nên dừng sau đúng n bước.
+--- explain.en
+The invariant at every step: `a[0..low)` is all 0s, `a[low..mid)` is all 1s, `a(high..n)` is all 2s.
+
+Every step either advances `mid` or lowers `high`, so it stops after exactly n steps.
+
+=== tp-write-reverse-bits
+level: 4
+time: 10
+title.vi: Đếm bit 1 và đảo thứ tự bit
+title.en: Count set bits and reverse bits
+--- desc.vi
+Viết hai hàm cho số 32 bit:
+
+- `countBits(x)` trả về số bit 1.
+- `reverseBits(x)` đảo thứ tự 32 bit: bit 0 đổi chỗ với bit 31, bit 1 với bit 30...
+
+Tự viết bằng phép toán bit, không dùng `std::popcount` hay `std::bitset`.
+--- desc.en
+Write two functions for a 32-bit number:
+
+- `countBits(x)` returns the number of 1 bits.
+- `reverseBits(x)` reverses the order of the 32 bits: bit 0 swaps with bit 31, bit 1 with bit 30, and so on.
+
+Use bit operations; do not use `std::popcount` or `std::bitset`.
+--- starter
+#include <cstdint>
+#include <iostream>
+
+int countBits(std::uint32_t x) {
+    return 0;
+}
+
+std::uint32_t reverseBits(std::uint32_t x) {
+    return 0;
+}
+
+int main() {
+    std::cout << countBits(13) << "\n";          // 3
+    std::cout << reverseBits(1) << "\n";         // 2147483648
+}
+--- solution
+#include <cstdint>
+#include <iostream>
+
+int countBits(std::uint32_t x) {
+    int n = 0;
+    while (x != 0) {
+        x &= x - 1;
+        ++n;
+    }
+    return n;
+}
+
+std::uint32_t reverseBits(std::uint32_t x) {
+    std::uint32_t r = 0;
+    for (int i = 0; i < 32; ++i) {
+        r = (r << 1) | (x & 1u);
+        x >>= 1;
+    }
+    return r;
+}
+
+int main() {
+    std::cout << countBits(13) << "\n";          // 3
+    std::cout << reverseBits(1) << "\n";         // 2147483648
+}
+--- wrong
+#include <cstdint>
+int countBits(std::uint32_t x) {
+    int n = 0;
+    while (x != 0) { x &= x - 1; ++n; }
+    return n;
+}
+std::uint32_t reverseBits(std::uint32_t x) {
+    std::uint32_t r = 0;
+    while (x != 0) { r = (r << 1) | (x & 1u); x >>= 1; }
+    return r;
+}
+--- tests
+TEST("Đếm bit|Counting bits") { CHECK_EQ(countBits(13), 3); CHECK_EQ(countBits(0), 0); CHECK_EQ(countBits(0xFFFFFFFFu), 32); }
+TEST("Đảo bit của 1|Reversing 1") { CHECK_EQ(reverseBits(1u), 2147483648u); }
+HIDDEN("Đảo hai lần về như cũ|Reversing twice is identity") { bool ok = true; for (std::uint32_t x = 1; x < 100000; x += 37) ok = ok && reverseBits(reverseBits(x)) == x; CHECK(ok); }
+HIDDEN("Bit cao nhất|The top bit") { CHECK_EQ(countBits(0x80000000u), 1); CHECK_EQ(reverseBits(0x80000000u), 1u); CHECK_EQ(reverseBits(0u), 0u); }
+--- hints.vi
+- `x & 1` lấy bit cuối, `x >> 1` bỏ bit cuối.
+- `x & (x - 1)` xóa bit 1 thấp nhất. Đếm số lần làm được tới khi `x` bằng 0.
+- Khi đảo, phải lặp đủ **32 lần** kể cả khi `x` đã về 0, để các bit 0 ở đầu cũng được đẩy vào kết quả.
+--- hints.en
+- `x & 1` reads the last bit, `x >> 1` drops it.
+- `x & (x - 1)` clears the lowest 1 bit. Count how many times you can do it until `x` is 0.
+- When reversing, loop exactly **32 times** even after `x` reaches 0, so the leading zeros are pushed into the result too.
+--- explain.vi
+`x & (x - 1)` (mẹo của Kernighan) chạy đúng bằng số bit 1, không phải 32 lần.
+
+Dùng kiểu **không dấu**: dịch phải số có dấu âm giữ lại bit dấu, nên vòng lặp có thể không dừng.
+
+Trong code thật dùng `std::popcount` (C++20), compiler đổi thành một lệnh CPU nếu có.
+--- explain.en
+`x & (x - 1)` (Kernighan's trick) runs once per 1 bit instead of 32 times.
+
+Use an **unsigned** type: shifting a negative signed number right keeps the sign bit, so the loop may never end.
+
+In real code use `std::popcount` (C++20); the compiler turns it into a single CPU instruction where available.

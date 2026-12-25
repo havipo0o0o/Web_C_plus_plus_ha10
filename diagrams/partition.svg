@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230">
+<g data-to="1" class="gray"><rect class="box" x="20" y="50" width="50" height="44"/><rect class="box" x="70" y="50" width="50" height="44"/><rect class="box" x="120" y="50" width="50" height="44"/><rect class="box" x="170" y="50" width="50" height="44"/><rect class="box" x="220" y="50" width="50" height="44"/>
+<text x="45" y="77" class="m mid">7</text><text x="95" y="77" class="m mid">2</text><text x="145" y="77" class="m mid">9</text><text x="195" y="77" class="m mid">1</text><text x="245" y="77" class="m mid">5</text></g>
+<g data-to="1" class="red"><rect class="box hot" x="270" y="50" width="50" height="44"/><text x="295" y="77" class="m mid">4</text><text x="295" y="34" class="h tc mid">pivot</text></g>
+<g data-from="2"><g class="heap"><rect class="box" x="20" y="50" width="50" height="44"/><rect class="box" x="70" y="50" width="50" height="44"/><text x="45" y="77" class="m mid">2</text><text x="95" y="77" class="m mid">1</text><text x="70" y="34" class="h tc mid">&lt; 4</text></g>
+<g class="red"><rect class="box hot" x="120" y="50" width="50" height="44"/><text x="145" y="77" class="m mid">4</text></g>
+<g class="data"><rect class="box" x="170" y="50" width="50" height="44"/><rect class="box" x="220" y="50" width="50" height="44"/><rect class="box" x="270" y="50" width="50" height="44"/><text x="195" y="77" class="m mid">7</text><text x="245" y="77" class="m mid">5</text><text x="295" y="77" class="m mid">9</text><text x="245" y="34" class="h tc mid">≥ 4</text></g></g>
+<g data-from="3"><g class="heap"><path class="arr" d="M70 94v26"/><path class="tip" d="M70 130l-6-10h12z"/><rect class="box" x="20" y="132" width="100" height="36"/><text x="70" y="155" class="m mid">1 2</text></g>
+<g class="data"><path class="arr" d="M245 94v26"/><path class="tip" d="M245 130l-6-10h12z"/><rect class="box" x="170" y="132" width="150" height="36"/><text x="245" y="155" class="m mid">5 7 9</text></g><text x="20" y="200" class="d" data-en="sort each side the same way">sắp mỗi bên theo cùng cách</text></g>
+</svg>

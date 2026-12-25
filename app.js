@@ -10,7 +10,7 @@ const P = { q: {}, ex: {}, last: null, ...load("cpp-prep", {}) };
 const keep = () => save("cpp-prep", P);
 const cache = {};
 const get = (url, as = "text") => cache[url] ??= fetch(url).then(r => { if (!r.ok) throw new Error(url + " " + r.status); return r[as](); }).catch(e => { delete cache[url]; throw e; });
-const index = () => get("content/topics.json", "json");
+const index = () => get("content/topics.json", "json"), brief = () => get("content/index.json", "json");
 const all = async () => (await index()).groups.flatMap(g => g.topics.map(x => ({ ...x, color: g.color })));
 const lesson = (id, l = lang()) => get(`content/${l}/${id}.md`).then(parseLesson);
 const exercises = id => get(`exercises/${id}.txt`).then(s => parseExercises(s, id));
@@ -62,13 +62,12 @@ async function busy(btns, out, label, code, job) {
 let ed = null, timer = 0, token = 0;
 const lvl = l => `<span class="lvl ${l}">${LEVEL[l]}</span>`;
 async function home() {
-  const { groups } = await index(), list = await all(), last = list.find(x => x.id === P.last) || list.find(x => x.ready);
-  const stats = Object.fromEntries(await Promise.all(list.filter(x => x.ready).map(async x => { const [L, E] = await Promise.all([lesson(x.id), exercises(x.id)]); return [x.id, { q: L.questions, e: E }]; })));
+  const [{ groups }, S, list] = await Promise.all([index(), brief(), all()]), last = list.find(x => x.id === P.last) || list.find(x => x.ready);
   let n = 0;
   return `<section class="hero"><h1>${t("h1")}</h1><p>${t("sub")}</p><div class="row"><a class="btn go" href="${url("l", last.id)}">${t(P.last ? "cont" : "begin")}: ${esc(last[lang()])}</a><a class="btn" href="${url("code")}">${t("practice")}</a></div></section>
   <label class="find"><input type="search" id="find" placeholder="${t("search")}" aria-label="${t("search")}"></label>
-  <div class="map">${groups.map(g => `<section class="seg ${g.color}"><h2>${esc(g[lang()])}</h2><ul>${g.topics.map(x => { const s = stats[x.id], addr = "0x" + (++n).toString(16).padStart(2, "0").toUpperCase();
-    const inner = `<span class="addr">${addr}</span><span class="nm">${esc(x[lang()])}</span><span class="st">${s ? `${s.q.filter(q => P.q[q.id]).length}/${s.q.length} ${t("sure")}, ${s.e.filter(e => P.ex[e.id]?.ok).length}/${s.e.length} code` : t("soon")}</span>`;
+  <div class="map">${groups.map(g => `<section class="seg ${g.color}"><h2>${esc(g[lang()])}</h2><ul>${g.topics.map(x => { const s = x.ready && S[x.id], addr = "0x" + (++n).toString(16).padStart(2, "0").toUpperCase();
+    const inner = `<span class="addr">${addr}</span><span class="nm">${esc(x[lang()])}</span><span class="st">${s ? `${s.q.filter(q => P.q[q[0]]).length}/${s.q.length} ${t("sure")}, ${s.e.filter(e => P.ex[e.id]?.ok).length}/${s.e.length} code` : t("soon")}</span>`;
     return `<li data-k="${esc((x.vi + " " + x.en + " " + (x.tags || "")).toLowerCase())}">${s ? `<a href="${url("l", x.id)}">${inner}</a>` : `<div class="soon">${inner}</div>`}</li>`; }).join("")}</ul></section>`).join("")}</div><p id="none" class="dim" hidden>${t("none")}</p>`;
 }
 const qHtml = (q, o) => `<details class="q" id="q-${q.id}"><summary><span>${mdInline(q.q)}</span>${lvl(q.level)}</summary><div class="qa">
@@ -79,7 +78,7 @@ const qHtml = (q, o) => `<details class="q" id="q-${q.id}"><summary><span>${mdIn
   ${q.trap ? `<aside class="call warn"><b>${t("trap")}</b>${md(q.trap)}</aside>` : ""}
   <div class="row mark" data-id="${q.id}">${marks(q.id)}</div></div></details>`;
 const marks = id => [["markSure", 1], ["markWeak", 0]].map(([k, v]) => `<button data-act="mark" data-id="${id}" data-v="${v}" aria-pressed="${P.q[id] === v}">${t(k)}</button>`).join("");
-const exRow = e => `<li><a href="${url("code", e.topic, e.id)}"><span class="lv">${e.level}</span><span class="nm">${esc(e["title." + lang()])}<small>${pick(KIND[e.level])}</small></span><span class="st ${P.ex[e.id]?.ok ? "ok" : ""}">${t(P.ex[e.id]?.ok ? "done" : "todo")}</span></a></li>`;
+const exRow = (e, sub) => `<li data-t="${e.topic}"><a href="${url("code", e.topic, e.id)}"><span class="lv">${e.level}</span><span class="nm">${esc(e["title." + lang()])}<small>${typeof sub === "string" ? esc(sub) : pick(KIND[e.level])}</small></span><span class="st ${P.ex[e.id]?.ok ? "ok" : ""}">${t(P.ex[e.id]?.ok ? "done" : "todo")}</span></a></li>`;
 async function lessonPage(id) {
   const list = await all(), me = list.find(x => x.id === id && x.ready);
   if (!me) return `<p>${t("notFound")}</p>`;
@@ -95,8 +94,8 @@ async function lessonPage(id) {
     <nav class="pn">${i > 0 ? `<a href="${url("l", ready[i - 1].id)}">${t("prev")}: ${esc(ready[i - 1][lang()])}</a>` : "<span></span>"}${ready[i + 1] ? `<a href="${url("l", ready[i + 1].id)}">${t("next")}: ${esc(ready[i + 1][lang()])}</a>` : ""}</nav></article></div>`;
 }
 async function practice() {
-  const list = (await all()).filter(x => x.ready), E = (await Promise.all(list.map(x => exercises(x.id)))).flat();
-  return `<h1>${t("practice")}</h1><p class="lead">${t("practiceSub")}</p>${[1, 2, 3, 4, 5].map(l => { const x = E.filter(e => e.level === l); return x.length ? `<section class="lvs"><h2>${l}. ${pick(KIND[l])}</h2><ul class="exs">${x.map(exRow).join("")}</ul></section>` : ""; }).join("")}`;
+  const [S, { groups }] = await Promise.all([brief(), index()]), E = Object.values(S).flatMap(s => s.e), name = Object.fromEntries(groups.flatMap(g => g.topics.map(x => [x.id, x[lang()]])));
+  return `<h1>${t("practice")}</h1><p class="lead">${t("practiceSub")}</p><label class="fld pickt">${t("filterTopic")}<select id="pickt"><option value="">${t("allTopics")}</option>${groups.map(g => { const o = g.topics.filter(x => S[x.id]); return o.length ? `<optgroup label="${esc(g[lang()])}">${o.map(x => `<option value="${x.id}">${esc(x[lang()])}</option>`).join("")}</optgroup>` : ""; }).join("")}</select></label>${[1, 2, 3, 4, 5].map(l => { const x = E.filter(e => e.level === l); return x.length ? `<section class="lvs"><h2>${l}. ${pick(KIND[l])}</h2><ul class="exs">${x.map(e => exRow(e, name[e.topic])).join("")}</ul></section>` : ""; }).join("")}`;
 }
 let exam = false;
 async function exercisePage(topic, id) {
@@ -174,6 +173,10 @@ const acts = {
 };
 document.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b && acts[b.dataset.act]) acts[b.dataset.act](b); });
 app.addEventListener("input", e => {
+  if (e.target.id === "pickt") {
+    $$(".exs li").forEach(l => l.hidden = e.target.value && l.dataset.t !== e.target.value);
+    $$(".lvs").forEach(s => s.hidden = !$$("li", s).some(l => !l.hidden));
+  }
   if (e.target.id !== "find") return;
   const w = e.target.value.toLowerCase().trim().split(/\s+/); let n = 0;
   $$(".map li").forEach(l => { l.hidden = !w.every(x => l.dataset.k.includes(x)); n += !l.hidden; });

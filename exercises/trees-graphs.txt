@@ -1,0 +1,386 @@
+=== tg-fill-inorder
+level: 2
+time: 10
+title.vi: Duyệt giữa không dùng đệ quy
+title.en: Inorder without recursion
+--- desc.vi
+Điền vào các chỗ `____` để `inorder` duyệt cây theo thứ tự trái, nút, phải bằng một stack tự quản lý.
+
+Ý tưởng: đi hết sang trái, đẩy mọi nút gặp trên đường vào stack. Lấy một nút ra, ghi nó, rồi chuyển sang cây con phải.
+--- desc.en
+Fill in each `____` so that `inorder` visits left, node, right using its own stack.
+
+The idea: go left as far as possible, pushing every node on the way. Pop one, record it, then move to its right subtree.
+--- starter
+#include <iostream>
+#include <stack>
+#include <vector>
+
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+
+std::vector<int> inorder(Node* root) {
+    std::vector<int> out;
+    std::stack<Node*> st;
+    Node* cur = root;
+    while (cur || !st.____()) {
+        while (cur) {
+            st.push(cur);
+            cur = cur->____;
+        }
+        cur = st.top();
+        st.pop();
+        out.push_back(cur->val);
+        cur = cur->____;
+    }
+    return out;
+}
+
+int main() {
+    Node a{1}, c{3}, b{2, &a, &c};
+    for (int x : inorder(&b)) std::cout << x << " ";   // 1 2 3
+    std::cout << "\n";
+}
+--- solution
+#include <iostream>
+#include <stack>
+#include <vector>
+
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+
+std::vector<int> inorder(Node* root) {
+    std::vector<int> out;
+    std::stack<Node*> st;
+    Node* cur = root;
+    while (cur || !st.empty()) {
+        while (cur) {
+            st.push(cur);
+            cur = cur->left;
+        }
+        cur = st.top();
+        st.pop();
+        out.push_back(cur->val);
+        cur = cur->right;
+    }
+    return out;
+}
+
+int main() {
+    Node a{1}, c{3}, b{2, &a, &c};
+    for (int x : inorder(&b)) std::cout << x << " ";   // 1 2 3
+    std::cout << "\n";
+}
+--- wrong
+#include <stack>
+#include <vector>
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+std::vector<int> inorder(Node* root) {
+    std::vector<int> out; std::stack<Node*> st;
+    if (root) st.push(root);
+    while (!st.empty()) { Node* n = st.top(); st.pop(); out.push_back(n->val); if (n->right) st.push(n->right); if (n->left) st.push(n->left); }
+    return out;
+}
+--- tests
+using V = std::vector<int>;
+TEST("Cây ba nút|Three nodes") { Node a{1}, c{3}, b{2, &a, &c}; CHECK_EQ(inorder(&b), (V{1, 2, 3})); }
+TEST("Cây rỗng|Empty tree") { CHECK_EQ(inorder(nullptr).size(), 0u); }
+HIDDEN("Cây lệch phải và lệch trái|Skewed right and left") { Node c{3}, b{2, nullptr, &c}, a{1, nullptr, &b}; CHECK_EQ(inorder(&a), (V{1, 2, 3})); Node x{1}, y{2, &x}, z{3, &y}; CHECK_EQ(inorder(&z), (V{1, 2, 3})); }
+HIDDEN("Cây sâu 200 000 nút|A tree 200,000 deep") { std::vector<Node> v(200000); for (int i = 0; i < 200000; ++i) { v[i].val = i; if (i) v[i].left = &v[i - 1]; } auto r = inorder(&v.back()); CHECK(r.size() == 200000u && r[0] == 0 && r.back() == 199999); }
+--- hints.vi
+- Vòng ngoài dừng khi không còn nút hiện tại **và** stack rỗng.
+- Vòng trong đi theo một hướng cho tới hết. Hướng nào được thăm trước nút?
+- Sau khi ghi nút, phần chưa thăm của nó là cây con phải.
+--- hints.en
+- The outer loop ends when there is no current node **and** the stack is empty.
+- The inner loop follows one direction to the end. Which side is visited before the node?
+- After recording a node, its unvisited part is the right subtree.
+--- explain.vi
+Bản đệ quy chỉ ba dòng, nhưng cây sâu 200 000 nút có thể làm tràn stack của chương trình. Stack tự quản lý nằm trên heap nên không bị giới hạn vài MB.
+
+Thời gian O(n): mỗi nút vào và ra stack đúng một lần.
+--- explain.en
+The recursive version takes three lines, but a tree 200,000 levels deep can overflow the program's stack. Your own stack lives on the heap, so it is not limited to a few megabytes.
+
+O(n) time: each node enters and leaves the stack exactly once.
+
+=== tg-fix-bst
+level: 3
+time: 10
+title.vi: Kiểm tra BST bị sót
+title.en: An incomplete BST check
+--- desc.vi
+`isBST(root)` phải trả về `true` khi cây là cây nhị phân tìm kiếm với các khóa **khác nhau**. Bản hiện tại chấp nhận nhầm một số cây sai. Tìm ví dụ và sửa.
+--- desc.en
+`isBST(root)` should return `true` when the tree is a binary search tree with **distinct** keys. The current version wrongly accepts some invalid trees. Find an example and fix it.
+--- starter
+#include <iostream>
+
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+
+bool isBST(const Node* n) {
+    if (!n) return true;
+    if (n->left && n->left->val >= n->val) return false;
+    if (n->right && n->right->val <= n->val) return false;
+    return isBST(n->left) && isBST(n->right);
+}
+
+int main() {
+    Node a{3}, b{8, &a}, root{5, nullptr, &b};         // 3 nằm bên phải 5 / 3 is to the right of 5
+    std::cout << std::boolalpha << isBST(&root) << "\n";   // false
+}
+--- solution
+#include <iostream>
+
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+
+// Mọi khóa phải nằm trong (low, high); null là không giới hạn
+// Every key must lie in (low, high); null means no limit
+bool inRange(const Node* n, const Node* low, const Node* high) {
+    if (!n) return true;
+    if (low && n->val <= low->val) return false;
+    if (high && n->val >= high->val) return false;
+    return inRange(n->left, low, n) && inRange(n->right, n, high);
+}
+
+bool isBST(const Node* n) { return inRange(n, nullptr, nullptr); }
+
+int main() {
+    Node a{3}, b{8, &a}, root{5, nullptr, &b};         // 3 nằm bên phải 5 / 3 is to the right of 5
+    std::cout << std::boolalpha << isBST(&root) << "\n";   // false
+}
+--- wrong
+#include <climits>
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+bool go(const Node* n, int lo, int hi) {
+    if (!n) return true;
+    if (n->val <= lo || n->val >= hi) return false;
+    return go(n->left, lo, n->val) && go(n->right, n->val, hi);
+}
+bool isBST(const Node* n) { return go(n, INT_MIN, INT_MAX); }
+--- tests
+#include <climits>
+TEST("Nút sâu nằm sai bên|A deep node on the wrong side") { Node a{3}, b{8, &a}, r{5, nullptr, &b}; CHECK_EQ(isBST(&r), false); }
+TEST("Cây đúng|A valid tree") { Node a{1}, c{4}, b{3, &a, &c}, d{9}, r{5, &b, &d}; CHECK_EQ(isBST(&r), true); }
+HIDDEN("Cây rỗng, một nút|Empty and single") { CHECK_EQ(isBST(nullptr), true); Node a{1}; CHECK_EQ(isBST(&a), true); }
+HIDDEN("Khóa bằng nhau là sai|Equal keys are invalid") { Node a{5}, r{5, &a}; CHECK_EQ(isBST(&r), false); }
+HIDDEN("Giá trị ở hai đầu của int|The extremes of int") { Node a{INT_MIN}, b{INT_MAX}, r{0, &a, &b}; CHECK_EQ(isBST(&r), true); }
+--- hints.vi
+- Điều kiện BST nói về **cả cây con**, không chỉ hai con trực tiếp.
+- Khi đi xuống, mỗi nút thừa hưởng một khoảng cho phép. Đi trái đổi cận trên, đi phải đổi cận dưới.
+- Dùng `INT_MIN`, `INT_MAX` làm cận sẽ sai khi khóa đúng bằng chúng. Dùng con trỏ có thể null, hoặc `long long`.
+--- hints.en
+- The BST rule is about **whole subtrees**, not just the two direct children.
+- On the way down, each node inherits an allowed range. Going left changes the upper bound, going right the lower one.
+- Using `INT_MIN` and `INT_MAX` as bounds fails when a key equals them. Use nullable pointers, or `long long`.
+--- explain.vi
+Trong ví dụ, 3 nhỏ hơn 8 nên hợp lệ với cha, nhưng nằm bên phải của 5 nên phá quy tắc với ông.
+
+Cách khác: duyệt giữa, nhớ giá trị trước đó, mỗi giá trị phải lớn hơn hẳn giá trị trước. Cả hai O(n).
+--- explain.en
+In the example, 3 is less than 8, so it is fine with its parent, but it sits to the right of 5 and breaks the rule with its grandparent.
+
+Another way: do an inorder traversal, remember the previous value, and require each value to be strictly larger. Both are O(n).
+
+=== tg-write-islands
+level: 4
+time: 18
+title.vi: Đếm số hòn đảo
+title.en: Number of islands
+--- desc.vi
+Bản đồ là các chuỗi cùng độ dài, `'1'` là đất, `'0'` là nước. Một đảo gồm các ô đất nối nhau theo bốn hướng (trên, dưới, trái, phải, không tính chéo).
+
+Viết `countIslands(grid)` trả về số đảo. Bản đồ có thể tới 1000 × 1000 ô và toàn là đất, nên cẩn thận với đệ quy sâu.
+--- desc.en
+The map is a list of strings of equal length, where `'1'` is land and `'0'` is water. An island is a set of land cells connected in four directions (up, down, left, right, not diagonally).
+
+Write `countIslands(grid)`, which returns the number of islands. The map can be 1000 × 1000 and all land, so beware of deep recursion.
+--- starter
+#include <iostream>
+#include <queue>
+#include <string>
+#include <utility>
+#include <vector>
+
+int countIslands(std::vector<std::string> grid) {
+    // viết ở đây / write here
+    return 0;
+}
+
+int main() {
+    std::cout << countIslands({"110", "010", "001"}) << "\n";   // 2
+}
+--- solution
+#include <iostream>
+#include <queue>
+#include <string>
+#include <utility>
+#include <vector>
+
+int countIslands(std::vector<std::string> grid) {
+    const int rows = static_cast<int>(grid.size());
+    const int cols = rows ? static_cast<int>(grid[0].size()) : 0;
+    const int dr[] = {1, -1, 0, 0}, dc[] = {0, 0, 1, -1};
+    int islands = 0;
+
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < cols; ++c) {
+            if (grid[r][c] != '1') continue;
+            ++islands;
+            std::queue<std::pair<int, int>> q;
+            q.push({r, c});
+            grid[r][c] = '0';                       // đánh dấu đã thăm / mark as visited
+            while (!q.empty()) {
+                auto [y, x] = q.front();
+                q.pop();
+                for (int k = 0; k < 4; ++k) {
+                    int ny = y + dr[k], nx = x + dc[k];
+                    if (ny < 0 || ny >= rows || nx < 0 || nx >= cols || grid[ny][nx] != '1') continue;
+                    grid[ny][nx] = '0';
+                    q.push({ny, nx});
+                }
+            }
+        }
+    return islands;
+}
+
+int main() {
+    std::cout << countIslands({"110", "010", "001"}) << "\n";   // 2
+}
+--- wrong
+#include <string>
+#include <vector>
+int countIslands(std::vector<std::string> g) {
+    int n = 0;
+    for (size_t r = 0; r < g.size(); ++r)
+        for (size_t c = 0; c < g[r].size(); ++c)
+            if (g[r][c] == '1' && !(r && g[r-1][c] == '1') && !(c && g[r][c-1] == '1')) ++n;
+    return n;
+}
+--- tests
+using G = std::vector<std::string>;
+TEST("Ví dụ trong đề|The example") { CHECK_EQ(countIslands(G{"110", "010", "001"}), 2); }
+TEST("Đảo hình chữ U|A U-shaped island") { CHECK_EQ(countIslands(G{"101", "101", "111"}), 1); }
+HIDDEN("Không có đất, bản đồ rỗng|No land, empty map") { CHECK_EQ(countIslands(G{"000", "000"}), 0); CHECK_EQ(countIslands(G{}), 0); }
+HIDDEN("Chéo nhau là hai đảo|Diagonal cells are separate") { CHECK_EQ(countIslands(G{"10", "01"}), 2); }
+HIDDEN("1000 × 1000 toàn đất|1000 × 1000, all land") { CHECK_EQ(countIslands(G(1000, std::string(1000, '1'))), 1); }
+--- hints.vi
+- Mỗi ô là một đỉnh, hai ô đất kề nhau là một cạnh. Bài toán là đếm số thành phần liên thông.
+- Gặp một ô đất chưa thăm thì tăng đếm, rồi dùng BFS để đánh dấu hết hòn đảo đó.
+- Đổi ô thành `'0'` ngay khi **đẩy vào** queue. Kiểm tra biên trước khi đọc `grid[ny][nx]`.
+--- hints.en
+- Each cell is a vertex, and two adjacent land cells share an edge. You are counting connected components.
+- When you meet an unvisited land cell, increase the count, then use BFS to mark the whole island.
+- Set the cell to `'0'` as soon as you **push** it. Check the bounds before reading `grid[ny][nx]`.
+--- explain.vi
+O(hàng × cột): mỗi ô vào queue tối đa một lần.
+
+DFS đệ quy ngắn hơn, nhưng bản đồ 1000 × 1000 toàn đất có thể đệ quy sâu tới một triệu lời gọi, đủ để tràn stack.
+
+**Interviewer hay hỏi tiếp:** đất được thêm dần từng ô, sau mỗi lần hãy cho biết số đảo. Đó là lúc dùng Union-Find.
+--- explain.en
+O(rows × columns): each cell enters the queue at most once.
+
+A recursive DFS is shorter, but a 1000 × 1000 map of land can recurse up to a million calls deep, enough to overflow the stack.
+
+**A likely follow-up:** land is added one cell at a time, and you must report the count after each. That is when Union-Find fits.
+
+=== tg-write-build-order
+level: 4
+time: 18
+title.vi: Thứ tự build các module
+title.en: Module build order
+--- desc.vi
+Có `n` module đánh số từ 0. Mỗi cặp `{a, b}` nghĩa là phải build `a` **trước** `b`.
+
+Viết `buildOrder(n, deps)` trả về một thứ tự hợp lệ của cả `n` module. Khi có nhiều module cùng sẵn sàng, chọn số nhỏ nhất trước. Nếu phụ thuộc vòng thì trả về vector rỗng.
+--- desc.en
+There are `n` modules numbered from 0. Each pair `{a, b}` means `a` must be built **before** `b`.
+
+Write `buildOrder(n, deps)`, which returns a valid order of all `n` modules. When several are ready, pick the smallest number first. If the dependencies are circular, return an empty vector.
+--- starter
+#include <functional>
+#include <iostream>
+#include <queue>
+#include <utility>
+#include <vector>
+
+std::vector<int> buildOrder(int n, const std::vector<std::pair<int, int>>& deps) {
+    // viết ở đây / write here
+    return {};
+}
+
+int main() {
+    for (int m : buildOrder(4, {{2, 1}, {1, 3}, {0, 3}})) std::cout << m << " ";   // 0 2 1 3
+    std::cout << "\n";
+}
+--- solution
+#include <functional>
+#include <iostream>
+#include <queue>
+#include <utility>
+#include <vector>
+
+std::vector<int> buildOrder(int n, const std::vector<std::pair<int, int>>& deps) {
+    std::vector<std::vector<int>> next(n);
+    std::vector<int> waiting(n, 0);                  // số module phải chờ / prerequisites left
+    for (auto [a, b] : deps) {
+        next[a].push_back(b);
+        ++waiting[b];
+    }
+
+    std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
+    for (int i = 0; i < n; ++i)
+        if (waiting[i] == 0) ready.push(i);
+
+    std::vector<int> order;
+    while (!ready.empty()) {
+        int m = ready.top();
+        ready.pop();
+        order.push_back(m);
+        for (int b : next[m])
+            if (--waiting[b] == 0) ready.push(b);
+    }
+    if (static_cast<int>(order.size()) != n) return {};
+    return order;
+}
+
+int main() {
+    for (int m : buildOrder(4, {{2, 1}, {1, 3}, {0, 3}})) std::cout << m << " ";   // 0 2 1 3
+    std::cout << "\n";
+}
+--- wrong
+#include <functional>
+#include <queue>
+#include <utility>
+#include <vector>
+std::vector<int> buildOrder(int n, const std::vector<std::pair<int, int>>& deps) {
+    std::vector<std::vector<int>> next(n); std::vector<int> w(n, 0);
+    for (auto [a, b] : deps) { next[a].push_back(b); ++w[b]; }
+    std::priority_queue<int, std::vector<int>, std::greater<int>> q;
+    for (int i = 0; i < n; ++i) if (!w[i]) q.push(i);
+    std::vector<int> o;
+    while (!q.empty()) { int m = q.top(); q.pop(); o.push_back(m); for (int b : next[m]) if (--w[b] == 0) q.push(b); }
+    return o;
+}
+--- tests
+using V = std::vector<int>;
+TEST("Ví dụ trong đề|The example") { CHECK_EQ(buildOrder(4, {{2, 1}, {1, 3}, {0, 3}}), (V{0, 2, 1, 3})); }
+TEST("Phụ thuộc vòng|Circular dependency") { CHECK_EQ(buildOrder(3, {{0, 1}, {1, 2}, {2, 1}}).size(), 0u); }
+HIDDEN("Không có phụ thuộc|No dependencies") { CHECK_EQ(buildOrder(3, {}), (V{0, 1, 2})); CHECK_EQ(buildOrder(0, {}).size(), 0u); }
+HIDDEN("Cặp lặp lại và tự phụ thuộc|Repeated pairs and self-dependency") { CHECK_EQ(buildOrder(2, {{1, 0}, {1, 0}}), (V{1, 0})); CHECK_EQ(buildOrder(1, {{0, 0}}).size(), 0u); }
+HIDDEN("Chuỗi 100 000 module|A chain of 100,000 modules") { int n = 100000; std::vector<std::pair<int, int>> d; for (int i = n - 1; i > 0; --i) d.push_back({i, i - 1}); auto r = buildOrder(n, d); CHECK(r.size() == 100000u && r[0] == n - 1 && r.back() == 0); }
+--- hints.vi
+- Đây là sắp xếp topo. Với mỗi module, đếm nó còn phải chờ bao nhiêu module khác.
+- Module có số chờ bằng 0 thì build được ngay. Build xong thì giảm số chờ của các module phụ thuộc vào nó.
+- Cần số nhỏ nhất trước thì dùng min-heap thay cho queue. Cuối cùng, nếu build được ít hơn `n` thì có vòng.
+--- hints.en
+- This is a topological sort. For each module, count how many others it still waits for.
+- A module with a count of 0 can be built now. When it is done, decrease the counts of the modules that depend on it.
+- To get the smallest number first, use a min-heap instead of a queue. If fewer than `n` were built at the end, there is a cycle.
+--- explain.vi
+Thuật toán Kahn: O((V + E) log V) vì dùng heap, O(V + E) nếu không cần số nhỏ nhất trước.
+
+Các module nằm trong vòng không bao giờ có số chờ bằng 0, nên không vào hàng đợi. Đó là cách phát hiện vòng mà không cần code thêm.
+--- explain.en
+Kahn's algorithm: O((V + E) log V) because of the heap, or O(V + E) if you do not need the smallest first.
+
+Modules in a cycle never reach a count of 0, so they never enter the queue. That detects cycles without any extra code.

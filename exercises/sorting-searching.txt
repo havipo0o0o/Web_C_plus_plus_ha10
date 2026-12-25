@@ -1,0 +1,366 @@
+=== ss-fix-binary
+level: 3
+time: 10
+title.vi: Tìm nhị phân bị treo
+title.en: A binary search that hangs
+--- desc.vi
+`find(a, x)` trả về một vị trí của `x` trong mảng đã sắp, hoặc `-1`. Nó có hai lỗi: đôi khi lặp vô hạn, và bỏ sót phần tử. Sửa cả hai mà vẫn giữ O(log n).
+--- desc.en
+`find(a, x)` returns a position of `x` in a sorted array, or `-1`. It has two bugs: it sometimes loops forever, and it misses elements. Fix both and keep it O(log n).
+--- starter
+#include <iostream>
+#include <vector>
+
+int find(const std::vector<int>& a, int x) {
+    int lo = 0, hi = static_cast<int>(a.size()) - 1;
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (a[mid] == x) return mid;
+        if (a[mid] < x) lo = mid;
+        else hi = mid - 1;
+    }
+    return -1;
+}
+
+int main() {
+    std::cout << find({1, 3, 5, 7}, 5) << "\n";   // 2
+    std::cout << find({42}, 42) << "\n";          // 0
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+int find(const std::vector<int>& a, int x) {
+    int lo = 0, hi = static_cast<int>(a.size()) - 1;
+    while (lo <= hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (a[mid] == x) return mid;
+        if (a[mid] < x) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return -1;
+}
+
+int main() {
+    std::cout << find({1, 3, 5, 7}, 5) << "\n";   // 2
+    std::cout << find({42}, 42) << "\n";          // 0
+}
+--- wrong
+#include <vector>
+int find(const std::vector<int>& a, int x) {
+    int lo = 0, hi = static_cast<int>(a.size()) - 1;
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (a[mid] == x) return mid;
+        if (a[mid] < x) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return -1;
+}
+--- tests
+TEST("Tìm thấy ở giữa|Found in the middle") { CHECK_EQ(find({1, 3, 5, 7}, 5), 2); }
+TEST("Mảng một phần tử|Single element") { CHECK_EQ(find({42}, 42), 0); CHECK_EQ(find({42}, 7), -1); }
+HIDDEN("Mảng rỗng|Empty array") { CHECK_EQ(find({}, 1), -1); }
+HIDDEN("Mọi vị trí, mọi độ dài tới 40|Every position, every length up to 40") { bool ok = true; for (int n = 0; n <= 40; ++n) { std::vector<int> a; for (int i = 0; i < n; ++i) a.push_back(i * 2); for (int i = 0; i < n; ++i) ok = ok && find(a, i * 2) == i && find(a, i * 2 + 1) == -1; ok = ok && find(a, -1) == -1; } CHECK(ok); }
+--- hints.vi
+- Khoảng ở đây là đóng `[lo, hi]`. Khi `lo == hi` thì còn mấy phần tử chưa xét?
+- Khi `hi == lo + 1`, `mid` bằng `lo`. Gán `lo = mid` làm khoảng không nhỏ lại.
+- Sửa thành `while (lo <= hi)` và `lo = mid + 1`.
+--- hints.en
+- The range here is closed, `[lo, hi]`. When `lo == hi`, how many elements are still unchecked?
+- When `hi == lo + 1`, `mid` equals `lo`. Assigning `lo = mid` does not shrink the range.
+- Change it to `while (lo <= hi)` and `lo = mid + 1`.
+--- explain.vi
+Có hai kiểu biên, đừng trộn chúng:
+
+- **Đóng `[lo, hi]`**: `while (lo <= hi)`, `lo = mid + 1`, `hi = mid - 1`.
+- **Nửa mở `[lo, hi)`**: `while (lo < hi)`, `lo = mid + 1`, `hi = mid`.
+
+Cách tự kiểm tra: thử tay với mảng có 0, 1 và 2 phần tử.
+--- explain.en
+There are two boundary styles; do not mix them:
+
+- **Closed `[lo, hi]`**: `while (lo <= hi)`, `lo = mid + 1`, `hi = mid - 1`.
+- **Half-open `[lo, hi)`**: `while (lo < hi)`, `lo = mid + 1`, `hi = mid`.
+
+To check yourself, trace arrays of 0, 1 and 2 elements by hand.
+
+=== ss-write-mergesort
+level: 4
+time: 20
+title.vi: Viết merge sort
+title.en: Write merge sort
+--- desc.vi
+Viết `mergeSort(a)` sắp vector tăng dần bằng merge sort. Phải **ổn định** và O(n log n). Không dùng hàm sắp xếp hay `std::merge` của thư viện.
+
+Phần tử là struct có khóa `key` và nhãn `tag`; chỉ so sánh bằng `key`.
+--- desc.en
+Write `mergeSort(a)`, which sorts a vector in ascending order using merge sort. It must be **stable** and O(n log n). Do not use library sorts or `std::merge`.
+
+Elements are structs with a `key` and a `tag`; compare by `key` only.
+--- starter
+#include <iostream>
+#include <vector>
+
+struct Item { int key; int tag; };
+
+void mergeSort(std::vector<Item>& a) {
+    // viết ở đây, có thể thêm hàm phụ / write here, helpers are fine
+}
+
+int main() {
+    std::vector<Item> a{{3, 0}, {1, 1}, {3, 2}, {2, 3}};
+    mergeSort(a);
+    for (const auto& x : a) std::cout << x.key << ":" << x.tag << " ";   // 1:1 2:3 3:0 3:2
+    std::cout << "\n";
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+struct Item { int key; int tag; };
+
+// Sắp a[lo, hi) dùng vùng tạm tmp / sorts a[lo, hi) using the buffer tmp
+void sortRange(std::vector<Item>& a, std::vector<Item>& tmp, int lo, int hi) {
+    if (hi - lo < 2) return;
+    int mid = lo + (hi - lo) / 2;
+    sortRange(a, tmp, lo, mid);
+    sortRange(a, tmp, mid, hi);
+
+    int i = lo, j = mid, k = lo;
+    while (i < mid && j < hi) tmp[k++] = a[j].key < a[i].key ? a[j++] : a[i++];
+    while (i < mid) tmp[k++] = a[i++];
+    while (j < hi) tmp[k++] = a[j++];
+    for (k = lo; k < hi; ++k) a[k] = tmp[k];
+}
+
+void mergeSort(std::vector<Item>& a) {
+    std::vector<Item> tmp(a.size());
+    sortRange(a, tmp, 0, static_cast<int>(a.size()));
+}
+
+int main() {
+    std::vector<Item> a{{3, 0}, {1, 1}, {3, 2}, {2, 3}};
+    mergeSort(a);
+    for (const auto& x : a) std::cout << x.key << ":" << x.tag << " ";   // 1:1 2:3 3:0 3:2
+    std::cout << "\n";
+}
+--- wrong
+#include <vector>
+struct Item { int key; int tag; };
+void go(std::vector<Item>& a, std::vector<Item>& tmp, int lo, int hi) {
+    if (hi - lo < 2) return;
+    int mid = lo + (hi - lo) / 2;
+    go(a, tmp, lo, mid); go(a, tmp, mid, hi);
+    int i = lo, j = mid, k = lo;
+    while (i < mid && j < hi) tmp[k++] = a[i].key < a[j].key ? a[i++] : a[j++];
+    while (i < mid) tmp[k++] = a[i++];
+    while (j < hi) tmp[k++] = a[j++];
+    for (k = lo; k < hi; ++k) a[k] = tmp[k];
+}
+void mergeSort(std::vector<Item>& a) { std::vector<Item> t(a.size()); go(a, t, 0, (int)a.size()); }
+--- tests
+static std::string show(const std::vector<Item>& a) { std::string s; for (auto& x : a) s += std::to_string(x.key) + ":" + std::to_string(x.tag) + " "; return s; }
+TEST("Sắp đúng và ổn định|Sorted and stable") { std::vector<Item> a{{3, 0}, {1, 1}, {3, 2}, {2, 3}}; mergeSort(a); CHECK_EQ(show(a), "1:1 2:3 3:0 3:2 "); }
+TEST("Độ dài lẻ|Odd length") { std::vector<Item> a{{5, 0}, {4, 1}, {3, 2}}; mergeSort(a); CHECK_EQ(show(a), "3:2 4:1 5:0 "); }
+HIDDEN("Rỗng và một phần tử|Empty and single") { std::vector<Item> a; mergeSort(a); CHECK_EQ(a.size(), 0u); a = {{1, 9}}; mergeSort(a); CHECK_EQ(show(a), "1:9 "); }
+HIDDEN("100 000 phần tử, nhiều khóa trùng|100,000 elements, many equal keys") { std::vector<Item> a; unsigned s = 1; for (int i = 0; i < 100000; ++i) { s = s * 1103515245u + 12345u; a.push_back({int(s >> 16) % 50, i}); } mergeSort(a); bool ok = a.size() == 100000u; for (size_t i = 1; i < a.size(); ++i) ok = ok && (a[i-1].key < a[i].key || (a[i-1].key == a[i].key && a[i-1].tag < a[i].tag)); CHECK(ok); }
+--- hints.vi
+- Viết hàm phụ `sortRange(a, tmp, lo, hi)` trên khoảng nửa mở. Trường hợp dừng: `hi - lo < 2`.
+- Khi trộn, dùng ba chỉ số: `i` cho nửa trái, `j` cho nửa phải, `k` cho mảng tạm. Đừng quên phần còn thừa của một bên.
+- Để ổn định: khi hai khóa bằng nhau phải lấy bên **trái**. Chỉ lấy bên phải khi `a[j].key < a[i].key`.
+--- hints.en
+- Write a helper `sortRange(a, tmp, lo, hi)` on a half-open range. Base case: `hi - lo < 2`.
+- To merge, use three indexes: `i` for the left half, `j` for the right half, `k` for the buffer. Do not forget the leftovers on one side.
+- For stability, take from the **left** when the keys are equal. Take from the right only when `a[j].key < a[i].key`.
+--- explain.vi
+Cấp vùng tạm **một lần** ở ngoài rồi truyền vào. Tạo vector mới trong mỗi lời gọi vẫn đúng nhưng chậm hơn nhiều vì cấp phát liên tục.
+
+Tính ổn định nằm ở đúng một phép so sánh: dùng `<` theo chiều lấy bên phải.
+--- explain.en
+Allocate the buffer **once** outside and pass it in. Creating a new vector in every call is still correct, but much slower because of the repeated allocations.
+
+Stability comes down to a single comparison: use `<` in the direction that picks the right half.
+
+=== ss-write-quicksort
+level: 4
+time: 20
+title.vi: Viết quicksort chịu được dữ liệu xấu
+title.en: Write a robust quicksort
+--- desc.vi
+Viết `quickSort(a)` sắp vector `int` tăng dần, tại chỗ. Nó phải chạy nhanh cả khi mảng đã sắp sẵn và khi mọi phần tử bằng nhau (200 000 phần tử). Không dùng hàm sắp xếp của thư viện.
+--- desc.en
+Write `quickSort(a)`, which sorts a vector of `int` in ascending order, in place. It must stay fast when the array is already sorted and when all elements are equal (200,000 elements). Do not use library sorts.
+--- starter
+#include <iostream>
+#include <utility>
+#include <vector>
+
+void quickSort(std::vector<int>& a) {
+    // viết ở đây, có thể thêm hàm phụ / write here, helpers are fine
+}
+
+int main() {
+    std::vector<int> a{7, 2, 9, 1, 5, 4};
+    quickSort(a);
+    for (int x : a) std::cout << x << " ";   // 1 2 4 5 7 9
+    std::cout << "\n";
+}
+--- solution
+#include <iostream>
+#include <utility>
+#include <vector>
+
+void sortRange(std::vector<int>& a, int lo, int hi) {   // [lo, hi)
+    while (hi - lo > 1) {
+        int pivot = a[lo + (hi - lo) / 2];
+        int lt = lo, i = lo, gt = hi;                   // [lo,lt) <  [lt,i) ==  [gt,hi) >
+        while (i < gt) {
+            if (a[i] < pivot) std::swap(a[lt++], a[i++]);
+            else if (a[i] > pivot) std::swap(a[i], a[--gt]);
+            else ++i;
+        }
+        if (lt - lo < hi - gt) {                        // đệ quy vào nửa nhỏ / recurse into the smaller side
+            sortRange(a, lo, lt);
+            lo = gt;
+        } else {
+            sortRange(a, gt, hi);
+            hi = lt;
+        }
+    }
+}
+
+void quickSort(std::vector<int>& a) { sortRange(a, 0, static_cast<int>(a.size())); }
+
+int main() {
+    std::vector<int> a{7, 2, 9, 1, 5, 4};
+    quickSort(a);
+    for (int x : a) std::cout << x << " ";   // 1 2 4 5 7 9
+    std::cout << "\n";
+}
+--- wrong
+#include <utility>
+#include <vector>
+void go(std::vector<int>& a, int lo, int hi) {
+    if (hi - lo < 2) return;
+    int pivot = a[lo], p = lo;
+    for (int i = lo + 1; i < hi; ++i) if (a[i] < pivot) std::swap(a[++p], a[i]);
+    std::swap(a[lo], a[p]);
+    go(a, lo, p); go(a, p + 1, hi);
+}
+void quickSort(std::vector<int>& a) { go(a, 0, (int)a.size()); }
+--- tests
+#include <algorithm>
+using V = std::vector<int>;
+static bool okSort(V a) { V b = a; std::sort(b.begin(), b.end()); quickSort(a); return a == b; }
+TEST("Ví dụ trong đề|The example") { V a{7, 2, 9, 1, 5, 4}; quickSort(a); CHECK_EQ(a, (V{1, 2, 4, 5, 7, 9})); }
+TEST("Có số trùng và số âm|Duplicates and negatives") { V a{3, -1, 3, 0, -1}; quickSort(a); CHECK_EQ(a, (V{-1, -1, 0, 3, 3})); }
+HIDDEN("Rỗng, một, hai phần tử|Zero, one, two elements") { CHECK(okSort({})); CHECK(okSort({1})); CHECK(okSort({2, 1})); }
+HIDDEN("200 000 phần tử đã sắp|200,000 sorted elements") { V a(200000); for (int i = 0; i < 200000; ++i) a[i] = i; CHECK(okSort(a)); }
+HIDDEN("200 000 phần tử bằng nhau|200,000 equal elements") { CHECK(okSort(V(200000, 5))); }
+HIDDEN("Ngẫu nhiên nhiều lần|Many random arrays") { bool ok = true; unsigned s = 7; for (int t = 0; t < 300; ++t) { V a; for (int i = 0; i < t; ++i) { s = s * 1103515245u + 12345u; a.push_back(int(s >> 16) % 40 - 20); } ok = ok && okSort(a); } CHECK(ok); }
+--- hints.vi
+- Chọn pivot ở **giữa** thay vì ở đầu là đủ để mảng đã sắp chia đều.
+- Mọi phần tử bằng nhau: phân hoạch hai phần sẽ lệch hoàn toàn. Dùng ba vùng nhỏ hơn, bằng, lớn hơn, rồi chỉ đệ quy vào hai vùng ngoài.
+- Khi đổi chỗ với vùng lớn hơn, đừng tăng `i`: phần tử mới chưa được xét. Giống bài sắp 0, 1, 2.
+--- hints.en
+- Picking the **middle** element as the pivot, rather than the first, is enough to split a sorted array evenly.
+- When all elements are equal, a two-way partition is completely uneven. Use three regions, less, equal and greater, and recurse only into the outer two.
+- After swapping with the greater region, do not advance `i`: the new element has not been examined. It is just like sorting 0, 1, 2.
+--- explain.vi
+Vùng "bằng pivot" đã ở đúng chỗ nên không cần xét lại. Mảng toàn phần tử bằng nhau vì thế chỉ mất O(n).
+
+Đệ quy vào nửa nhỏ và lặp trên nửa lớn đảm bảo stack chỉ sâu O(log n), kể cả khi chia lệch.
+
+Pivot ở giữa vẫn có thể bị dữ liệu cố ý đánh bại. Muốn chắc hơn thì chọn ngẫu nhiên, hoặc chuyển sang heapsort khi quá sâu như `std::sort`.
+--- explain.en
+The "equal to the pivot" region is already in place and needs no further work. That is why an array of equal elements takes only O(n).
+
+Recursing into the smaller side and looping over the larger one keeps the stack at O(log n), even with uneven splits.
+
+A deliberately crafted input can still defeat a middle pivot. To be safer, pick at random, or switch to heapsort when the recursion gets too deep, as `std::sort` does.
+
+=== ss-write-topk
+level: 4
+time: 12
+title.vi: k số lớn nhất
+title.en: The k largest numbers
+--- desc.vi
+Viết `topK(a, k)` trả về `k` số lớn nhất theo thứ tự **giảm dần**. Nếu mảng có ít hơn `k` phần tử thì trả về tất cả.
+
+Hãy tưởng tượng dữ liệu tới từng số một và không giữ hết được: chỉ dùng O(k) bộ nhớ ngoài đầu vào.
+--- desc.en
+Write `topK(a, k)`, which returns the `k` largest numbers in **descending** order. If the array has fewer than `k` elements, return all of them.
+
+Imagine the numbers arrive one at a time and you cannot keep them all: use only O(k) memory besides the input.
+--- starter
+#include <functional>
+#include <iostream>
+#include <queue>
+#include <vector>
+
+std::vector<int> topK(const std::vector<int>& a, int k) {
+    // viết ở đây / write here
+    return {};
+}
+
+int main() {
+    for (int x : topK({5, 1, 9, 3, 7}, 3)) std::cout << x << " ";   // 9 7 5
+    std::cout << "\n";
+}
+--- solution
+#include <functional>
+#include <iostream>
+#include <queue>
+#include <vector>
+
+std::vector<int> topK(const std::vector<int>& a, int k) {
+    std::priority_queue<int, std::vector<int>, std::greater<int>> heap;   // nhỏ nhất ở đỉnh / smallest on top
+    for (int x : a) {
+        heap.push(x);
+        if (static_cast<int>(heap.size()) > k) heap.pop();
+    }
+    std::vector<int> out(heap.size());
+    for (auto it = out.rbegin(); it != out.rend(); ++it) {
+        *it = heap.top();
+        heap.pop();
+    }
+    return out;
+}
+
+int main() {
+    for (int x : topK({5, 1, 9, 3, 7}, 3)) std::cout << x << " ";   // 9 7 5
+    std::cout << "\n";
+}
+--- wrong
+#include <queue>
+#include <vector>
+std::vector<int> topK(const std::vector<int>& a, int k) {
+    std::priority_queue<int> heap;
+    for (int x : a) { heap.push(x); if ((int)heap.size() > k) heap.pop(); }
+    std::vector<int> out;
+    while (!heap.empty()) { out.push_back(heap.top()); heap.pop(); }
+    return out;
+}
+--- tests
+using V = std::vector<int>;
+TEST("Ví dụ trong đề|The example") { CHECK_EQ(topK({5, 1, 9, 3, 7}, 3), (V{9, 7, 5})); }
+TEST("Có số trùng|Duplicates") { CHECK_EQ(topK({4, 4, 1, 4}, 2), (V{4, 4})); }
+HIDDEN("k lớn hơn số phần tử, k bằng 0|k too large, k zero") { CHECK_EQ(topK({2, 8}, 5), (V{8, 2})); CHECK_EQ(topK({2, 8}, 0).size(), 0u); CHECK_EQ(topK({}, 3).size(), 0u); }
+HIDDEN("Một triệu số|One million numbers") { V a(1000000); for (int i = 0; i < 1000000; ++i) a[i] = (int)((i * 7919LL) % 1000003); auto r = topK(a, 3); CHECK(r.size() == 3 && r[0] > r[1] && r[1] > r[2]); }
+--- hints.vi
+- Luôn giữ k ứng viên tốt nhất tới lúc này. Khi có số mới, ứng viên nào bị loại?
+- Bị loại là ứng viên **nhỏ nhất**, nên cần min-heap: `std::priority_queue<int, std::vector<int>, std::greater<int>>`.
+- Lấy ra khỏi min-heap theo thứ tự tăng dần, nên điền kết quả từ cuối lên đầu.
+--- hints.en
+- Always keep the best k candidates so far. When a new number arrives, which candidate is dropped?
+- The **smallest** one is dropped, so you need a min-heap: `std::priority_queue<int, std::vector<int>, std::greater<int>>`.
+- A min-heap pops in ascending order, so fill the result from the back to the front.
+--- explain.vi
+O(n log k) thời gian, O(k) bộ nhớ. `priority_queue` mặc định là **max-heap**, nên phải thêm `std::greater`.
+
+Nếu có cả mảng trong RAM và được sửa nó: `std::nth_element` trung bình O(n), rồi sắp k phần tử đầu.
+--- explain.en
+O(n log k) time, O(k) memory. `priority_queue` is a **max-heap** by default, which is why you need `std::greater`.
+
+If the whole array is in RAM and you may modify it, `std::nth_element` is O(n) on average, and then you sort the first k.

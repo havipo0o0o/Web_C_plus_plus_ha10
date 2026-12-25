@@ -1,0 +1,386 @@
+=== ls-write-reverse
+level: 4
+time: 10
+title.vi: Đảo ngược danh sách liên kết
+title.en: Reverse a linked list
+--- desc.vi
+Viết `reverseList(head)` đảo ngược danh sách liên kết đơn **bằng cách đổi con trỏ**, trả về đầu mới. Dùng O(1) bộ nhớ, không tạo nút mới, không đổi giá trị trong nút.
+--- desc.en
+Write `reverseList(head)`, which reverses a singly linked list **by changing pointers** and returns the new head. Use O(1) memory, create no nodes, and do not modify the values.
+--- starter
+#include <iostream>
+
+struct Node {
+    int val;
+    Node* next;
+};
+
+Node* reverseList(Node* head) {
+    // viết ở đây / write here
+    return head;
+}
+
+int main() {
+    Node c{3, nullptr}, b{2, &c}, a{1, &b};
+    for (Node* p = reverseList(&a); p; p = p->next) std::cout << p->val << " ";   // 3 2 1
+    std::cout << "\n";
+}
+--- solution
+#include <iostream>
+
+struct Node {
+    int val;
+    Node* next;
+};
+
+Node* reverseList(Node* head) {
+    Node* prev = nullptr;
+    Node* cur = head;
+    while (cur) {
+        Node* next = cur->next;
+        cur->next = prev;
+        prev = cur;
+        cur = next;
+    }
+    return prev;
+}
+
+int main() {
+    Node c{3, nullptr}, b{2, &c}, a{1, &b};
+    for (Node* p = reverseList(&a); p; p = p->next) std::cout << p->val << " ";   // 3 2 1
+    std::cout << "\n";
+}
+--- wrong
+struct Node { int val; Node* next; };
+Node* reverseList(Node* head) {
+    Node* prev = nullptr;
+    for (Node* cur = head; cur && cur->next;) {
+        Node* next = cur->next;
+        cur->next = prev;
+        prev = cur;
+        cur = next;
+    }
+    return prev;
+}
+--- tests
+static std::string show(Node* p) { std::string s; for (int n = 0; p && n < 50; p = p->next, ++n) s += std::to_string(p->val) + " "; return s; }
+TEST("Ba nút|Three nodes") { Node c{3, nullptr}, b{2, &c}, a{1, &b}; CHECK_EQ(show(reverseList(&a)), "3 2 1 "); }
+TEST("Một nút|One node") { Node a{7, nullptr}; CHECK_EQ(show(reverseList(&a)), "7 "); }
+HIDDEN("Danh sách rỗng|Empty list") { CHECK(reverseList(nullptr) == nullptr); }
+HIDDEN("Dùng lại đúng các nút cũ|Reuses the same nodes") { Node b{2, nullptr}, a{1, &b}; Node* r = reverseList(&a); CHECK(r == &b && r->next == &a && a.next == nullptr); }
+--- hints.vi
+- Cần ba con trỏ: `prev` (phần đã đảo), `cur` (đang xử lý), `next` (phần còn lại).
+- Lưu `cur->next` lại **trước** khi gán nó bằng `prev`.
+- Khi `cur` thành null, nút đầu mới là `prev`, không phải `cur`.
+--- hints.en
+- You need three pointers: `prev` (already reversed), `cur` (being handled), `next` (the rest).
+- Save `cur->next` **before** you assign `prev` to it.
+- When `cur` becomes null, the new head is `prev`, not `cur`.
+--- explain.vi
+`prev` bắt đầu bằng null nên nút đầu cũ tự động thành nút cuối. Danh sách rỗng cũng đúng mà không cần `if`.
+
+Hãy luyện tới khi viết được trong 3 phút, vì nhiều bài khác dùng nó làm một bước: kiểm tra danh sách đối xứng, đảo từng nhóm k.
+--- explain.en
+`prev` starts as null, so the old head automatically becomes the tail. An empty list also works without an `if`.
+
+Practise until you can write this in 3 minutes, because other problems use it as a step: checking a palindromic list, or reversing in groups of k.
+
+=== ls-write-cycle
+level: 4
+time: 12
+title.vi: Tìm chỗ bắt đầu chu trình
+title.en: Find where the cycle starts
+--- desc.vi
+Viết `cycleStart(head)` trả về nút bắt đầu chu trình, hoặc `nullptr` nếu danh sách không có chu trình. Dùng O(1) bộ nhớ.
+--- desc.en
+Write `cycleStart(head)`, which returns the node where the cycle starts, or `nullptr` if there is no cycle. Use O(1) memory.
+--- starter
+#include <iostream>
+
+struct Node {
+    int val;
+    Node* next;
+};
+
+Node* cycleStart(Node* head) {
+    // viết ở đây / write here
+    return nullptr;
+}
+
+int main() {
+    Node d{4, nullptr}, c{3, &d}, b{2, &c}, a{1, &b};
+    d.next = &b;                                   // 4 -> 2
+    Node* s = cycleStart(&a);
+    std::cout << (s ? s->val : -1) << "\n";        // 2
+}
+--- solution
+#include <iostream>
+
+struct Node {
+    int val;
+    Node* next;
+};
+
+Node* cycleStart(Node* head) {
+    Node* slow = head;
+    Node* fast = head;
+    while (fast && fast->next) {
+        slow = slow->next;
+        fast = fast->next->next;
+        if (slow == fast) {
+            slow = head;
+            while (slow != fast) {
+                slow = slow->next;
+                fast = fast->next;
+            }
+            return slow;
+        }
+    }
+    return nullptr;
+}
+
+int main() {
+    Node d{4, nullptr}, c{3, &d}, b{2, &c}, a{1, &b};
+    d.next = &b;                                   // 4 -> 2
+    Node* s = cycleStart(&a);
+    std::cout << (s ? s->val : -1) << "\n";        // 2
+}
+--- wrong
+struct Node { int val; Node* next; };
+Node* cycleStart(Node* head) {
+    Node* slow = head; Node* fast = head;
+    while (fast && fast->next) {
+        slow = slow->next; fast = fast->next->next;
+        if (slow == fast) return slow;
+    }
+    return nullptr;
+}
+--- tests
+#include <vector>
+static Node* build(std::vector<Node>& v, int n, int back) { v.assign(n, {}); for (int i = 0; i < n; ++i) v[i] = {i, i + 1 < n ? &v[i + 1] : (back >= 0 ? &v[back] : nullptr)}; return n ? &v[0] : nullptr; }
+TEST("Chu trình ở giữa|Cycle in the middle") { std::vector<Node> v; Node* h = build(v, 4, 1); CHECK(cycleStart(h) == &v[1]); }
+TEST("Không có chu trình|No cycle") { std::vector<Node> v; CHECK(cycleStart(build(v, 5, -1)) == nullptr); CHECK(cycleStart(nullptr) == nullptr); }
+HIDDEN("Nút tự trỏ vào mình|A node pointing to itself") { std::vector<Node> v; Node* h = build(v, 1, 0); CHECK(cycleStart(h) == h); }
+HIDDEN("Mọi độ dài, mọi chỗ bắt đầu|Every length and every start") { bool ok = true; for (int n = 1; n < 30; ++n) for (int b = 0; b < n; ++b) { std::vector<Node> v; Node* h = build(v, n, b); ok = ok && cycleStart(h) == &v[b]; } CHECK(ok); }
+--- hints.vi
+- Bước 1: con trỏ nhanh đi hai nút, chậm đi một nút. Gặp nhau thì có chu trình.
+- Chỗ gặp nhau chưa chắc là chỗ bắt đầu chu trình.
+- Bước 2: đưa một con trỏ về đầu danh sách, rồi cho **cả hai** đi từng nút một. Chúng gặp nhau ở chỗ bắt đầu.
+--- hints.en
+- Step 1: the fast pointer moves two nodes, the slow one moves one. If they meet, there is a cycle.
+- The meeting point is not necessarily where the cycle starts.
+- Step 2: move one pointer back to the head and advance **both** one node at a time. They meet at the start.
+--- explain.vi
+Gọi `a` là quãng từ đầu tới chỗ bắt đầu, `b` là quãng từ đó tới chỗ gặp, `c` là độ dài chu trình.
+
+Con trỏ chậm đi `a + b`, con trỏ nhanh đi gấp đôi. Hiệu là một số nguyên vòng, nên `a + b = k·c`, tức `a = k·c - b`. Đi `a` bước từ chỗ gặp cũng tới đúng chỗ bắt đầu.
+--- explain.en
+Let `a` be the distance from the head to the start, `b` from there to the meeting point, and `c` the cycle length.
+
+The slow pointer walks `a + b`, and the fast one twice that. The difference is a whole number of laps, so `a + b = k·c`, that is `a = k·c - b`. Walking `a` steps from the meeting point also lands on the start.
+
+=== ls-write-brackets
+level: 4
+time: 10
+title.vi: Kiểm tra dấu ngoặc
+title.en: Valid brackets
+--- desc.vi
+Viết `isValid(s)` trả về `true` khi mọi ngoặc `()[]{}` trong chuỗi được đóng đúng loại và đúng thứ tự. Bỏ qua các ký tự khác.
+--- desc.en
+Write `isValid(s)`, which returns `true` when every bracket `()[]{}` in the string is closed by the right type in the right order. Ignore all other characters.
+--- starter
+#include <iostream>
+#include <stack>
+#include <string>
+
+bool isValid(const std::string& s) {
+    // viết ở đây / write here
+    return false;
+}
+
+int main() {
+    std::cout << std::boolalpha << isValid("f(a[0]) { }") << " " << isValid("([)]") << "\n";   // true false
+}
+--- solution
+#include <iostream>
+#include <stack>
+#include <string>
+
+bool isValid(const std::string& s) {
+    std::stack<char> need;                 // ngoặc đóng đang chờ / closing brackets we expect
+    for (char c : s) {
+        if (c == '(') need.push(')');
+        else if (c == '[') need.push(']');
+        else if (c == '{') need.push('}');
+        else if (c == ')' || c == ']' || c == '}') {
+            if (need.empty() || need.top() != c) return false;
+            need.pop();
+        }
+    }
+    return need.empty();
+}
+
+int main() {
+    std::cout << std::boolalpha << isValid("f(a[0]) { }") << " " << isValid("([)]") << "\n";   // true false
+}
+--- wrong
+#include <string>
+bool isValid(const std::string& s) {
+    int a = 0, b = 0, c = 0;
+    for (char x : s) {
+        a += x == '('; a -= x == ')'; b += x == '['; b -= x == ']'; c += x == '{'; c -= x == '}';
+        if (a < 0 || b < 0 || c < 0) return false;
+    }
+    return a == 0 && b == 0 && c == 0;
+}
+--- tests
+TEST("Lồng nhau và ký tự khác|Nested, with other characters") { CHECK_EQ(isValid("f(a[0]) { }"), true); }
+TEST("Đan chéo là sai|Interleaved is invalid") { CHECK_EQ(isValid("([)]"), false); }
+HIDDEN("Bắt đầu bằng ngoặc đóng|Starts with a closing bracket") { CHECK_EQ(isValid(")("), false); CHECK_EQ(isValid("]"), false); }
+HIDDEN("Còn thừa ngoặc mở|Unclosed brackets") { CHECK_EQ(isValid("(("), false); CHECK_EQ(isValid("{[]"), false); }
+HIDDEN("Chuỗi rỗng|Empty string") { CHECK_EQ(isValid(""), true); }
+--- hints.vi
+- Ngoặc đóng phải khớp với ngoặc mở **gần nhất chưa đóng**. Cấu trúc nào cho bạn phần tử gần nhất?
+- Mẹo: khi gặp ngoặc mở, đẩy luôn ngoặc **đóng** tương ứng vào stack. Lúc đóng chỉ cần so bằng.
+- Kiểm tra `empty()` trước khi gọi `top()`, và cuối cùng stack phải rỗng.
+--- hints.en
+- A closing bracket must match the **most recent unclosed** opening one. Which structure gives you the most recent element?
+- Trick: on an opening bracket, push the matching **closing** one. Then closing is just an equality check.
+- Check `empty()` before calling `top()`, and the stack must be empty at the end.
+--- explain.vi
+Đẩy ngoặc đóng tương ứng giúp bỏ hẳn bảng ánh xạ và ba nhánh so sánh.
+
+Đếm số lượng từng loại không đủ: `"([)]"` có số lượng cân bằng nhưng sai thứ tự.
+--- explain.en
+Pushing the matching closing bracket removes the need for a mapping table and three comparison branches.
+
+Counting each type is not enough: `"([)]"` is balanced in number but wrong in order.
+
+=== ls-build-lru
+level: 5
+time: 30
+title.vi: Xây LRU cache
+title.en: Build an LRU cache
+--- desc.vi
+Cài đặt class `LRUCache` giữ tối đa `capacity` cặp khóa, giá trị:
+
+- `get(key)` trả về giá trị, hoặc `-1` nếu không có.
+- `put(key, value)` thêm hoặc cập nhật. Khi vượt sức chứa thì bỏ khóa **lâu chưa dùng nhất**.
+
+Cả `get` và `put` đều tính là "vừa dùng". Hai hàm phải O(1) trung bình.
+--- desc.en
+Implement the class `LRUCache`, which holds at most `capacity` key-value pairs:
+
+- `get(key)` returns the value, or `-1` if it is missing.
+- `put(key, value)` inserts or updates. When it exceeds the capacity, drop the **least recently used** key.
+
+Both `get` and `put` count as a use. Both must be O(1) on average.
+--- starter
+#include <iostream>
+#include <list>
+#include <unordered_map>
+#include <utility>
+
+class LRUCache {
+public:
+    explicit LRUCache(int capacity) {}
+
+    int get(int key) { return -1; }
+
+    void put(int key, int value) {}
+};
+
+int main() {
+    LRUCache c(2);
+    c.put(1, 10);
+    c.put(2, 20);
+    c.get(1);
+    c.put(3, 30);                                             // bỏ khóa 2 / evicts key 2
+    std::cout << c.get(1) << " " << c.get(2) << " " << c.get(3) << "\n";   // 10 -1 30
+}
+--- solution
+#include <iostream>
+#include <list>
+#include <unordered_map>
+#include <utility>
+
+class LRUCache {
+public:
+    explicit LRUCache(int capacity) : capacity_(capacity) {}
+
+    int get(int key) {
+        auto it = where_.find(key);
+        if (it == where_.end()) return -1;
+        items_.splice(items_.begin(), items_, it->second);   // chuyển lên đầu / move to the front
+        return it->second->second;
+    }
+
+    void put(int key, int value) {
+        if (auto it = where_.find(key); it != where_.end()) {
+            it->second->second = value;
+            items_.splice(items_.begin(), items_, it->second);
+            return;
+        }
+        items_.emplace_front(key, value);
+        where_[key] = items_.begin();
+        if (static_cast<int>(items_.size()) > capacity_) {
+            where_.erase(items_.back().first);
+            items_.pop_back();
+        }
+    }
+
+private:
+    int capacity_;
+    std::list<std::pair<int, int>> items_;                   // mới nhất ở đầu / newest first
+    std::unordered_map<int, std::list<std::pair<int, int>>::iterator> where_;
+};
+
+int main() {
+    LRUCache c(2);
+    c.put(1, 10);
+    c.put(2, 20);
+    c.get(1);
+    c.put(3, 30);                                             // bỏ khóa 2 / evicts key 2
+    std::cout << c.get(1) << " " << c.get(2) << " " << c.get(3) << "\n";   // 10 -1 30
+}
+--- wrong
+#include <list>
+#include <unordered_map>
+#include <utility>
+class LRUCache {
+public:
+    explicit LRUCache(int capacity) : cap(capacity) {}
+    int get(int key) { auto it = m.find(key); return it == m.end() ? -1 : it->second; }
+    void put(int key, int value) {
+        if (!m.count(key)) { order.push_front(key); if ((int)order.size() > cap) { m.erase(order.back()); order.pop_back(); } }
+        m[key] = value;
+    }
+private:
+    int cap; std::list<int> order; std::unordered_map<int, int> m;
+};
+--- tests
+TEST("get làm mới thứ tự|get refreshes the order") { LRUCache c(2); c.put(1, 10); c.put(2, 20); CHECK_EQ(c.get(1), 10); c.put(3, 30); CHECK_EQ(c.get(2), -1); CHECK_EQ(c.get(1), 10); CHECK_EQ(c.get(3), 30); }
+TEST("put cập nhật giá trị cũ|put updates an existing key") { LRUCache c(2); c.put(1, 1); c.put(2, 2); c.put(1, 100); c.put(3, 3); CHECK_EQ(c.get(1), 100); CHECK_EQ(c.get(2), -1); }
+HIDDEN("Sức chứa bằng 1|Capacity of 1") { LRUCache c(1); c.put(1, 1); c.put(2, 2); CHECK_EQ(c.get(1), -1); CHECK_EQ(c.get(2), 2); }
+HIDDEN("get khóa không có không làm hỏng gì|A missing get changes nothing") { LRUCache c(2); CHECK_EQ(c.get(9), -1); c.put(1, 1); CHECK_EQ(c.get(9), -1); CHECK_EQ(c.get(1), 1); }
+HIDDEN("300 000 thao tác|300,000 operations") { LRUCache c(1000); long long s = 0; for (int i = 0; i < 300000; ++i) { c.put(i % 1500, i); s += c.get(i % 700) >= 0; } CHECK(s > 0); CHECK_EQ(c.get(299999 % 1500), 299999); }
+--- hints.vi
+- Cần tìm theo khóa O(1) (bảng băm) và cần đổi thứ tự O(1) (danh sách liên kết đôi). Cho bảng băm trỏ vào nút của danh sách.
+- `items_.splice(items_.begin(), items_, it)` chuyển nút `it` lên đầu mà không copy, iterator vẫn dùng được.
+- Khi bỏ nút cuối, phải xóa khóa của nó khỏi bảng băm **trước** khi `pop_back`.
+--- hints.en
+- You need O(1) lookup by key (a hash table) and O(1) reordering (a doubly linked list). Let the hash table point at list nodes.
+- `items_.splice(items_.begin(), items_, it)` moves node `it` to the front without copying, and the iterator stays valid.
+- When dropping the last node, erase its key from the hash table **before** `pop_back`.
+--- explain.vi
+Bất biến: hai cấu trúc luôn chứa cùng một tập khóa. Mỗi lần thêm hay bớt phải sửa cả hai.
+
+Nút giữ cả khóa, vì khi bỏ nút cuối ta cần biết khóa nào phải xóa khỏi bảng băm.
+
+**Interviewer hay hỏi tiếp:** thêm thời gian hết hạn, cho nhiều thread dùng, hoặc đổi sang LFU (bỏ khóa ít dùng nhất).
+--- explain.en
+The invariant: both structures always contain the same set of keys. Every insertion or removal must update both.
+
+The node stores the key as well, because when you drop the last node you need to know which key to erase from the hash table.
+
+**Likely follow-ups:** add an expiry time, make it thread-safe, or switch to LFU (drop the least frequently used key).

@@ -200,37 +200,43 @@
      "id": "big-o",
      "vi": "Big-O và phân tích độ phức tạp",
      "en": "Big-O and complexity analysis",
-     "tags": "time space amortized algorithm thuật toán"
+     "tags": "time space amortized algorithm thuật toán",
+     "ready": true
     },
     {
      "id": "arrays-two-pointers",
      "vi": "Mảng và chuỗi: hai con trỏ, cửa sổ trượt",
      "en": "Arrays and strings: two pointers, sliding window",
-     "tags": "two sum kadane substring prefix sum"
+     "tags": "two sum kadane substring prefix sum",
+     "ready": true
     },
     {
      "id": "sorting-searching",
      "vi": "Sắp xếp và tìm kiếm nhị phân",
      "en": "Sorting and binary search",
-     "tags": "quicksort mergesort heapsort"
+     "tags": "quicksort mergesort heapsort",
+     "ready": true
     },
     {
      "id": "linked-stack-queue",
      "vi": "Linked list, stack, queue",
      "en": "Linked lists, stacks, queues",
-     "tags": "reverse cycle brackets lru danh sách liên kết"
+     "tags": "reverse cycle brackets lru danh sách liên kết",
+     "ready": true
     },
     {
      "id": "trees-graphs",
      "vi": "Cây, heap và đồ thị",
      "en": "Trees, heaps and graphs",
-     "tags": "bst bfs dfs dijkstra priority_queue"
+     "tags": "bst bfs dfs dijkstra priority_queue",
+     "ready": true
     },
     {
      "id": "recursion-dp",
      "vi": "Đệ quy và quy hoạch động",
      "en": "Recursion and dynamic programming",
-     "tags": "memoization knapsack backtracking"
+     "tags": "memoization knapsack backtracking",
+     "ready": true
     }
    ]
   },

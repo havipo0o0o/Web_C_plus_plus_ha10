@@ -1,0 +1,224 @@
+=== bo-predict-counts
+level: 1
+time: 6
+title.vi: Đếm số lần lặp
+title.en: Count the iterations
+--- desc.vi
+Viết ra bốn số mà chương trình in, rồi tự nói độ phức tạp của từng vòng lặp theo `n`.
+--- desc.en
+Write down the four numbers the program prints, then say the complexity of each loop in terms of `n`.
+--- code
+#include <iostream>
+
+int main() {
+    int n = 16;
+    int a = 0, b = 0, c = 0, d = 0;
+    for (int i = n; i > 1; i /= 2) ++a;
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < 3; ++j) ++b;
+    for (int i = 0; i < n; ++i)
+        for (int j = 1; j < n; j *= 2) ++c;
+    for (int l = 0, r = 0; r < n; ++r)
+        while (l < r) { ++l; ++d; }
+    std::cout << a << " " << b << " " << c << " " << d << "\n";
+}
+--- expected
+4 48 64 15
+--- hints.vi
+- Vòng đầu chia đôi: 16, 8, 4, 2 rồi dừng.
+- Vòng trong của `c` chạy với j = 1, 2, 4, 8, tức 4 lần cho mỗi `i`.
+- Ở vòng cuối, `l` không bao giờ quay về 0. Tổng số lần nó tăng là bao nhiêu?
+--- hints.en
+- The first loop halves: 16, 8, 4, 2, then stops.
+- The inner loop of `c` runs for j = 1, 2, 4, 8, so 4 times for each `i`.
+- In the last one, `l` never goes back to 0. How many times can it increase in total?
+--- explain.vi
+- `a` = log₂16 = 4: **O(log n)**
+- `b` = 16 · 3 = 48: **O(n)**, vì 3 là hằng số
+- `c` = 16 · 4 = 64: **O(n log n)**
+- `d` = 15: **O(n)**, dù có hai vòng lồng nhau. Đây là mẫu hai con trỏ.
+--- explain.en
+- `a` = log₂16 = 4: **O(log n)**
+- `b` = 16 · 3 = 48: **O(n)**, since 3 is a constant
+- `c` = 16 · 4 = 64: **O(n log n)**
+- `d` = 15: **O(n)** despite the nested loops. This is the two-pointer pattern.
+
+=== bo-write-two-sum
+level: 4
+time: 12
+title.vi: Two Sum: tìm hai số có tổng cho trước
+title.en: Two Sum
+--- desc.vi
+Viết `twoSum(a, target)` trả về chỉ số `{i, j}` với `i < j` sao cho `a[i] + a[j] == target`. Mỗi bài có nhiều nhất một đáp án. Không có thì trả về `{-1, -1}`.
+
+Yêu cầu **O(n)**: mảng có thể dài 200 000 phần tử.
+--- desc.en
+Write `twoSum(a, target)`, which returns indexes `{i, j}` with `i < j` such that `a[i] + a[j] == target`. There is at most one answer. If there is none, return `{-1, -1}`.
+
+It must be **O(n)**: the array may have 200,000 elements.
+--- starter
+#include <iostream>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+std::pair<int, int> twoSum(const std::vector<int>& a, int target) {
+    // viết ở đây / write here
+    return {-1, -1};
+}
+
+int main() {
+    auto [i, j] = twoSum({2, 7, 11, 15}, 9);
+    std::cout << i << " " << j << "\n";   // 0 1
+}
+--- solution
+#include <iostream>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+std::pair<int, int> twoSum(const std::vector<int>& a, int target) {
+    std::unordered_map<long long, int> seen;
+    for (int j = 0; j < static_cast<int>(a.size()); ++j) {
+        long long need = static_cast<long long>(target) - a[j];
+        if (auto it = seen.find(need); it != seen.end())
+            return {it->second, j};
+        seen[a[j]] = j;
+    }
+    return {-1, -1};
+}
+
+int main() {
+    auto [i, j] = twoSum({2, 7, 11, 15}, 9);
+    std::cout << i << " " << j << "\n";   // 0 1
+}
+--- wrong
+#include <unordered_map>
+#include <utility>
+#include <vector>
+std::pair<int, int> twoSum(const std::vector<int>& a, int target) {
+    std::unordered_map<int, int> pos;
+    for (int i = 0; i < (int)a.size(); ++i) pos[a[i]] = i;
+    for (int i = 0; i < (int)a.size(); ++i)
+        if (pos.count(target - a[i])) return {i, pos[target - a[i]]};
+    return {-1, -1};
+}
+--- tests
+using P = std::pair<int, int>;
+TEST("Ví dụ trong đề|The example") { CHECK(twoSum({2, 7, 11, 15}, 9) == (P{0, 1})); }
+TEST("Hai số bằng nhau|Two equal numbers") { CHECK(twoSum({3, 3}, 6) == (P{0, 1})); }
+TEST("Không dùng một phần tử hai lần|Do not use one element twice") { CHECK(twoSum({3, 2, 4}, 6) == (P{1, 2})); }
+HIDDEN("Không có đáp án|No answer") { CHECK(twoSum({1, 2}, 100) == (P{-1, -1})); CHECK(twoSum({}, 0) == (P{-1, -1})); }
+HIDDEN("Số rất lớn và số âm|Very large and negative numbers") { CHECK(twoSum({-2147483647, 5, 1}, 2147483647) == (P{-1, -1})); CHECK(twoSum({-3, 4, 3, 90}, 0) == (P{0, 2})); }
+HIDDEN("200 000 phần tử|200,000 elements") { std::vector<int> a(200000); for (int i = 0; i < 200000; ++i) a[i] = i * 2; a[199999] = 1; a[199998] = 1000000; CHECK(twoSum(a, 1000001) == (P{199998, 199999})); }
+--- hints.vi
+- Cách ngây thơ xét mọi cặp là O(n²). Chỗ lãng phí: với mỗi `a[j]`, ta đi tìm lại `target - a[j]` từ đầu.
+- Nhớ các số đã đi qua trong `unordered_map<giá trị, chỉ số>` để tìm trong O(1).
+- Tìm **trước**, thêm **sau**. Như vậy một phần tử không ghép với chính nó.
+--- hints.en
+- The naive way checks every pair in O(n²). The waste: for each `a[j]` you search for `target - a[j]` from scratch.
+- Remember the numbers you have passed in an `unordered_map<value, index>` so you can look one up in O(1).
+- Look up **first**, insert **after**. That way an element never pairs with itself.
+--- explain.vi
+Thời gian O(n) trung bình, bộ nhớ O(n). Đây là ví dụ kinh điển của đổi bộ nhớ lấy thời gian.
+
+`target - a[j]` có thể tràn `int`, nên lời giải tính bằng `long long`.
+
+**Interviewer hay hỏi tiếp:** nếu mảng đã sắp thì sao? Dùng hai con trỏ ở hai đầu: O(n) thời gian, O(1) bộ nhớ.
+--- explain.en
+O(n) time on average and O(n) memory. This is the classic example of trading memory for time.
+
+`target - a[j]` can overflow an `int`, so the solution uses `long long`.
+
+**A likely follow-up:** what if the array is sorted? Use two pointers from both ends: O(n) time, O(1) memory.
+
+=== bo-fix-slow
+level: 3
+time: 10
+title.vi: Đúng nhưng quá chậm
+title.en: Correct but too slow
+--- desc.vi
+`rangeSums(a, queries)` trả về tổng của `a[l..r]` (tính cả hai đầu) cho từng truy vấn `{l, r}`. Code đúng, nhưng mất O(n) cho mỗi truy vấn nên quá thời gian với dữ liệu lớn.
+
+Sửa để mỗi truy vấn chỉ mất **O(1)**.
+--- desc.en
+`rangeSums(a, queries)` returns the sum of `a[l..r]` (both ends included) for each query `{l, r}`. The code is correct, but it spends O(n) per query and times out on large data.
+
+Fix it so each query takes only **O(1)**.
+--- starter
+#include <iostream>
+#include <utility>
+#include <vector>
+
+std::vector<long long> rangeSums(const std::vector<int>& a,
+                                 const std::vector<std::pair<int, int>>& queries) {
+    std::vector<long long> out;
+    for (auto [l, r] : queries) {
+        long long s = 0;
+        for (int i = l; i <= r; ++i) s += a[i];
+        out.push_back(s);
+    }
+    return out;
+}
+
+int main() {
+    for (long long s : rangeSums({1, 2, 3, 4}, {{0, 3}, {1, 2}})) std::cout << s << " ";
+    std::cout << "\n";   // 10 5
+}
+--- solution
+#include <iostream>
+#include <utility>
+#include <vector>
+
+std::vector<long long> rangeSums(const std::vector<int>& a,
+                                 const std::vector<std::pair<int, int>>& queries) {
+    std::vector<long long> prefix(a.size() + 1, 0);
+    for (std::size_t i = 0; i < a.size(); ++i) prefix[i + 1] = prefix[i] + a[i];
+
+    std::vector<long long> out;
+    out.reserve(queries.size());
+    for (auto [l, r] : queries) out.push_back(prefix[r + 1] - prefix[l]);
+    return out;
+}
+
+int main() {
+    for (long long s : rangeSums({1, 2, 3, 4}, {{0, 3}, {1, 2}})) std::cout << s << " ";
+    std::cout << "\n";   // 10 5
+}
+--- wrong
+#include <utility>
+#include <vector>
+std::vector<long long> rangeSums(const std::vector<int>& a,
+                                 const std::vector<std::pair<int, int>>& queries) {
+    std::vector<int> prefix(a.size() + 1, 0);
+    for (std::size_t i = 0; i < a.size(); ++i) prefix[i + 1] = (int)((unsigned)prefix[i] + (unsigned)a[i]);
+    std::vector<long long> out;
+    for (auto [l, r] : queries) out.push_back((long long)prefix[r + 1] - prefix[l]);
+    return out;
+}
+--- tests
+using V = std::vector<long long>;
+TEST("Ví dụ trong đề|The example") { CHECK_EQ(rangeSums({1, 2, 3, 4}, {{0, 3}, {1, 2}}), (V{10, 5})); }
+TEST("Đoạn một phần tử, số âm|Single element, negatives") { CHECK_EQ(rangeSums({5, -7, 2}, {{1, 1}, {0, 2}}), (V{-7, 0})); }
+HIDDEN("Tổng vượt quá int|Sums larger than an int") { std::vector<int> a(4, 2000000000); CHECK_EQ(rangeSums(a, {{0, 3}}), (V{8000000000LL})); }
+HIDDEN("200 000 phần tử, 200 000 truy vấn|200,000 elements and queries") { int n = 200000; std::vector<int> a(n, 1); std::vector<std::pair<int, int>> q(n, {0, n - 1}); auto r = rangeSums(a, q); CHECK_EQ(r.back(), (long long)n); }
+--- hints.vi
+- Các truy vấn cộng đi cộng lại cùng những phần tử đó. Tính trước cái gì để dùng lại?
+- Gọi `prefix[i]` là tổng của `i` phần tử đầu tiên. Tổng của `a[l..r]` là hiệu của hai giá trị nào?
+- Đáp án là `prefix[r + 1] - prefix[l]`. Nhớ dùng `long long`.
+--- hints.en
+- The queries add up the same elements over and over. What could you compute in advance and reuse?
+- Let `prefix[i]` be the sum of the first `i` elements. Which two values do you subtract to get the sum of `a[l..r]`?
+- The answer is `prefix[r + 1] - prefix[l]`. Remember to use `long long`.
+--- explain.vi
+Đây là **tổng tiền tố** (prefix sum). Chuẩn bị O(n) một lần, mỗi truy vấn O(1). Tổng O(n + q) thay vì O(n · q).
+
+Mảng `prefix` dài hơn `a` một phần tử, với `prefix[0] = 0`. Nhờ vậy truy vấn bắt đầu từ 0 không cần xử lý riêng.
+
+Nếu mảng còn bị sửa giữa các truy vấn thì cần cấu trúc khác, như Fenwick tree: O(log n) cho cả sửa lẫn hỏi.
+--- explain.en
+This is a **prefix sum**. Prepare once in O(n), then each query is O(1). The total is O(n + q) instead of O(n · q).
+
+`prefix` is one element longer than `a`, with `prefix[0] = 0`. That way a query starting at 0 needs no special case.
+
+If the array also changes between queries you need another structure, such as a Fenwick tree: O(log n) for both updates and queries.

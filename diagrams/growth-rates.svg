@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 270">
+<g class="gray"><path class="arr" d="M50 230h320"/><path class="arr" d="M50 230V30"/><text x="370" y="250" class="d end" data-en="input size n">kích thước n</text><text x="14" y="22" class="d" data-en="number of steps">số bước</text></g>
+<g class="heap"><path class="arr hot" d="M50 224h300"/><text x="356" y="222" class="h tc">1</text><path class="arr hot" d="M50 230C70 212 150 206 350 200"/><text x="318" y="192" class="h tc">log n</text></g>
+<g data-from="2" class="stack"><path class="arr hot" d="M50 230L350 140"/><text x="356" y="142" class="h tc">n</text></g>
+<g data-from="3" class="data"><path class="arr hot" d="M50 230C130 200 240 130 320 60"/><text x="326" y="58" class="h tc">n log n</text></g>
+<g data-from="4" class="red"><path class="arr hot" d="M50 230C120 215 170 130 200 36"/><text x="206" y="42" class="h tc">n²</text><path class="arr hot" d="M50 230C80 226 100 150 110 36"/><text x="116" y="42" class="h tc">2ⁿ</text></g>
+</svg>

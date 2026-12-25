@@ -126,19 +126,32 @@ def one(j):
     return None
 
 def secrets():
+    # tools/deny.local.txt (không đưa lên git): mỗi dòng một mẫu regex cần tránh, ví dụ tên công ty
+    local = ROOT / "tools/deny.local.txt"
+    deny = [r"\bsk-[A-Za-z0-9]{16,}", r"[\w.+-]+@[\w-]+\.(?:com|vn|net)\b"] + (local.read_text(encoding="utf-8").split() if local.exists() else [])
     for p in ROOT.rglob("*"):
-        if p.is_file() and ".git" not in p.parts and p.name != "check.py":
+        if p.is_file() and ".git" not in p.parts and p.name not in ("check.py", "deny.local.txt"):
             s = p.read_text(encoding="utf-8", errors="ignore")
-            for rx in (r"\bsk-[A-Za-z0-9]{16,}", r"[\w.+-]+@[\w-]+\.(?:com|vn|net)\b", r"(?i)\bf-?soft\b|\bfpt\b|viettel"):
+            for rx in deny:
                 m = re.search(rx, s)
                 if m: bad(p.relative_to(ROOT), "có chuỗi không nên công khai:", m[0])
+
+def write_index(ready):
+    """content/index.json: danh sách câu hỏi và bài code, để trang chủ không phải tải mọi bài."""
+    idx = {}
+    for t in ready:
+        E = exercises(read(f"exercises/{t}.txt"))
+        idx[t] = {"q": [[q, lv] for q, lv, _ in questions(read(f"content/vi/{t}.md"))],
+                  "e": [{"id": e["id"], "topic": t, "level": int(e["level"]), "title.vi": e["title.vi"], "title.en": e["title.en"]} for e in E]}
+    s = "{\n" + ",\n".join(f"{json.dumps(k)}:{json.dumps(v, ensure_ascii=False, separators=(',', ':'))}" for k, v in idx.items()) + "\n}\n"
+    (ROOT / "content/index.json").write_text(s, encoding="utf-8", newline="\n")
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]; t0 = time.time()
     topics = [t for g in json.loads(read("content/topics.json"))["groups"] for t in g["topics"]]
     ready = [t["id"] for t in topics if t.get("ready")]; ids, ex_ids = {t["id"] for t in topics}, set()
     for t in ready: structure(t, ids, ex_ids)
-    secrets()
+    secrets(); write_index(ready)
     J = [] if "--offline" in sys.argv else [j for t in ready if not args or t in args for j in jobs(t)]
     with ThreadPoolExecutor(JOBS) as p:
         for r in p.map(one, J):

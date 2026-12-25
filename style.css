@@ -20,7 +20,7 @@ header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px so
 .sw{display:flex}.sw button{padding:6px 10px;border-radius:0}.sw button:first-child{border-radius:7px 0 0 7px}.sw button:last-child{border-radius:0 7px 7px 0;margin-left:-1.5px}.ico{padding:8px;border-color:transparent}
 main{max-width:980px;margin:auto;padding:clamp(20px,4vw,44px) max(16px,3vw) 80px}main.read{max-width:1100px}main.wide{max-width:1500px;padding-top:18px}
 .hero p{font-size:18px;color:var(--dim);max-width:60ch;margin-top:12px}
-.find input,.fld textarea{width:100%;font-family:inherit;font-size:16px;line-height:1.5;color:inherit;background:var(--soft);border:1.5px solid var(--line);border-radius:7px;padding:11px 14px}.find{display:block;margin:26px 0 20px}
+.find input,.fld textarea,.fld select{width:100%;font-family:inherit;font-size:16px;line-height:1.5;color:inherit;background:var(--soft);border:1.5px solid var(--line);border-radius:7px;padding:11px 14px}.find{display:block;margin:26px 0 20px}
 /* Bản đồ chủ đề: mỗi nhóm là một vùng nhớ, mỗi bài là một địa chỉ */
 .map{border:1.5px solid var(--line);border-radius:9px;overflow:hidden}.seg{--c:var(--gray);--b:var(--grayb);border-left:7px solid var(--c)}.seg+.seg{border-top:1.5px solid var(--line)}
 .text{--c:var(--text);--b:var(--textb)}.ro{--c:var(--ro);--b:var(--rob)}.data{--c:var(--data);--b:var(--datab)}.heap{--c:var(--heap);--b:var(--heapb)}.stack{--c:var(--stack);--b:var(--stackb)}.red{--c:var(--bad);--b:var(--badbg)}.algo{--c:var(--algo);--b:var(--algob)}.gray{--c:var(--gray);--b:var(--grayb)}
@@ -65,3 +65,4 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;margin:8px
 .ed pre,.ed textarea,.ed-num{font-size:16px}.ed-num{padding-inline:6px}.ed-scroll{max-height:52vh}.ed-keys{display:flex;overflow-x:auto;border-top:1px solid var(--line);background:var(--bg);touch-action:pan-x}.ed-keys button{flex:none;border:0;border-right:1px solid var(--line);border-radius:0;min-width:44px;justify-content:center;font-family:var(--mono)}}
 @media(max-width:520px){.hd{gap:6px;padding-inline:12px}.hd nav a{padding:10px 6px;font-size:14.5px}.brand{display:none}.sw button{padding:6px 8px;font-size:14px}.map li>*{grid-template-columns:44px minmax(0,1fr);padding-inline:12px}.map .st{grid-column:2}.q summary{flex-direction:column-reverse;gap:6px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.exs li[hidden],.lvs[hidden]{display:none}.pickt{display:block;max-width:420px}.exs li:not([hidden])~li{border-top:1px solid var(--line)}
