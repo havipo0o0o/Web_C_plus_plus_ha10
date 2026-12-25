@@ -1,15 +1,152 @@
 # C++ idioms: Pimpl, type erasure, CRTP, policies
-@hook These techniques are not in the book of 23 patterns because they grow out of C++ itself: headers, templates, and destructors that run at the right moment. C++ interviews from middle level up ask about them more than about Visitor or Builder.
+@hook These techniques are not in the book of 23 patterns, because they grew out of C++ itself: headers, templates, and destructors that run at the right moment. From middle level on, C++ interviews ask about them more often than about Visitor or Builder.
 
-## 1. Definition and how it works
+## Overview
 
-| Idiom | Problem | How |
-|---|---|---|
-| **Pimpl** | changing private parts recompiles the whole project | hide the data behind a `unique_ptr<Impl>` |
-| **Type erasure** | polymorphism without forcing types to share a base | a virtual interface hidden inside an ordinary class |
-| **CRTP** | reuse code from a base without virtual calls | `class X : public Base<X>` |
-| **Policy** | combine behaviours at compile time | each behaviour is a template parameter |
-| **Scope guard** | cleanup must run on return and on exceptions | an object whose destructor does it |
+An *idiom* is a habitual way of saying something in a language. A learner may understand every word in "piece of cake" and still miss the meaning. C++ code is the same: you can know all the syntax and still freeze in front of `class Version : Comparable<Version>`.
+
+This lesson covers the five most common "phrases". Each one answers a very concrete annoyance:
+
+- "I keep forgetting to clean up when I `return` early." → *Scope guard*
+- "I changed one private variable and the whole project rebuilds for 20 minutes." → *Pimpl*
+- "I want `Circle` and `Label` in one vector, but they are not related." → *Type erasure*
+- "I have to copy the same code into 10 classes." → *CRTP*
+- "I want to swap the locking or the allocation without paying for it at run time." → *Policy*
+
+```map
+Scope guard :: Cleanup that is certain to run, however you leave.
+Pimpl :: Hide the inner parts from the header file.
+Type erasure :: Polymorphism for unrelated types.
+CRTP :: The base class knows the subclass, at compile time.
+Policy :: Plug behaviour into a class through a template parameter.
+```
+
+## 1. Scope guard
+
+### What it is
+
+A **scope guard** is a small object whose **destructor does the cleanup**. The object dies when the block `{ }` ends, so the cleanup is certain to run, whether you `return` early, `break`, or an exception is thrown.
+
+It is simply [RAII](#/en/l/raii-exceptions) for **an action** instead of a resource.
+
+### How to use it
+
+A function sets a "busy" flag, does its work, and clears the flag:
+
+```cpp bad run
+#include <iostream>
+
+bool busy = false;
+
+bool save(bool diskFull) {
+    busy = true;
+    if (diskFull) return false;                   // early exit, the flag stays on
+    // ... write the file
+    busy = false;
+    return true;
+}
+
+int main() {
+    save(true);
+    std::cout << "busy = " << busy << "\n";
+}
+```
+```output
+busy = 1
+```
+
+From now on the program thinks it is busy forever. You could add `busy = false;` before the `return`, but next year somebody adds one more `return` and the bug is back. Let a destructor take care of it:
+
+```cpp good run
+#include <iostream>
+
+bool busy = false;
+
+class SetBusy {
+public:
+    SetBusy() : old_(busy) { busy = true; }
+    ~SetBusy() { busy = old_; }  // always runs when the block ends
+    SetBusy(const SetBusy&) = delete;             // a copy would restore twice
+    SetBusy& operator=(const SetBusy&) = delete;
+private:
+    bool old_;
+};
+
+bool save(bool diskFull) {
+    SetBusy guard;
+    if (diskFull) return false;
+    return true;
+}
+
+int main() {
+    save(true);
+    std::cout << "busy = " << busy << "\n";
+}
+```
+```output
+busy = 0
+```
+
+A more general version takes **any lambda** and runs it in its destructor. You will write it yourself in the coding practice at the end of the page.
+
+### When to use it
+
+Before writing your own, check whether the standard already has it:
+
+| To clean up | Use |
+|---|---|
+| unlocking a mutex | `std::lock_guard`, `std::scoped_lock` |
+| freeing memory | `std::unique_ptr`, `std::vector` |
+| closing a `FILE*` or a C library handle | `std::unique_ptr` with its own deleter |
+| waiting for a thread to end | `std::jthread` (C++20) |
+
+Write your own when the cleanup **does not belong to a resource**: restoring a value, deleting a temporary file, reversing a step that was already done.
+
+### Common mistakes
+
+**Forgetting to name the guard.** This is the most famous mistake:
+
+```cpp bad run
+#include <iostream>
+
+struct Guard { ~Guard() { std::cout << "clean up\n"; } };
+
+int main() {
+    Guard{};  // a temporary: dies at the end of this line
+    std::cout << "working\n";
+}
+```
+```output
+clean up
+working
+```
+
+The cleanup ran **before** the work. With a mutex, `std::lock_guard<std::mutex>{m};` locks and unlocks right away, and the code after it runs without any lock. You must write `Guard g;`. Put `[[nodiscard]]` on the constructor and the compiler helps with a warning.
+
+**Throwing during cleanup.** Destructors are `noexcept` by default. An exception that escapes one ends the program:
+
+```cpp bad run expect=terminate
+#include <stdexcept>
+
+// implicitly noexcept
+struct Guard { ~Guard() { throw std::runtime_error("clean up failed"); } };
+
+int main() {
+    try { Guard g; } catch (...) {}               // cannot catch it
+}
+```
+
+Catch errors inside the destructor and log them.
+
+**Declaring things in the wrong order.** A guard that is declared **first** runs **last**. If its cleanup lambda uses `file`, and `file` is declared after the guard, then `file` is already dead when the guard runs.
+
+## 2. Pimpl
+
+### What it is
+
+**Pimpl** (*pointer to implementation*) leaves only **one pointer** in the header and moves all private data into the `.cpp` file.
+
+Why is it needed? In C++ a header must list even the **private** members, because the compiler has to know how big the object is. The consequence: add one private variable and every file that includes the header is recompiled, even though none of them uses that variable.
 
 ```diagram pimpl-layout
 1. An ordinary class: the header lists every member, so users must include the inner libraries too.
@@ -18,7 +155,9 @@
 4. The price: one more heap allocation on creation, and one pointer to follow on each call.
 ```
 
-### Pimpl
+### How to use it
+
+The three parts below normally live in three files. Here they are put together so that the sample runs:
 
 ```cpp run
 // ===== widget.h =====
@@ -26,40 +165,121 @@
 class Widget {
 public:
     Widget();
-    ~Widget();                                  // declared here, defined in the .cpp
+    ~Widget();  // declared here, defined in the .cpp
     Widget(Widget&&) noexcept;
     Widget& operator=(Widget&&) noexcept;
-    int hits();
+    int click();
 private:
-    struct Impl;                                // an incomplete type
+    struct Impl;  // says it exists, not what is in it
     std::unique_ptr<Impl> p_;
 };
 
 // ===== widget.cpp =====
-#include <iostream>
 #include <string>
-struct Widget::Impl { std::string name = "w"; int hits = 0; };
+struct Widget::Impl {                           // change this as you like
+    std::string name = "button";
+    int clicks = 0;
+};
 Widget::Widget() : p_(std::make_unique<Impl>()) {}
 Widget::~Widget() = default;                    // Impl is complete by now
 Widget::Widget(Widget&&) noexcept = default;
 Widget& Widget::operator=(Widget&&) noexcept = default;
-int Widget::hits() { return ++p_->hits; }
+int Widget::click() { return ++p_->clicks; }
 
+// ===== main.cpp =====
+#include <iostream>
 int main() {
     Widget w;
-    w.hits();
-    std::cout << w.hits() << " " << (sizeof(Widget) == sizeof(void*)) << "\n";
+    w.click();
+    std::cout << w.click() << " clicks\n";
+    std::cout << (sizeof(Widget) == sizeof(void*)) << "\n";   // just one pointer
 }
 ```
 ```output
-2 1
+2 clicks
+1
 ```
 
-**Why declare the destructor?** Otherwise the compiler generates it in the header, where the class is used. There `Impl` is still incomplete, `unique_ptr` does not know how to `delete` it, and you get `invalid application of 'sizeof' to incomplete type`.
+`main.cpp` does not know that `Widget` contains a `std::string`. Replace it with a whole database connection and `main.cpp` still does not have to be recompiled.
 
-### Type erasure: polymorphism without inheritance
+### Under the hood
 
-`std::function` holds anything callable even though lambdas have no common base class. The trick has three layers: a virtual interface **hidden inside**, a template that implements it for each type, and an ordinary class on the outside.
+**Why must the destructor be declared, even if its body is only `= default`?** This is the number one interview question about Pimpl.
+
+1. If you do not write a destructor, the compiler generates one **where it is used**, which is in `main.cpp`.
+2. That destructor destroys the `unique_ptr<Impl>`, so it has to `delete` an `Impl`.
+3. But in `main.cpp` only the name `Impl` has been declared. To `delete` it, the compiler must know what is inside.
+4. The result: `error: invalid application of 'sizeof' to incomplete type 'Widget::Impl'`.
+
+Writing `Widget::~Widget() = default;` in the `.cpp`, **after** the definition of `Impl`, moves the code generation to a place where `Impl` is complete. The move constructor and move assignment need the same treatment, because they may have to destroy an `Impl` too.
+
+**Pimpl and the ABI.** When you ship a library as a `.so` or `.dll`, your customer's program has the size of your class **compiled in**. Add one variable and everything is shifted. With Pimpl the size is always one pointer, so you can replace the library file and customers do not need to recompile.
+
+### When to use it
+
+| | Pimpl | Pure virtual interface | C++20 module |
+|---|---|---|---|
+| Hides the inner parts | yes | yes | yes |
+| Creating an object | an ordinary constructor | through a factory function | an ordinary constructor |
+| Add data without breaking the ABI | yes | yes | not by itself |
+| Cost | heap and one pointer | heap and virtual calls | none |
+
+- Use it for: libraries shipped to other people; classes included in hundreds of places; classes that drag in very heavy headers.
+- Avoid it for: small classes created by the million, such as pixels or coordinates. One heap allocation per object is far too expensive.
+
+### Common mistakes
+
+**Switching to `shared_ptr` to make copying easy.** With `unique_ptr` the class can only be moved. With `shared_ptr` it can be copied, but the two objects **share** one `Impl`:
+
+```cpp bad run
+#include <iostream>
+#include <memory>
+#include <string>
+
+class Profile {
+    struct Impl { std::string name; };
+    std::shared_ptr<Impl> p_ = std::make_shared<Impl>();
+public:
+    void rename(std::string n) { p_->name = std::move(n); }
+    const std::string& name() const { return p_->name; }
+};
+
+int main() {
+    Profile a;
+    a.rename("Ann");
+    Profile b = a;                                // looks like a copy
+    b.rename("Bob");
+    std::cout << a.name() << "\n";                // a changed too
+}
+```
+```output
+Bob
+```
+
+Keep the `unique_ptr` and write a copy constructor that creates a new `Impl`: `p_(std::make_unique<Impl>(*o.p_))`.
+
+**Using an object after it was moved from.** After `Widget b = std::move(a);`, `a.p_` is `nullptr`. Calling `a.click()` crashes. With most other classes a moved-from object is still usable, so users are easily surprised. Document it, or add `assert(p_)`.
+
+**Losing `const`.** In a `const` function `p_` is a constant pointer, but **what it points to** is not. You can modify `p_->clicks` in a `const` function and the compiler says nothing. You have to be disciplined yourself.
+
+## 3. Type erasure
+
+### What it is
+
+**Type erasure** hides the real type behind one ordinary class, so that several **unrelated** types can be used in the same place.
+
+You have already used it: a `std::function<void()>` can hold a function pointer, a lambda, or an object with `operator()`. These three have no common base class. `std::any` and the deleter of `shared_ptr` work the same way.
+
+```diagram type-erasure
+1. `Circle` and `Label` inherit nothing in common, so they cannot go into one `vector`.
+2. `Drawable` receives a `Circle`. The compiler generates a class `Model<Circle>` around it.
+3. It receives a `Label` and `Model<Label>` is generated. Both implement a hidden interface called `Concept`.
+4. From outside there is just one type, `Drawable`, which fits into a vector easily.
+```
+
+### How to use it
+
+There are three layers: the **shell** (`Drawable`), the **hidden interface** (`Concept`), and a **connector** generated for each type (`Model<T>`).
 
 ```cpp run
 #include <iostream>
@@ -68,13 +288,13 @@ int main() {
 #include <utility>
 #include <vector>
 
-class Drawable {
-    struct Concept {                                          // the hidden interface
+class Drawable {  // the shell: an ordinary class
+    struct Concept {  // the hidden interface
         virtual ~Concept() = default;
         virtual void draw() const = 0;
         virtual std::unique_ptr<Concept> clone() const = 0;
     };
-    template <class T> struct Model : Concept {               // generated for each type
+    template <class T> struct Model : Concept {  // generated for each type T
         T value;
         explicit Model(T v) : value(std::move(v)) {}
         void draw() const override { value.draw(); }
@@ -88,25 +308,83 @@ public:
     void draw() const { self_->draw(); }
 };
 
-struct Circle { void draw() const { std::cout << "circle "; } };      // inherits from nothing
-struct Label { std::string s; void draw() const { std::cout << s << " "; } };
+// inherits nothing
+struct Circle { void draw() const { std::cout << "circle\n"; } };
+struct Label { std::string s; void draw() const { std::cout << s << "\n"; } };
 
 int main() {
-    std::vector<Drawable> v;
-    v.push_back(Circle{});
-    v.push_back(Label{"hello"});
-    std::vector<Drawable> copy = v;                           // copied like a value
+    std::vector<Drawable> page;
+    page.push_back(Circle{});
+    page.push_back(Label{"hello"});
+    std::vector<Drawable> copy = page;  // copies like a value
     for (const auto& d : copy) d.draw();
-    std::cout << "\n";
 }
 ```
 ```output
-circle hello 
+circle
+hello
 ```
 
-The big benefits: it works with types you **cannot modify**, and the objects behave like values that copy and assign normally.
+Follow the line `page.push_back(Circle{})`:
 
-### CRTP: a base class that knows its derived class
+1. `push_back` needs a `Drawable` and you hand it a `Circle`. The template constructor accepts it with `T = Circle`.
+2. The constructor creates a `Model<Circle>` on the heap and stores the `Circle` inside.
+3. From here on the pointer has only the type `Concept*`. The word "Circle" has been **erased** from the outer type and survives only in the vtable.
+4. `d.draw()` makes a virtual call through `Concept`, reaches `Model<Circle>::draw`, and then `Circle::draw`.
+
+`Circle` only has to **have a `draw()` function**. It does not need to know that `Drawable` exists. That is why this works even with types you cannot edit.
+
+### Under the hood
+
+- There are still virtual functions and heap memory, only **hidden inside**. This is not a way to be faster than virtual functions.
+- `std::function` and `std::any` optimise further: small things are stored right inside the object, without a heap allocation (*small buffer optimization*). In GCC, `std::function` has room for 16 bytes.
+- `clone()` is needed because a `Concept*` does not reveal which type to copy. Only `Model<T>` knows.
+
+### When to use it
+
+| | Virtual functions | Type erasure | `variant` |
+|---|---|---|---|
+| Types must inherit | yes | **no** | no |
+| Set of types | open | open | closed, known in advance |
+| In a `vector` | through `unique_ptr` | directly, as a value | directly, as a value |
+| Copying | you write `clone` yourself | works normally | works normally |
+| Work for you | little | a lot | little |
+
+Only **one** function needed? Use `std::function` and do not write your own. Several functions, and you do not want to force users to inherit: write the type erasure yourself.
+
+### Common mistakes
+
+**A template constructor that swallows the copy constructor.**
+
+```cpp bad
+template <class T> Drawable(T&& v);  // accepts anything, even a Drawable
+Drawable(const Drawable&);
+
+Drawable a = Circle{};
+Drawable b = a;  // a is not const: the template fits better
+```
+
+When you copy a **non-const** object, `T&&` is a more exact match than `const Drawable&`. So it wraps a `Drawable` inside a `Drawable` instead of copying, and may recurse forever. Take the value as `T v` like the sample above, or block it with `requires (!std::same_as<std::remove_cvref_t<T>, Drawable>)`.
+
+**Taking out the wrong type.** With `std::any`, `std::any_cast<int>(a)` throws `std::bad_any_cast` if there is a `long` inside. No implicit conversion happens at all. If you constantly have to ask "what is in there?", use a `variant`.
+
+**Using it without a need.** If you write all the types yourself and they can all inherit, a base class with virtual functions is shorter and everyone can read it.
+
+## 4. CRTP
+
+### What it is
+
+**CRTP** (*curiously recurring template pattern*) means a subclass inherits from a template and passes **itself** as the argument:
+
+```cpp
+struct Version : Comparable<Version> { /*...*/ };
+```
+
+This way the base class knows the type of the subclass **at compile time**, and can call its functions without virtual functions. The main purpose: write a piece of code once in the base, and **every subclass has it**.
+
+### How to use it
+
+You only write `<`. The base class adds `>`, `<=` and `>=`:
 
 ```cpp run
 #include <iostream>
@@ -114,77 +392,259 @@ The big benefits: it works with types you **cannot modify**, and the objects beh
 template <class Derived> struct Comparable {
     friend bool operator>(const Derived& a, const Derived& b) { return b < a; }
     friend bool operator<=(const Derived& a, const Derived& b) { return !(b < a); }
+    friend bool operator>=(const Derived& a, const Derived& b) { return !(a < b); }
 };
-struct Version : Comparable<Version> {              // write <, get > and <= for free
+
+struct Version : Comparable<Version> {
     int n;
     explicit Version(int x) : n(x) {}
     friend bool operator<(const Version& a, const Version& b) { return a.n < b.n; }
 };
+struct Price : Comparable<Price> {                // reused as it is
+    double v;
+    explicit Price(double x) : v(x) {}
+    friend bool operator<(const Price& a, const Price& b) { return a.v < b.v; }
+};
 
 int main() {
-    Version a(1), b(2);
-    std::cout << (b > a) << (a <= b) << " " << (sizeof(Version) == sizeof(int)) << "\n";
+    std::cout << (Version(2) > Version(1)) << (Price(5) >= Price(9)) << "\n";
+    // the base costs no bytes
+    std::cout << (sizeof(Version) == sizeof(int)) << "\n";
 }
 ```
 ```output
-11 1
+10
+1
 ```
 
-No vtable, no virtual calls, and the empty base takes no space. `std::enable_shared_from_this<T>` is CRTP in the standard library. C++23's *deducing this* replaces many uses. For comparisons alone, C++20 has `operator<=>`.
+The base class can also call **into** the subclass with a `static_cast`:
 
-### Policy-based design
+```cpp run
+#include <iostream>
+#include <string>
 
-`std::vector<T, Allocator>` and `std::unique_ptr<T, Deleter>` let you replace how memory is allocated and how things are deleted. An empty policy does not make the object bigger, thanks to the *empty base optimization* or `[[no_unique_address]]`.
+template <class Derived> struct Greeter {
+    void greet() const {
+        // safe: *this really is a Derived
+        const auto& me = static_cast<const Derived&>(*this);
+        std::cout << "Hello, " << me.name() << "\n";
+    }
+};
+struct Cat : Greeter<Cat> { std::string name() const { return "cat"; } };
+struct Robot : Greeter<Robot> { std::string name() const { return "robot"; } };
 
-## 2. Usage and pitfalls
+int main() {
+    Cat().greet();
+    Robot().greet();
+}
+```
+```output
+Hello, cat
+Hello, robot
+```
 
-- Pimpl suits **libraries** shipped as binaries and headers included in very many places. Do not use it for small classes created by the million.
-- Type erasure suits polymorphism at a **boundary** where you do not want to force users to inherit.
-- Scope guard: the standard library covers most cases with `lock_guard` and `unique_ptr` with a deleter. Write your own when the cleanup is not tied to a resource.
+It looks like polymorphism, but `name()` is not virtual. The compiler knows exactly which function to call and usually inlines it.
 
-### Mistake 1: Pimpl without a deep copy
+### Under the hood
 
-`unique_ptr` makes the class move-only. If you switch to `shared_ptr<Impl>` to make it copyable, both objects **share** the data: change one and the other changes too. Write a copy constructor that creates a new `Impl`.
+**How can `Version` be passed to `Comparable<Version>` before it is finished?** Because the compiler works in two stages:
 
-### Mistake 2: using a moved-from Pimpl object
+1. At `: Comparable<Version>` it only needs the **outline** of the base class. No member of type `Derived` appears in that outline, so it does not need to know what `Version` contains.
+2. The **body** of `greet` is generated only when somebody calls it. By then `Cat` is complete.
 
-After a move, `p_` is `nullptr`. Any member function crashes. Document it, or check with an `assert`.
+That is why a member `Derived member_;` in a CRTP base class does not compile.
 
-### Mistake 3: CRTP with the wrong class
+`Greeter<Cat>` and `Greeter<Robot>` are **two different base classes**. No pointer can point to both, so they cannot share a `vector`.
+
+**C++23 has a shorter way** called *deducing this*: a function of the base class recognises the real type of the object by itself, without a template parameter on the class.
+
+```cpp
+struct Greeter {
+    void greet(this const auto& self) { std::cout << "Hello, " << self.name() << "\n"; }
+};
+struct Cat : Greeter { std::string name() const { return "cat"; } };
+```
+
+For comparisons alone, since C++20 one line is enough: `auto operator<=>(const Version&) const = default;`.
+
+### When to use it
+
+- Many classes need **the same code**, and that code has to call functions of the subclass.
+- The standard has `std::enable_shared_from_this<T>`: a class that inherits from it can get a `shared_ptr` to itself.
+- You do not need the types in one list. If you do, use virtual functions ([static and dynamic polymorphism compared](#/en/l/static-dynamic-poly)).
+
+### Common mistakes
+
+**Passing the wrong class.**
 
 ```cpp bad
-struct A : Base<A> {};
-struct B : Base<A> {};      // a copy-paste slip: the static_cast has the wrong type, UB
+struct Cat : Greeter<Cat> { /*...*/ };
+struct Dog : Greeter<Cat> { /*...*/ };  // copy and paste, forgot to edit
 ```
 
-Make the constructor of `Base` `private` and add `friend Derived;`: the slip no longer compiles.
+The `static_cast` turns a `Dog` into a `Cat`: undefined behaviour, and it still compiles. To block it, make the constructor of `Greeter` `private` and write `friend Derived;`. Then `Dog` is no friend of `Greeter<Cat>` and cannot be created.
 
-### Mistake 4: a template constructor that swallows copies
+**Forgetting a function the base needs, and getting a long error.** If `Cat` has no `name()`, the error is reported **inside** `Greeter` and not in `Cat`. With C++20, add a `static_assert` or a concept to `greet` for a readable message.
 
-With type erasure, `template <class T> Drawable(T&& v)` is a better match than the copy constructor when copying a **non-const** object: it wraps a `Drawable` in a `Drawable`, recursing forever. Take `T v` by value as above, or constrain it with `requires`.
+**Using the same name twice and calling in a circle.** The base has a `draw()` that calls `me.draw()`, and the subclass forgets to write `draw()`. It then calls itself and recurses until the stack overflows. Use two different names, such as `draw()` and `drawImpl()`.
 
-### Mistake 5: a scope guard that throws
+## 5. Policy
 
-Destructors are `noexcept` by default. If the cleanup throws, the program calls `std::terminate`. Catch errors inside.
+### What it is
 
-## 3. Comparison
+A **policy** is a small class that decides **one** aspect of behaviour and is given to a larger class through a **template parameter**. It is [Strategy](#/en/l/strategy-state-visitor), chosen at compile time.
 
-| | Virtual functions | Type erasure | CRTP | `variant` |
-|---|---|---|---|---|
-| Types must inherit | yes | no | yes, from a template | no |
-| Chosen at | run time | run time | compile time | run time, closed set |
-| Share one vector | through pointers | yes, as values | no | yes |
-| Cost of a call | virtual | virtual or function pointer | none | table lookup |
-| In the standard library | `std::pmr::memory_resource` | `std::function`, `std::any` | `enable_shared_from_this` | `std::variant` |
+You use policies every day, perhaps without noticing:
 
-| | Pimpl | Pure virtual interface | C++20 modules |
-|---|---|---|---|
-| Hides the inside | yes | yes | yes |
-| Creating an object | ordinary constructor | through a factory | ordinary constructor |
-| ABI stays when data is added | yes | yes | not by itself |
-| Cost | heap and one pointer | heap and virtual calls | none |
+- `std::vector<T, Allocator>`: the allocation policy.
+- `std::unique_ptr<T, Deleter>`: the deletion policy.
+- `std::map<K, V, Compare>`: the comparison policy.
 
-## 4. Interview questions
+### How to use it
+
+A counter where the user chooses whether it locks:
+
+```cpp run
+#include <iostream>
+#include <mutex>
+
+struct NoLock {  // the empty policy: does nothing
+    void lock() {}
+    void unlock() {}
+};
+
+template <class Lock = NoLock>
+class Counter {
+public:
+    void add() {
+        // with NoLock this line vanishes when optimised
+        std::lock_guard guard(lock_);
+        ++n_;
+    }
+    int value() const { return n_; }
+private:
+    int n_ = 0;
+    [[no_unique_address]] Lock lock_;             // an empty class takes no space
+};
+
+int main() {
+    Counter<> fast;                               // a single thread
+    Counter<std::mutex> safe;                     // several threads
+    fast.add();
+    safe.add();
+    std::cout << fast.value() + safe.value() << "\n";
+    std::cout << (sizeof(fast) == sizeof(int)) << (sizeof(safe) > sizeof(int)) << "\n";
+}
+```
+```output
+2
+11
+```
+
+The single-threaded version pays **nothing** for the ability to lock: not one byte and not one instruction. That is the spirit of C++: you do not pay for what you do not use.
+
+### Under the hood
+
+**Why does an empty class take no space here?** Normally every object needs at least 1 byte, so that two different objects have two different addresses. A 1-byte `NoLock` member plus padding would double the size of `Counter`. There are two ways around it:
+
+- `[[no_unique_address]]` (C++20): allows an empty member to overlap with something else.
+- Inheriting from the empty policy: an empty base class takes no space (*empty base optimization*). Older libraries do it this way.
+
+This is also why a `unique_ptr` whose deleter is a lambda without captures is still just 8 bytes, while a **function pointer** as deleter makes it 16: a function pointer is real data and must be stored.
+
+### When to use it
+
+| | Policy | Strategy with `std::function` |
+|---|---|---|
+| Chosen at | compile time | run time |
+| Cost | usually none | an indirect call |
+| Can change after creation | no | yes |
+| Type | `Counter<A>` differs from `Counter<B>` | always one type |
+| Compile errors | long, hard to read | short |
+
+Policies fit **shared libraries of code**, where each user needs a different optimisation. Ordinary application code rarely has to write its own.
+
+### Common mistakes
+
+**A function that accepts exactly one combination.** `void print(Counter<>& c)` does not accept a `Counter<std::mutex>`, because that is an entirely different type. Make the function a template, or keep the policy out of shared interfaces.
+
+**Too many policies.** `Cache<K, V, Lock, Evict, Alloc, Log>`: with six parameters nobody remembers the order, and each combination generates its own copy of the code, so the executable grows (*code bloat*). Stay below three, and give default values.
+
+**`shared_ptr` differs from `unique_ptr` here.** The type of a `shared_ptr` does not mention the deleter: it hides it by **type erasure** in the control block. That costs some memory and an indirect call, but two `shared_ptr<File>` with different deleters can be assigned to each other. Interviewers love to compare these two choices.
+
+## 6. Putting it together
+
+### The five side by side
+
+| Idiom | The annoyance it solves | The price |
+|---|---|---|
+| **Scope guard** | forgetting to clean up on early exits | almost none |
+| **Pimpl** | a private change rebuilds the whole project | heap, one pointer to follow |
+| **Type erasure** | unrelated types in the same place | heap, a hidden virtual call |
+| **CRTP** | copying the same code into many classes | one copy of the code per subclass, hard to read |
+| **Policy** | customising at no run-time cost | code in headers, many different types |
+
+### Virtual at the coarse level, templates at the fine level
+
+This is the model answer for every "design a system that is extensible and fast" question. Image filters as an example:
+
+```cpp run
+#include <functional>
+#include <iostream>
+#include <vector>
+
+// type erasure: one call for the WHOLE image
+using Filter = std::function<void(std::vector<int>&)>;
+
+// template: f is inlined into the loop
+template <class F> Filter eachPixel(F f) {
+    return [f](std::vector<int>& image) {
+        for (int& p : image) p = f(p);
+    };
+}
+
+int main() {
+    std::vector<Filter> chain;  // can change at run time
+    chain.push_back(eachPixel([](int p) { return p + 10; }));
+    chain.push_back(eachPixel([](int p) { return 255 - p; }));
+
+    std::vector<int> image{0, 100, 200};
+    for (const Filter& f : chain) f(image);
+    for (int p : image) std::cout << p << " ";
+    std::cout << "\n";
+}
+```
+```output
+245 145 45
+```
+
+- The list `chain` can be assembled while the program runs, thanks to `std::function`.
+- The indirect call happens **once per filter**. For an image with 10 million pixels, two filters are still only two indirect calls.
+- In the loop over the pixels `f` is a concrete type, so it is inlined and can be vectorised.
+
+### Shipping a library without breaking customers' programs
+
+A customer's program has three facts about your class compiled in: its **size**, the **position of every member**, and the **order of the vtable slots**.
+
+| Change in the new version | Does it break them? |
+|---|---|
+| add a **non-virtual** function | no |
+| edit a function body in the `.cpp` | no |
+| add data to `Impl` | no |
+| add a member to a public class | **breaks**: the size changes |
+| add or reorder virtual functions | **breaks**: the vtable slots shift |
+| change a parameter type of a function | **breaks**: the *mangled* name differs, the function is not found |
+| edit the body of an `inline` function in the header | dangerous: customers keep running the old one |
+
+### Choosing quickly
+
+1. Something must happen when a block ends? **Scope guard**, and check the standard first.
+2. A heavy header, or an ABI to keep? **Pimpl**.
+3. Several unrelated types in one list? **`std::function`** for one function, **type erasure** for more.
+4. The same code for many classes, known at compile time? **CRTP**, or *deducing this* from C++23.
+5. A library for many users, each with other needs? **Policy**.
+
+## 7. Interview questions
 
 ### [ci-raii-guard] [fresher] What is a scope guard, and when do you write your own?
 @short
@@ -307,7 +767,7 @@ An object must be destroyed in the module that created it, so a plugin exports b
 - create and destroy in one module
 - interface version
 
-## 5. Before you walk into the interview
+## 8. Before you walk into the interview
 
 **Five things to remember**
 

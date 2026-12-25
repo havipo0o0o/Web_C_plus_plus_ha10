@@ -1,15 +1,152 @@
 # Idiom riêng của C++: Pimpl, type erasure, CRTP, policy
 @hook Những kỹ thuật này không có trong sách 23 pattern, vì chúng sinh ra từ chính C++: header, template, và destructor chạy đúng lúc. Phỏng vấn C++ từ middle trở lên hỏi chúng nhiều hơn cả Visitor hay Builder.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-| Idiom | Vấn đề | Cách làm |
-|---|---|---|
-| **Pimpl** | sửa phần private làm cả dự án biên dịch lại | giấu dữ liệu sau `unique_ptr<Impl>` |
-| **Type erasure** | muốn đa hình mà không bắt các kiểu kế thừa chung | giao diện ảo giấu bên trong một class thường |
-| **CRTP** | lấy lại code ở class cha mà không tốn gọi ảo | `class X : public Base<X>` |
-| **Policy** | ghép hành vi lúc biên dịch | mỗi hành vi là một tham số template |
-| **Scope guard** | việc dọn dẹp phải chạy dù return hay ném exception | object có destructor làm việc đó |
+*Idiom* (thành ngữ) là cách viết quen tay của một ngôn ngữ. Người học tiếng Anh hiểu từng chữ trong "piece of cake" mà vẫn không hiểu cả câu. Code C++ cũng vậy: bạn có thể biết hết cú pháp mà vẫn đứng hình trước dòng `class Version : Comparable<Version>`.
+
+Bài này gồm năm "thành ngữ" hay gặp nhất. Mỗi cái trả lời một nỗi khó chịu rất cụ thể:
+
+- "Tôi cứ quên dọn dẹp khi `return` sớm." → *Scope guard*
+- "Sửa một biến private mà cả dự án biên dịch lại 20 phút." → *Pimpl*
+- "Tôi muốn để `Circle` và `Label` chung một vector, mà chúng chẳng có họ hàng gì." → *Type erasure*
+- "Tôi phải chép cùng một đoạn code vào 10 class." → *CRTP*
+- "Tôi muốn đổi cách khóa, cách cấp phát mà không tốn thêm gì lúc chạy." → *Policy*
+
+```map
+Scope guard :: Dọn dẹp chắc chắn chạy, dù thoát kiểu gì.
+Pimpl :: Giấu phần bên trong khỏi file header.
+Type erasure :: Đa hình cho các kiểu không họ hàng.
+CRTP :: Class cha biết class con là ai, ngay lúc biên dịch.
+Policy :: Lắp hành vi vào class bằng tham số template.
+```
+
+## 1. Scope guard
+
+### Là gì
+
+**Scope guard** (người gác khối lệnh) là một object nhỏ mà **destructor làm việc dọn dẹp**. Object hết đời khi ra khỏi khối `{ }`, nên việc dọn chắc chắn chạy, dù bạn `return` sớm, `break`, hay có exception.
+
+Nó chính là [RAII](#/vi/l/raii-exceptions) dùng cho **một hành động** thay vì một tài nguyên.
+
+### Cách dùng
+
+Một hàm bật cờ "đang bận", làm việc, rồi tắt cờ:
+
+```cpp bad run
+#include <iostream>
+
+bool busy = false;
+
+bool save(bool diskFull) {
+    busy = true;
+    if (diskFull) return false;                   // thoát sớm, quên tắt cờ
+    // ... ghi file
+    busy = false;
+    return true;
+}
+
+int main() {
+    save(true);
+    std::cout << "busy = " << busy << "\n";
+}
+```
+```output
+busy = 1
+```
+
+Từ đây chương trình tưởng mình bận mãi mãi. Bạn có thể thêm `busy = false;` trước `return`, nhưng sang năm ai đó thêm một `return` nữa thì lỗi quay lại. Hãy để destructor lo:
+
+```cpp good run
+#include <iostream>
+
+bool busy = false;
+
+class SetBusy {
+public:
+    SetBusy() : old_(busy) { busy = true; }
+    ~SetBusy() { busy = old_; }                   // luôn chạy khi ra khỏi khối
+    SetBusy(const SetBusy&) = delete;             // copy thì sẽ khôi phục hai lần
+    SetBusy& operator=(const SetBusy&) = delete;
+private:
+    bool old_;
+};
+
+bool save(bool diskFull) {
+    SetBusy guard;
+    if (diskFull) return false;
+    return true;
+}
+
+int main() {
+    save(true);
+    std::cout << "busy = " << busy << "\n";
+}
+```
+```output
+busy = 0
+```
+
+Bản tổng quát hơn nhận **một lambda bất kỳ** và chạy nó trong destructor. Bạn sẽ tự viết nó ở phần luyện code cuối trang.
+
+### Khi nào dùng
+
+Trước khi tự viết, xem chuẩn đã có sẵn chưa:
+
+| Cần dọn | Dùng sẵn |
+|---|---|
+| mở khóa mutex | `std::lock_guard`, `std::scoped_lock` |
+| giải phóng bộ nhớ | `std::unique_ptr`, `std::vector` |
+| đóng `FILE*`, handle của thư viện C | `std::unique_ptr` với deleter riêng |
+| chờ thread kết thúc | `std::jthread` (C++20) |
+
+Tự viết khi việc dọn **không gắn với tài nguyên nào**: khôi phục một giá trị, xóa file tạm, hoàn tác một bước đã làm.
+
+### Lỗi hay gặp
+
+**Quên đặt tên cho guard.** Đây là lỗi nổi tiếng nhất:
+
+```cpp bad run
+#include <iostream>
+
+struct Guard { ~Guard() { std::cout << "clean up\n"; } };
+
+int main() {
+    Guard{};  // object tạm: chết ngay cuối dòng này
+    std::cout << "working\n";
+}
+```
+```output
+clean up
+working
+```
+
+Dọn dẹp chạy **trước** khi làm việc. Với mutex, `std::lock_guard<std::mutex>{m};` khóa rồi mở ngay, và phần sau chạy không có khóa nào. Phải viết `Guard g;`. Thêm `[[nodiscard]]` vào constructor thì compiler cảnh báo giúp.
+
+**Ném exception trong lúc dọn.** Destructor mặc định là `noexcept`. Để exception bay ra khỏi nó là chương trình dừng luôn:
+
+```cpp bad run expect=terminate
+#include <stdexcept>
+
+// noexcept ngầm
+struct Guard { ~Guard() { throw std::runtime_error("clean up failed"); } };
+
+int main() {
+    try { Guard g; } catch (...) {}               // không bắt được
+}
+```
+
+Bắt lỗi ngay bên trong destructor, và ghi log.
+
+**Thứ tự khai báo ngược.** Guard khai báo **trước** thì chạy **sau cùng**. Nếu lambda dọn dẹp dùng biến `file` mà `file` khai báo sau guard, thì lúc guard chạy, `file` đã chết.
+
+## 2. Pimpl
+
+### Là gì
+
+**Pimpl** (*pointer to implementation*, con trỏ tới phần cài đặt) là để header chỉ còn **một con trỏ**, và dời toàn bộ dữ liệu private sang file `.cpp`.
+
+Vì sao cần? Trong C++, header phải ghi cả thành viên **private**, vì compiler cần biết object to bao nhiêu. Hậu quả: thêm một biến private là mọi file `#include` header đó phải biên dịch lại, dù chúng không hề dùng tới biến đó.
 
 ```diagram pimpl-layout
 1. Class thường: header chứa mọi thành viên, nên nơi dùng phải include cả thư viện bên trong.
@@ -18,7 +155,9 @@
 4. Cái giá: thêm một lần cấp phát heap khi tạo và một lần đi theo con trỏ mỗi lần gọi.
 ```
 
-### Pimpl
+### Cách dùng
+
+Ba phần dưới đây bình thường nằm ở ba file, ở đây gộp lại để chạy được:
 
 ```cpp run
 // ===== widget.h =====
@@ -26,40 +165,122 @@
 class Widget {
 public:
     Widget();
-    ~Widget();                                  // khai báo ở đây, định nghĩa trong .cpp
+    ~Widget();  // khai báo ở đây, định nghĩa trong .cpp
     Widget(Widget&&) noexcept;
     Widget& operator=(Widget&&) noexcept;
-    int hits();
+    int click();
 private:
-    struct Impl;                                // kiểu chưa đầy đủ
+    struct Impl;                                // chỉ nói là có, chưa nói gồm gì
     std::unique_ptr<Impl> p_;
 };
 
 // ===== widget.cpp =====
-#include <iostream>
 #include <string>
-struct Widget::Impl { std::string name = "w"; int hits = 0; };
+struct Widget::Impl {                           // thêm bớt thoải mái ở đây
+    std::string name = "button";
+    int clicks = 0;
+};
 Widget::Widget() : p_(std::make_unique<Impl>()) {}
 Widget::~Widget() = default;                    // tới đây Impl đã đầy đủ
 Widget::Widget(Widget&&) noexcept = default;
 Widget& Widget::operator=(Widget&&) noexcept = default;
-int Widget::hits() { return ++p_->hits; }
+int Widget::click() { return ++p_->clicks; }
 
+// ===== main.cpp =====
+#include <iostream>
 int main() {
     Widget w;
-    w.hits();
-    std::cout << w.hits() << " " << (sizeof(Widget) == sizeof(void*)) << "\n";
+    w.click();
+    std::cout << w.click() << " clicks\n";
+    // chỉ bằng một con trỏ
+    std::cout << (sizeof(Widget) == sizeof(void*)) << "\n";
 }
 ```
 ```output
-2 1
+2 clicks
+1
 ```
 
-**Vì sao phải khai báo destructor?** Nếu không, compiler tự sinh destructor ngay trong header, ở nơi dùng. Tại đó `Impl` chưa đầy đủ, `unique_ptr` không biết cách `delete` nên báo lỗi `invalid application of 'sizeof' to incomplete type`.
+`main.cpp` không biết `Widget` có một `std::string`. Đổi nó thành cả một kết nối database thì `main.cpp` cũng không phải biên dịch lại.
 
-### Type erasure: đa hình không cần kế thừa
+### Bên dưới
 
-`std::function` giữ được mọi thứ gọi được, dù các lambda không có class cha chung. Bí quyết là ba lớp: một giao diện ảo **giấu bên trong**, một template cài giao diện đó cho từng kiểu, và một class thường ở ngoài.
+**Vì sao phải khai báo destructor, dù thân chỉ là `= default`?** Đây là câu hỏi phỏng vấn số một về Pimpl.
+
+1. Bạn không viết destructor thì compiler tự sinh, **ở nơi dùng tới nó**, tức là trong `main.cpp`.
+2. Destructor đó hủy `unique_ptr<Impl>`, nên phải `delete` một `Impl`.
+3. Nhưng trong `main.cpp`, `Impl` mới chỉ được khai báo tên. Muốn `delete` thì phải biết nó gồm gì.
+4. Kết quả: `error: invalid application of 'sizeof' to incomplete type 'Widget::Impl'`.
+
+Viết `Widget::~Widget() = default;` trong `.cpp`, **sau** định nghĩa `Impl`, là chuyển việc sinh code về nơi `Impl` đã đầy đủ. Move constructor và phép gán move cũng cần như vậy, vì chúng cũng có thể phải hủy một `Impl`.
+
+**Pimpl và ABI.** Khi bạn phát hành thư viện dạng `.so` hoặc `.dll`, chương trình của khách đã **biên dịch sẵn** kích thước class của bạn. Thêm một biến là lệch hết. Với Pimpl, kích thước luôn là một con trỏ, nên thay file thư viện mới vào mà khách không cần biên dịch lại.
+
+### Khi nào dùng
+
+| | Pimpl | Giao diện ảo thuần | Module C++20 |
+|---|---|---|---|
+| Giấu phần bên trong | có | có | có |
+| Cách tạo object | constructor bình thường | qua hàm factory | constructor bình thường |
+| Thêm dữ liệu mà không vỡ ABI | được | được | không tự có |
+| Chi phí | heap và một con trỏ | heap và lời gọi ảo | không |
+
+- Nên dùng: thư viện phát hành cho người khác; class được `#include` ở hàng trăm nơi; class kéo theo header rất nặng.
+- Không nên: class nhỏ tạo ra hàng triệu lần, như điểm ảnh hay tọa độ. Mỗi object một lần cấp phát heap là quá đắt.
+
+### Lỗi hay gặp
+
+**Đổi sang `shared_ptr` để copy cho dễ.** `unique_ptr` làm class chỉ move được. Đổi thành `shared_ptr` thì copy được, nhưng hai object **dùng chung** một `Impl`:
+
+```cpp bad run
+#include <iostream>
+#include <memory>
+#include <string>
+
+class Profile {
+    struct Impl { std::string name; };
+    std::shared_ptr<Impl> p_ = std::make_shared<Impl>();
+public:
+    void rename(std::string n) { p_->name = std::move(n); }
+    const std::string& name() const { return p_->name; }
+};
+
+int main() {
+    Profile a;
+    a.rename("Ann");
+    Profile b = a;                                // tưởng là bản sao
+    b.rename("Bob");
+    std::cout << a.name() << "\n";                // a cũng bị đổi
+}
+```
+```output
+Bob
+```
+
+Giữ `unique_ptr`, và viết copy constructor tạo `Impl` mới: `p_(std::make_unique<Impl>(*o.p_))`.
+
+**Dùng object đã bị move.** Sau `Widget b = std::move(a);`, `a.p_` là `nullptr`. Gọi `a.click()` là crash. Với class khác, object đã move thường vẫn dùng được, nên người dùng dễ bất ngờ. Ghi rõ trong tài liệu, hoặc thêm `assert(p_)`.
+
+**Mất `const`.** Trong hàm `const`, `p_` là con trỏ hằng, nhưng **thứ nó trỏ tới** thì không. Bạn sửa được `p_->clicks` trong hàm `const` mà compiler không nói gì. Phải tự giữ kỷ luật.
+
+## 3. Type erasure
+
+### Là gì
+
+**Type erasure** (xóa kiểu) là giấu kiểu thật đằng sau một class thường, để nhiều kiểu **không họ hàng** dùng chung được một chỗ.
+
+Bạn đã dùng nó rồi: `std::function<void()>` chứa được con trỏ hàm, lambda, hay object có `operator()`. Ba thứ đó không có class cha chung nào cả. `std::any` và deleter của `shared_ptr` cũng vậy.
+
+```diagram type-erasure
+1. `Circle` và `Label` không kế thừa gì chung, nên không để vào một `vector` được.
+2. `Drawable` nhận một `Circle`. Compiler sinh ra class `Model<Circle>` bọc quanh nó.
+3. Nhận một `Label` thì sinh ra `Model<Label>`. Cả hai cùng cài một giao diện ẩn tên là `Concept`.
+4. Bên ngoài chỉ thấy một kiểu `Drawable`, để chung vector thoải mái.
+```
+
+### Cách dùng
+
+Có ba lớp: **vỏ** (`Drawable`), **giao diện ẩn** (`Concept`), và **bộ nối** sinh tự động cho từng kiểu (`Model<T>`).
 
 ```cpp run
 #include <iostream>
@@ -68,13 +289,13 @@ int main() {
 #include <utility>
 #include <vector>
 
-class Drawable {
+class Drawable {  // vỏ: một class thường
     struct Concept {                                          // giao diện ẩn
         virtual ~Concept() = default;
         virtual void draw() const = 0;
         virtual std::unique_ptr<Concept> clone() const = 0;
     };
-    template <class T> struct Model : Concept {               // sinh tự động cho từng kiểu
+    template <class T> struct Model : Concept {  // sinh ra cho từng kiểu T
         T value;
         explicit Model(T v) : value(std::move(v)) {}
         void draw() const override { value.draw(); }
@@ -88,25 +309,83 @@ public:
     void draw() const { self_->draw(); }
 };
 
-struct Circle { void draw() const { std::cout << "circle "; } };      // không kế thừa gì
-struct Label { std::string s; void draw() const { std::cout << s << " "; } };
+// không kế thừa gì
+struct Circle { void draw() const { std::cout << "circle\n"; } };
+struct Label { std::string s; void draw() const { std::cout << s << "\n"; } };
 
 int main() {
-    std::vector<Drawable> v;
-    v.push_back(Circle{});
-    v.push_back(Label{"hello"});
-    std::vector<Drawable> copy = v;                           // copy như giá trị
+    std::vector<Drawable> page;
+    page.push_back(Circle{});
+    page.push_back(Label{"hello"});
+    std::vector<Drawable> copy = page;  // copy như một giá trị
     for (const auto& d : copy) d.draw();
-    std::cout << "\n";
 }
 ```
 ```output
-circle hello 
+circle
+hello
 ```
 
-Lợi ích lớn: dùng được với kiểu **không sửa được**, và object cư xử như giá trị, copy và gán bình thường.
+Đi theo dòng `page.push_back(Circle{})`:
 
-### CRTP: class cha biết class con
+1. `push_back` cần một `Drawable`, mà bạn đưa một `Circle`. Constructor template nhận nó với `T = Circle`.
+2. Constructor tạo `Model<Circle>` trên heap, cất `Circle` vào trong.
+3. Từ đây, con trỏ chỉ còn kiểu `Concept*`. Chữ "Circle" đã **bị xóa** khỏi kiểu bên ngoài, chỉ còn nằm trong vtable.
+4. `d.draw()` gọi ảo qua `Concept`, tới `Model<Circle>::draw`, rồi tới `Circle::draw`.
+
+`Circle` chỉ cần **có hàm `draw()`**. Nó không cần biết `Drawable` tồn tại. Vì vậy cách này dùng được với cả những kiểu bạn không sửa được.
+
+### Bên dưới
+
+- Vẫn có hàm ảo và heap, chỉ là được **giấu bên trong**. Đây không phải cách để chạy nhanh hơn hàm ảo.
+- `std::function` và `std::any` tối ưu thêm: thứ đủ nhỏ thì để thẳng trong object, khỏi cấp phát heap (*small buffer optimization*). Trên GCC, `std::function` chứa sẵn được 16 byte.
+- `clone()` cần có vì từ `Concept*` không biết phải copy kiểu gì. Chỉ `Model<T>` biết.
+
+### Khi nào dùng
+
+| | Hàm ảo | Type erasure | `variant` |
+|---|---|---|---|
+| Kiểu phải kế thừa | có | **không** | không |
+| Tập kiểu | mở | mở | đóng, biết trước |
+| Để vào `vector` | qua `unique_ptr` | thẳng, như giá trị | thẳng, như giá trị |
+| Copy | phải tự viết `clone` | bình thường | bình thường |
+| Công viết | ít | nhiều | ít |
+
+Chỉ cần **một** hàm? Dùng `std::function`, đừng tự viết. Cần nhiều hàm, và không muốn ép người dùng kế thừa: tự viết type erasure.
+
+### Lỗi hay gặp
+
+**Constructor template nuốt mất copy constructor.**
+
+```cpp bad
+template <class T> Drawable(T&& v);               // nhận mọi thứ, kể cả Drawable
+Drawable(const Drawable&);
+
+Drawable a = Circle{};
+Drawable b = a;  // a không const: bản template khớp hơn
+```
+
+Copy một object **không const** thì `T&&` khớp chính xác hơn `const Drawable&`. Thế là nó bọc `Drawable` vào trong `Drawable`, thay vì copy, và có thể đệ quy vô hạn. Nhận theo giá trị `T v` như mẫu trên, hoặc chặn bằng `requires (!std::same_as<std::remove_cvref_t<T>, Drawable>)`.
+
+**Lấy ra sai kiểu.** Với `std::any`, `std::any_cast<int>(a)` ném `std::bad_any_cast` nếu bên trong là `long`. Không có chuyển kiểu ngầm nào cả. Nếu bạn liên tục phải hỏi "bên trong là gì", hãy dùng `variant`.
+
+**Dùng khi không cần.** Mọi kiểu đều do bạn viết và đều kế thừa được, thì một class cha với hàm ảo ngắn hơn và ai cũng đọc được.
+
+## 4. CRTP
+
+### Là gì
+
+**CRTP** (*curiously recurring template pattern*, mẫu template lặp lại kỳ lạ) là class con kế thừa một template, và truyền **chính nó** làm tham số:
+
+```cpp
+struct Version : Comparable<Version> { /*...*/ };
+```
+
+Nhờ vậy class cha biết class con là kiểu gì **ngay lúc biên dịch**, và gọi được hàm của class con mà không cần hàm ảo. Mục đích chính: viết một đoạn code ở cha, **mọi class con đều có**.
+
+### Cách dùng
+
+Bạn chỉ viết phép `<`. Class cha tặng thêm `>`, `<=` và `>=`:
 
 ```cpp run
 #include <iostream>
@@ -114,77 +393,257 @@ Lợi ích lớn: dùng được với kiểu **không sửa được**, và obj
 template <class Derived> struct Comparable {
     friend bool operator>(const Derived& a, const Derived& b) { return b < a; }
     friend bool operator<=(const Derived& a, const Derived& b) { return !(b < a); }
+    friend bool operator>=(const Derived& a, const Derived& b) { return !(a < b); }
 };
-struct Version : Comparable<Version> {              // chỉ viết <, được thêm > và <=
+
+struct Version : Comparable<Version> {
     int n;
     explicit Version(int x) : n(x) {}
     friend bool operator<(const Version& a, const Version& b) { return a.n < b.n; }
 };
+struct Price : Comparable<Price> {                // dùng lại y nguyên
+    double v;
+    explicit Price(double x) : v(x) {}
+    friend bool operator<(const Price& a, const Price& b) { return a.v < b.v; }
+};
 
 int main() {
-    Version a(1), b(2);
-    std::cout << (b > a) << (a <= b) << " " << (sizeof(Version) == sizeof(int)) << "\n";
+    std::cout << (Version(2) > Version(1)) << (Price(5) >= Price(9)) << "\n";
+    // class cha không tốn byte nào
+    std::cout << (sizeof(Version) == sizeof(int)) << "\n";
 }
 ```
 ```output
-11 1
+10
+1
 ```
 
-Không vtable, không lời gọi ảo, và class cha rỗng không chiếm chỗ. `std::enable_shared_from_this<T>` là CRTP trong chuẩn. C++23 có *deducing this* thay được nhiều trường hợp. Từ C++20, riêng phép so sánh thì dùng `operator<=>`.
+Class cha cũng gọi được **vào** class con bằng `static_cast`:
 
-### Policy-based design
+```cpp run
+#include <iostream>
+#include <string>
 
-`std::vector<T, Allocator>` và `std::unique_ptr<T, Deleter>` cho bạn thay chính sách cấp phát và cách xóa. Policy rỗng không làm object to thêm, nhờ *empty base optimization* hoặc `[[no_unique_address]]`.
+template <class Derived> struct Greeter {
+    void greet() const {
+        // an toàn: *this chắc chắn là Derived
+        const auto& me = static_cast<const Derived&>(*this);
+        std::cout << "Hello, " << me.name() << "\n";
+    }
+};
+struct Cat : Greeter<Cat> { std::string name() const { return "cat"; } };
+struct Robot : Greeter<Robot> { std::string name() const { return "robot"; } };
 
-## 2. Cách dùng và lưu ý
+int main() {
+    Cat().greet();
+    Robot().greet();
+}
+```
+```output
+Hello, cat
+Hello, robot
+```
 
-- Pimpl hợp với **thư viện** phát hành dạng nhị phân và header được include ở rất nhiều nơi. Đừng dùng cho class nhỏ tạo hàng triệu lần.
-- Type erasure hợp khi cần đa hình ở **ranh giới** mà không muốn ép người dùng kế thừa.
-- Scope guard: chuẩn đã có sẵn cho phần lớn trường hợp: `lock_guard`, `unique_ptr` với deleter. Tự viết khi việc dọn không gắn với một tài nguyên.
+Trông như đa hình, nhưng `name()` không phải hàm ảo. Compiler biết chính xác phải gọi hàm nào, và thường chèn thẳng nó vào.
 
-### Lỗi 1: Pimpl quên copy sâu
+### Bên dưới
 
-`unique_ptr` làm class chỉ move được. Nếu đổi sang `shared_ptr<Impl>` để copy được, hai object lại **dùng chung** dữ liệu: sửa cái này, cái kia đổi theo. Hãy viết copy constructor tạo `Impl` mới.
+**Sao `Version` chưa viết xong mà đã truyền vào `Comparable<Version>` được?** Vì compiler chia làm hai lúc:
 
-### Lỗi 2: dùng object Pimpl đã bị move
+1. Khi gặp `: Comparable<Version>`, nó chỉ cần **khung** của class cha. Trong khung đó không có thành viên nào kiểu `Derived`, nên không cần biết `Version` gồm gì.
+2. **Thân hàm** `greet` chỉ được sinh ra khi có người gọi. Lúc đó `Cat` đã đầy đủ.
 
-Sau khi move, `p_` là `nullptr`. Gọi bất kỳ hàm nào cũng crash. Ghi rõ trong tài liệu, hoặc kiểm tra bằng `assert`.
+Vì vậy viết `Derived member_;` trong class cha CRTP là không biên dịch được.
 
-### Lỗi 3: CRTP truyền nhầm class
+`Greeter<Cat>` và `Greeter<Robot>` là **hai class cha khác nhau**. Không có con trỏ nào trỏ được tới cả hai, nên không để chung vào một `vector`.
+
+**C++23 có cách ngắn hơn**, tên là *deducing this*: hàm của class cha tự nhận ra kiểu thật của object, không cần tham số template ở class.
+
+```cpp
+struct Greeter {
+    void greet(this const auto& self) { std::cout << "Hello, " << self.name() << "\n"; }
+};
+struct Cat : Greeter { std::string name() const { return "cat"; } };
+```
+
+Riêng việc so sánh thì từ C++20 chỉ cần một dòng `auto operator<=>(const Version&) const = default;`.
+
+### Khi nào dùng
+
+- Nhiều class cần **cùng một đoạn code**, và đoạn đó cần gọi hàm của class con.
+- Trong chuẩn có `std::enable_shared_from_this<T>`: class kế thừa nó thì lấy được `shared_ptr` tới chính mình.
+- Không cần để chung các kiểu vào một danh sách. Nếu cần, dùng hàm ảo ([so sánh đa hình tĩnh và động](#/vi/l/static-dynamic-poly)).
+
+### Lỗi hay gặp
+
+**Truyền nhầm class.**
 
 ```cpp bad
-struct A : Base<A> {};
-struct B : Base<A> {};      // chép dán quên sửa: static_cast sai kiểu, UB
+struct Cat : Greeter<Cat> { /*...*/ };
+struct Dog : Greeter<Cat> { /*...*/ };            // chép dán quên sửa
 ```
 
-Để constructor của `Base` là `private` và cho `friend Derived;`: viết nhầm sẽ không biên dịch được.
+`static_cast` ép một `Dog` thành `Cat`: hành vi không xác định, mà vẫn biên dịch được. Cách chặn: để constructor của `Greeter` là `private` và viết `friend Derived;`. Khi đó `Dog` không phải bạn của `Greeter<Cat>` nên không tạo được object.
 
-### Lỗi 4: constructor template nuốt mất copy
+**Quên viết hàm mà class cha cần, và nhận lại một lỗi dài.** `Cat` thiếu `name()` thì lỗi báo ở **trong** `Greeter`, không phải ở `Cat`. Với C++20, thêm `static_assert` hoặc concept vào `greet` để thông báo dễ hiểu.
 
-Với type erasure, `template <class T> Drawable(T&& v)` khớp hơn copy constructor khi copy một object **không const**: nó bọc `Drawable` trong `Drawable`, đệ quy vô hạn. Nhận theo giá trị `T v` như ở trên, hoặc chặn bằng `requires`.
+**Đặt tên hàm trùng nhau rồi gọi vòng.** Class cha có `draw()` gọi `me.draw()`, còn class con quên viết `draw()`. Thế là nó gọi lại chính nó, đệ quy tới tràn stack. Đặt hai tên khác nhau, như `draw()` và `drawImpl()`.
 
-### Lỗi 5: scope guard ném exception
+## 5. Policy
 
-Destructor mặc định là `noexcept`. Nếu việc dọn dẹp ném exception thì chương trình gọi `std::terminate`. Bắt lỗi ngay bên trong.
+### Là gì
 
-## 3. So sánh
+**Policy** (chính sách) là một class nhỏ quyết định **một** khía cạnh hành vi, được đưa vào class lớn qua **tham số template**. Nó là [Strategy](#/vi/l/strategy-state-visitor) nhưng chọn lúc biên dịch.
 
-| | Hàm ảo | Type erasure | CRTP | `variant` |
-|---|---|---|---|---|
-| Kiểu phải kế thừa | có | không | có, từ template | không |
-| Chọn lúc | chạy | chạy | biên dịch | chạy, tập đóng |
-| Để chung một vector | qua con trỏ | được, như giá trị | không | được |
-| Chi phí gọi | ảo | ảo hoặc con trỏ hàm | không | tra bảng |
-| Ví dụ trong chuẩn | `std::pmr::memory_resource` | `std::function`, `std::any` | `enable_shared_from_this` | `std::variant` |
+Bạn dùng nó mỗi ngày mà có thể không để ý:
 
-| | Pimpl | Giao diện ảo thuần | Module C++20 |
-|---|---|---|---|
-| Giấu phần bên trong | có | có | có |
-| Tạo object | constructor thường | qua factory | constructor thường |
-| Giữ ABI khi thêm dữ liệu | có | có | không tự có |
-| Chi phí | heap và một con trỏ | heap và gọi ảo | không |
+- `std::vector<T, Allocator>`: chính sách cấp phát.
+- `std::unique_ptr<T, Deleter>`: chính sách xóa.
+- `std::map<K, V, Compare>`: chính sách so sánh.
 
-## 4. Câu hỏi phỏng vấn
+### Cách dùng
+
+Một bộ đếm, người dùng chọn có khóa hay không:
+
+```cpp run
+#include <iostream>
+#include <mutex>
+
+struct NoLock {                                   // chính sách rỗng: không làm gì
+    void lock() {}
+    void unlock() {}
+};
+
+template <class Lock = NoLock>
+class Counter {
+public:
+    void add() {
+        std::lock_guard guard(lock_);  // NoLock thì dòng này biến mất khi tối ưu
+        ++n_;
+    }
+    int value() const { return n_; }
+private:
+    int n_ = 0;
+    [[no_unique_address]] Lock lock_;             // class rỗng không chiếm chỗ
+};
+
+int main() {
+    Counter<> fast;                               // chỉ một thread
+    Counter<std::mutex> safe;                     // nhiều thread
+    fast.add();
+    safe.add();
+    std::cout << fast.value() + safe.value() << "\n";
+    std::cout << (sizeof(fast) == sizeof(int)) << (sizeof(safe) > sizeof(int)) << "\n";
+}
+```
+```output
+2
+11
+```
+
+Bản một thread **không trả giá gì** cho khả năng có khóa: không tốn byte nào, không tốn lệnh nào. Đó là tinh thần của C++: không dùng thì không phải trả.
+
+### Bên dưới
+
+**Class rỗng vì sao không tốn chỗ?** Bình thường object nào cũng phải có ít nhất 1 byte, để hai object khác nhau có hai địa chỉ khác nhau. Thành viên `NoLock` 1 byte cộng phần căn lề sẽ làm `Counter` to gấp đôi. Có hai cách tránh:
+
+- `[[no_unique_address]]` (C++20): cho phép thành viên rỗng nằm chồng lên chỗ khác.
+- Kế thừa từ policy rỗng: class cha rỗng không chiếm chỗ (*empty base optimization*). Thư viện cũ dùng cách này.
+
+Đây cũng là lý do `unique_ptr` với deleter là lambda không capture vẫn chỉ 8 byte, còn với deleter là **con trỏ hàm** thì thành 16 byte: con trỏ hàm là dữ liệu thật, phải lưu.
+
+### Khi nào dùng
+
+| | Policy | Strategy bằng `std::function` |
+|---|---|---|
+| Chọn lúc | biên dịch | chạy |
+| Chi phí | thường không | lời gọi gián tiếp |
+| Đổi được sau khi tạo | không | có |
+| Kiểu | `Counter<A>` khác `Counter<B>` | vẫn là một kiểu |
+| Lỗi biên dịch | dài, khó đọc | ngắn |
+
+Policy hợp với **thư viện dùng chung**, nơi mỗi người cần một kiểu tối ưu khác nhau. Code ứng dụng bình thường hiếm khi cần tự viết.
+
+### Lỗi hay gặp
+
+**Hàm chỉ nhận đúng một tổ hợp.** `void print(Counter<>& c)` không nhận `Counter<std::mutex>`, vì đó là kiểu khác hẳn. Hoặc viết hàm thành template, hoặc đừng để policy lộ ra ở giao diện chung.
+
+**Quá nhiều policy.** `Cache<K, V, Lock, Evict, Alloc, Log>`: sáu tham số thì không ai nhớ thứ tự, và mỗi tổ hợp sinh ra một bản code riêng, làm file chạy phình to (*code bloat*). Giữ dưới ba, và cho giá trị mặc định.
+
+**`shared_ptr` khác `unique_ptr` ở điểm này.** Kiểu của `shared_ptr` không có deleter: nó giấu deleter bằng **type erasure** trong control block. Đổi lại tốn thêm bộ nhớ và một lời gọi gián tiếp, nhưng hai `shared_ptr<File>` có deleter khác nhau vẫn gán cho nhau được. Interviewer rất thích so sánh hai lựa chọn này.
+
+## 6. Kết hợp và so sánh
+
+### Năm idiom cạnh nhau
+
+| Idiom | Nỗi khó chịu nó giải quyết | Cái giá |
+|---|---|---|
+| **Scope guard** | quên dọn dẹp khi thoát sớm | gần như không |
+| **Pimpl** | sửa private là cả dự án biên dịch lại | heap, một lần theo con trỏ |
+| **Type erasure** | muốn chung chỗ mà không họ hàng | heap, lời gọi ảo giấu bên trong |
+| **CRTP** | chép cùng đoạn code vào nhiều class | mỗi class con một bản code, khó đọc |
+| **Policy** | tùy biến mà không tốn gì lúc chạy | code ở header, nhiều kiểu khác nhau |
+
+### Ảo ở mức thô, template ở mức mịn
+
+Đây là câu trả lời mẫu cho mọi đề "thiết kế hệ thống vừa mở rộng được vừa nhanh". Ví dụ các bộ lọc ảnh:
+
+```cpp run
+#include <functional>
+#include <iostream>
+#include <vector>
+
+// type erasure: một lời gọi cho CẢ ảnh
+using Filter = std::function<void(std::vector<int>&)>;
+
+template <class F> Filter eachPixel(F f) {  // template: chèn thẳng f vào vòng lặp
+    return [f](std::vector<int>& image) {
+        for (int& p : image) p = f(p);
+    };
+}
+
+int main() {
+    std::vector<Filter> chain;                            // thêm bớt lúc chạy
+    chain.push_back(eachPixel([](int p) { return p + 10; }));
+    chain.push_back(eachPixel([](int p) { return 255 - p; }));
+
+    std::vector<int> image{0, 100, 200};
+    for (const Filter& f : chain) f(image);
+    for (int p : image) std::cout << p << " ";
+    std::cout << "\n";
+}
+```
+```output
+245 145 45
+```
+
+- Danh sách `chain` ghép được khi đang chạy, nhờ `std::function`.
+- Lời gọi gián tiếp chỉ xảy ra **một lần cho mỗi bộ lọc**. Ảnh có 10 triệu điểm thì hai bộ lọc vẫn chỉ là hai lời gọi gián tiếp.
+- Trong vòng lặp từng điểm, `f` là kiểu cụ thể nên được chèn thẳng vào và có thể vector hóa.
+
+### Phát hành thư viện mà không làm hỏng chương trình của khách
+
+Chương trình của khách đã biên dịch sẵn ba thứ về class của bạn: **kích thước**, **vị trí từng thành viên**, và **thứ tự các ô trong vtable**.
+
+| Thay đổi trong bản mới | Có làm hỏng không |
+|---|---|
+| thêm hàm **không ảo** | không |
+| sửa thân hàm trong `.cpp` | không |
+| thêm dữ liệu vào `Impl` | không |
+| thêm thành viên vào class công khai | **hỏng**: kích thước đổi |
+| thêm hoặc đổi thứ tự hàm ảo | **hỏng**: các ô vtable bị lệch |
+| đổi kiểu tham số của hàm | **hỏng**: tên sau *mangling* khác đi, không tìm thấy hàm |
+| sửa thân hàm `inline` trong header | nguy hiểm: khách vẫn chạy bản cũ |
+
+### Chọn nhanh
+
+1. Việc phải làm khi thoát khối? **Scope guard**, xem chuẩn có sẵn chưa.
+2. Header nặng, hoặc phải giữ ABI? **Pimpl**.
+3. Nhiều kiểu không họ hàng, một danh sách? **`std::function`** nếu một hàm, **type erasure** nếu nhiều.
+4. Cùng đoạn code cho nhiều class, biết lúc biên dịch? **CRTP**, hoặc *deducing this* từ C++23.
+5. Thư viện cho nhiều người, mỗi người một nhu cầu? **Policy**.
+
+## 7. Câu hỏi phỏng vấn
 
 ### [ci-raii-guard] [fresher] Scope guard là gì? Khi nào cần tự viết?
 @short
@@ -307,7 +766,7 @@ Object phải được hủy trong đúng module đã tạo nó, nên plugin xu�
 - create và destroy cùng module
 - phiên bản giao diện
 
-## 5. Trước khi vào phòng phỏng vấn
+## 8. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 
