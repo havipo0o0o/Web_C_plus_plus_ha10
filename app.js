@@ -6,6 +6,7 @@ import * as M from "./interview.js";
 import * as AI from "./ai.js";
 import * as St from "./store.js";
 import * as Me from "./progress.js";
+import * as Own from "./setup.js";
 import * as Tutor from "./tutor.js";
 import { safeIn, failHtml, keyPanel, reviewHtml, analysisHtml } from "./aiui.js";
 
@@ -68,13 +69,14 @@ async function busy(btns, out, label, code, job) {
 let ed = null, timer = 0, token = 0;
 const lvl = l => `<span class="lvl ${l}">${LEVEL[l]}</span>`;
 async function home() {
-  const [{ groups }, S, list] = await Promise.all([index(), brief(), all()]), last = list.find(x => x.id === P.last) || list.find(x => x.ready);
+  const [{ groups }, S, list] = await Promise.all([index(), brief(), all()]), last = list.find(x => x.id === P.last) || list.find(x => x.ready), me = await Me.overview();
   let n = 0;
-  return `<section class="hero"><h1>${t("h1")}</h1><p>${t("sub")}</p><div class="row"><a class="btn go" href="${url("l", last.id)}">${t(P.last ? "cont" : "begin")}: ${esc(last[lang()])}</a><a class="btn" href="${url("code")}">${t("practice")}</a><a class="btn" href="${url("mock")}">${t("mock")}</a><a class="btn" href="${url("me")}">${t("me")}</a></div></section>
+  return `<section class="hero"><h1>${t("h1")}</h1><p>${t("sub")}</p><div class="row"><a class="btn go" href="${url("l", last.id)}">${t(P.last ? "cont" : "begin")}: ${esc(last[lang()])}</a><a class="btn" href="${url("code")}">${t("practice")}</a><a class="btn" href="${url("mock")}">${t("mock")}</a></div></section>
+  <section id="me">${me}</section>
   <label class="find"><input type="search" id="find" placeholder="${t("search")}" aria-label="${t("search")}"></label>
-  <div class="map">${groups.map(g => `<section class="seg ${g.color}"><h2>${esc(g[lang()])}</h2><ul>${g.topics.map(x => { const s = x.ready && S[x.id], addr = "0x" + (++n).toString(16).padStart(2, "0").toUpperCase();
-    const inner = `<span class="addr">${addr}</span><span class="nm">${esc(x[lang()])}</span><span class="st">${s ? `${s.q.filter(q => P.q[q[0]]).length}/${s.q.length} ${t("sure")}, ${s.e.filter(e => P.ex[e.id]?.ok).length}/${s.e.length} code` : t("soon")}</span>`;
-    return `<li data-k="${esc((x.vi + " " + x.en + " " + (x.tags || "")).toLowerCase())}">${s ? `<a href="${url("l", x.id)}">${inner}</a>` : `<div class="soon">${inner}</div>`}</li>`; }).join("")}</ul></section>`).join("")}</div><p id="none" class="dim" hidden>${t("none")}</p>`;
+  <div class="map">${groups.map(g => { const st = Object.fromEntries(g.topics.filter(x => x.ready && S[x.id]).map(x => [x.id, Me.status(x.id, S[x.id])])); return `<section class="seg ${g.color}"><h2>${esc(g[lang()])}<span>${Object.values(st).filter(x => x.k === "done").length}/${g.topics.length} ${t("ovLessons")}</span></h2><ul>${g.topics.map(x => { const s = st[x.id], addr = "0x" + (++n).toString(16).padStart(2, "0").toUpperCase();
+    const inner = `<span class="addr">${addr}</span><span class="nm">${esc(x[lang()])}</span><span class="st">${s ? s.html : t("soon")}</span>`;
+    return `<li data-k="${esc((x.vi + " " + x.en + " " + (x.tags || "")).toLowerCase())}">${s ? `<a href="${url("l", x.id)}">${inner}</a>` : `<div class="soon">${inner}</div>`}</li>`; }).join("")}</ul></section>`; }).join("")}</div><p id="none" class="dim" hidden>${t("none")}</p>`;
 }
 const qHtml = (q, o) => `<details class="q" id="q-${q.id}"><summary><span>${mdInline(q.q)}</span>${lvl(q.level)}</summary><div class="qa">
   <div class="try" data-id="${q.id}">${tryBtn(q.id)}</div>
@@ -95,7 +97,7 @@ async function lessonPage(id) {
   const list = await all(), me = list.find(x => x.id === id && x.ready);
   if (!me) return `<p>${t("notFound")}</p>`;
   const [L, O, E] = await Promise.all([lesson(id), lesson(id, lang() === "vi" ? "en" : "vi"), exercises(id)]), ready = list.filter(x => x.ready), i = ready.findIndex(x => x.id === id);
-  St.setLast(id); blocks.length = 0; here = { id, L }; after = headAsk;
+  St.setLast(id); blocks.length = 0; here = { id, L }; after = () => { headAsk(); timer = setTimeout(St.start, 15000, id); };
   const heads = L.parts.map((p, k) => [`s${k}`, p.head]).concat([["ex", t("tryCode")]]);
   const toc = `<ol>${heads.map(([a, h]) => `<li><button data-act="jump" data-to="${a}">${esc(h)}</button></li>`).join("")}</ol>`;
   return `<div class="lesson ${me.color}"><nav class="toc"><b>${t("toc")}</b>${toc}</nav><article>
@@ -241,16 +243,17 @@ const marksOf = () => $$("article h1, article section > h2, article section > h3
 const spot = () => { if (scrollY < 80) return null; const m = marksOf(), i = m.findLastIndex(e => e.getBoundingClientRect().top <= 90); return i < 0 ? null : { i, y: m[i].getBoundingClientRect().top, open: $$(".q[open]").map(q => q.id), dual: $("[data-act=dual]")?.getAttribute("aria-pressed") === "true" }; };
 
 function chrome(route) {
-  top.innerHTML = `<div class="hd"><a class="brand" href="${url()}">${t("brand")}</a><nav><a href="${url()}" ${!["code", "mock", "me"].includes(route) ? 'aria-current="page"' : ""}>${t("lessons")}</a><a href="${url("code")}" ${route === "code" ? 'aria-current="page"' : ""}>${t("practice")}</a><a href="${url("mock")}" ${route === "mock" ? 'aria-current="page"' : ""}>${t("mockNav")}</a><a href="${url("me")}" ${route === "me" ? 'aria-current="page"' : ""}>${t("meNav")}</a></nav>
+  top.innerHTML = `<div class="hd"><a class="brand" href="${url()}">${t("brand")}</a><nav><a href="${url()}" ${!["code", "mock"].includes(route) ? 'aria-current="page"' : ""}>${t("lessons")}</a><a href="${url("code")}" ${route === "code" ? 'aria-current="page"' : ""}>${t("practice")}</a><a href="${url("mock")}" ${route === "mock" ? 'aria-current="page"' : ""}>${t("mockNav")}</a></nav>
     <div class="sw" role="group" aria-label="Language">${["vi", "en"].map(l => `<button data-act="lang" data-l="${l}" aria-pressed="${lang() === l}" lang="${l}">${l.toUpperCase()}</button>`).join("")}</div><button class="ico" data-act="theme" aria-label="${t("theme")}" title="${t("theme")}"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg></button></div>`;
 }
 async function render() {
   const me = ++token, [l, page, a, b] = location.hash.replace(/^#\/?/, "").split("/");
+  if (page === "me") return location.replace(`#/${l}/`);      // địa chỉ cũ của trang Tiến độ
   if (l !== "vi" && l !== "en") return location.replace("#/" + load("cpp-lang", "vi"));
   setLang(l); save("cpp-lang", l); chrome(page); after = null; ed = null; clearInterval(timer); M.leave(); Tutor.close();
   Object.keys(live).forEach(k => delete live[k]);
   let html;
-  try { html = await (page === "l" ? lessonPage(a) : page === "code" ? (b ? exercisePage(a, b) : practice()) : page === "mock" ? (after = M.mount, M.page()) : page === "me" ? (after = Me.mount, Me.page()) : home()); }
+  try { html = await (page === "l" ? lessonPage(a) : page === "code" ? (b ? exercisePage(a, b) : practice()) : page === "mock" ? (after = M.mount, M.page()) : page === "setup" ? Own.page() : home()); }
   catch (e) { console.warn(e); html = `<p>${t("loadErr")}</p>`; }
   if (me !== token) return;
   app.innerHTML = html; app.className = page === "code" && b ? "wide" : page === "l" ? "read" : "";
@@ -265,6 +268,5 @@ async function render() {
 const theme = load("cpp-theme", ""); if (theme) document.documentElement.dataset.theme = theme;
 addEventListener("hashchange", render);
 render();
-// Đồng bộ lúc mở trang; có gì mới từ máy khác thì vẽ lại, trừ khi đang làm dở
-St.onChange(changed => { const p = location.hash.split("/")[2] || "", src = P.ex[location.hash.split("/")[4]]?.src; if (changed && (!p || (p === "code" && (!ed || (src !== undefined && ed.value !== src))))) render(); });
-St.sync(); St.checkFile();
+// Học ở tab khác thì vẽ lại, trừ khi đang làm dở
+St.onChange(() => { const p = location.hash.split("/")[2] || "", src = P.ex[location.hash.split("/")[4]]?.src; if (!p || (p === "code" && (!ed || (src !== undefined && ed.value !== src)))) render(); });

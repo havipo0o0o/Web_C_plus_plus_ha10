@@ -15,7 +15,7 @@ export const errText = e => t(e?.kind === "key" && St.vaultKey() ? "ai_vkey" : "
 export const linkText = e => t("lk_" + (e?.kind || "link"));
 export const when = ms => new Date(ms).toLocaleString(document.documentElement.lang === "en" ? "en-GB" : "vi-VN", { dateStyle: "short", timeStyle: "short" });
 
-export const keyPanel = () => `<div class="keybox">${St.vaultKey() ? `<p>${t("keyVault")}</p>`
+export const keyPanel = () => `<div class="keybox">${St.vaultKey() ? `<p>${t("keyVault")}</p><div class="row"><button data-key="clear">${t("keyClear")}</button></div>`
   : AI.key() ? `<p>${t("keyHave")} ${t(AI.remembered() ? "keyKept" : "keyTab")}</p><div class="row"><button data-key="clear">${t("keyClear")}</button></div>`
   : `<label class="fld">${t("keyLabel")}<input type="password" class="keyin" autocomplete="off" spellcheck="false" placeholder="sk-…"></label><label class="ck"><input type="checkbox" class="keyrem"> ${t("keyRemember")}</label><p class="bad keymsg" role="status"></p><div class="row"><button class="go" data-key="save">${t("keySave")}</button><a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">${t("keyGet")}</a></div>`}<p class="dim small">${t("keyNote")}</p></div>`;
 document.addEventListener("click", async ev => {
@@ -28,7 +28,7 @@ document.addEventListener("click", async ev => {
       b.disabled = true; $(".keymsg", box).textContent = t("lkOpening");
       try { if (!St.isCode(v)) throw { kind: "code" }; await St.connect(v, rem); } catch (e) { b.disabled = false; $(".keymsg", box).textContent = linkText(e); return; }
     }
-  } else AI.setKey("");
+  } else if (St.vaultKey()) St.open(""); else AI.setKey("");
   box.outerHTML = keyPanel();
   document.dispatchEvent(new CustomEvent("ai-ready"));
 });
