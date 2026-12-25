@@ -1,131 +1,577 @@
 # Atomics and memory order
-@hook This is the hardest part of threading and where mid-level and senior candidates differ. You do not need every rule by heart, but you should be able to explain why acquire/release is needed and why `volatile` is no substitute.
+@hook This is the hardest part of multithreading, and where Middle and Senior part ways. You do not need to know every rule by heart, but you must be able to explain why acquire/release is needed and why `volatile` is no substitute.
 
-## 1. Definition and how it works
+## Overview
 
-- **`std::atomic<T>`**: reads, writes and updates happen as a whole. Nobody sees a half-finished state, and it is not a data race.
-- **Memory order**: how far **other** reads and writes around the atomic operation may be reordered.
-- **happens-before**: the guarantee that one action is complete and visible before another.
+You put a parcel into a locker and then text your friend: "the parcel is here". If the message arrives **before** the parcel is really in the locker, your friend opens it and finds nothing.
 
-Why does reordering exist? The compiler rearranges instructions to optimize, and the CPU writes through a **store buffer**, so other cores see the writes later. Within one thread you never notice. Between two threads you do.
+That sounds absurd, because you put the parcel in first. But between two [threads](#/en/l/process-thread-ipc) it really happens. The compiler and the CPU are allowed to **change the order** of writes, as long as the thread itself does not notice. Another thread does notice.
 
-```diagram publish-order
-1. The most common pattern: write the data, then raise a flag saying it is ready.
-2. With `relaxed`, thread B may see the flag before it sees the data.
-3. **release** when writing the flag: every write above it must be complete first.
-4. **acquire** when reading the flag: if it sees `true`, it sees everything A wrote before that.
+So there are two separate things to worry about, and they should not be mixed up:
+
+- **Being indivisible**: can somebody get in the middle of an operation? This is the job of `std::atomic`.
+- **Order**: in which order do others see my operations? This is the job of the *memory order*.
+
+```map
+std::atomic :: A variable whose operations are all indivisible.
+Compare-and-swap :: Change it only if nobody else changed it first.
+Why operations are reordered :: Both the compiler and the CPU do it.
+acquire and release :: Whoever gets the message is sure to find the parcel.
+relaxed :: Counting correctly is enough, order does not matter.
+seq_cst :: All threads agree on one common order.
 ```
+
+## 1. std::atomic
+
+### What it is
+
+**`std::atomic<T>`** wraps a variable so that every operation on it is **indivisible**. Seen from another thread, the operation has either not happened yet or is complete. Nobody can see a half-finished state. Several threads using it at once is **not** a [data race](#/en/l/race-mutex).
+
+The word *atomic* is used in its old sense: something that cannot be divided any further.
+
+### How to use it
 
 ```cpp run
 #include <atomic>
 #include <iostream>
 #include <thread>
 
-int data = 0;                       // an ordinary variable
-std::atomic<bool> ready{false};
+std::atomic<int> counter{0};
+
+void add() {
+    for (int i = 0; i < 100000; ++i) ++counter;    // one indivisible operation
+}
 
 int main() {
-    std::thread b([] {
-        while (!ready.load(std::memory_order_acquire)) std::this_thread::yield();
-        std::cout << data << "\n";                       // guaranteed to be 42
-    });
-    data = 42;
-    ready.store(true, std::memory_order_release);
+    std::thread a(add), b(add);
+    a.join();
     b.join();
+    std::cout << counter << "\n";
 }
 ```
 ```output
-42
+200000
 ```
 
-### The levels
+There is no lock, and yet no increment is lost. The operations you will use most:
 
-| Level | Guarantees | Used for |
+| Write | Meaning | Returns |
 |---|---|---|
-| `relaxed` | atomicity only, no ordering | statistics counters |
-| `acquire` (load) / `release` (store) | as in the picture above | flags, locks, queues |
-| `acq_rel` | both, for read-modify-write operations | decreasing a reference count |
-| `seq_cst` (default) | additionally one order that all threads agree on | when you are not sure |
+| `x.load()` or `int v = x;` | read | the value |
+| `x.store(5)` or `x = 5;` | write | |
+| `x.fetch_add(3)` | add | the **old** value |
+| `++x`, `x += 3` | add | the **new** value |
+| `x.exchange(5)` | write a new value | the **old** value |
 
-### Under the hood: what does the CPU do?
+Look at the last column: `fetch_add` and `exchange` return the value from **before** the change. Many algorithms rely on this.
 
-- An atomic add on x86 is `lock xadd`. The core takes exclusive ownership of the cache line (the **MESI** protocol) and releases it when done. It does not lock the whole bus.
-- x86 already keeps a fairly strict order, so an acquire load and a release store are plain `mov`s. A `seq_cst` store needs `xchg`, which costs more.
-- ARM is weaker and needs special instructions (`ldar`, `stlr`). Code with missing acquire/release may work on your laptop and fail on a phone.
+### Under the hood
 
-### Compare-and-swap (CAS)
+On x86, `++counter` becomes `lock add`. The `lock` prefix makes the core hold on to the [cache line](#/en/l/cpu-cache) with the variable during all three steps: read, add, write. Only that **one** cache line is held, not all of memory.
 
-`compare_exchange_weak(expected, desired)`: if the value equals `expected`, change it to `desired`. Otherwise write the current value into `expected` and return `false`. All lock-free algorithms are built on this.
+- **Reading** an atomic is almost as cheap as reading an ordinary variable.
+- **Changing** an atomic takes about 20 cycles when nobody competes, and much more when the cores have to snatch the line from each other.
 
-```cpp run asm
+For a large struct the hardware cannot do this in one instruction. The library then quietly uses a lock inside. You can check at compile time:
+
+```cpp run
+#include <atomic>
+#include <iostream>
+
+struct Small { int a, b; };            // 8 byte
+struct Big { int a[10]; };             // 40 byte
+
+int main() {
+    std::cout << std::atomic<int>::is_always_lock_free << " "
+              << std::atomic<Small>::is_always_lock_free << " "
+              << std::atomic<Big>::is_always_lock_free << "\n";
+}
+```
+```output
+1 1 0
+```
+
+### When to use it
+
+When only **a single variable** is shared: a counter, a stop flag, a pointer to the latest data. As soon as two variables have to change together, use a [mutex](#/en/l/race-mutex).
+
+### Common mistakes
+
+**Using `volatile` instead of an atomic.** `volatile` only tells the compiler "do not skip any read or write". It does not make operations indivisible, creates no order between threads, and is still a data race. It is meant for hardware registers. (In Java and C#, `volatile` means something else, which is where the confusion comes from.)
+
+**Splitting one operation into two.** `x = x + 1` is a read **and then** a write: two operations with a gap in between. `x += 1` is one. In the same way `if (x > 0) --x;` is two operations, so `x` can drop below zero.
+
+**Thinking that several atomics together are atomic.** Even if `total` and `count` are both atomic, a reader can still see the new `total` together with the old `count`.
+
+## 2. Compare-and-swap
+
+### What it is
+
+The hardware has an indivisible addition. But what about **multiplication**, or "take the larger one"? There are no special instructions for these. Instead there is one that can do anything: **compare-and-swap**, **CAS** for short.
+
+It says: *"If `x` is still the value I read, change it to the new value. If not, change nothing and tell me the current value."*
+
+It is like editing a wiki page. You open version 5, edit it and press Save. The site says: "somebody saved version 7 while you were editing". You take the new version, make your change there and save again.
+
+```diagram cas-loop
+1. Thread A reads `x` as 5 and wants to double it to 10.
+2. While A is computing, thread B changes `x` to 7.
+3. A calls CAS: "if `x` is still 5, change it to 10". It is no longer 5, so this fails. `cur` receives the new value 7 by itself.
+4. A computes again from 7 and calls CAS once more. This time nobody interferes and it succeeds: 14.
+```
+
+### How to use it
+
+```cpp run
 #include <atomic>
 #include <iostream>
 #include <thread>
 
-std::atomic<int> best{0};
+std::atomic<long> x{1};
 
-void raiseTo(int v) {
-    int cur = best.load(std::memory_order_relaxed);
-    while (cur < v && !best.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {
-        // failed: cur was refreshed, try again
+void multiply(int k) {
+    long cur = x.load();
+    while (!x.compare_exchange_weak(cur, cur * k)) {
+        // failed: cur already holds the new value, so just compute again
     }
 }
 
 int main() {
-    std::thread a([] { for (int i = 0; i <= 5000; ++i) raiseTo(i); });
-    std::thread b([] { for (int i = 0; i <= 7000; ++i) raiseTo(i); });
+    std::thread a([] { for (int i = 0; i < 3; ++i) multiply(2); });
+    std::thread b([] { for (int i = 0; i < 2; ++i) multiply(3); });
     a.join();
     b.join();
-    std::cout << best << "\n";
+    std::cout << x << "\n";
 }
 ```
 ```output
-7000
+72
 ```
 
-## 2. Usage and pitfalls
+Doubling three times and tripling twice gives 8 × 9 = 72 in whatever order they are mixed. **Every** CAS loop has this shape:
 
-- Start with a mutex. Use atomics for single variables: counters and flags.
-- Keep the default `seq_cst`. Relax it only when measurements call for it and you can explain why it is correct.
-- Use `weak` for CAS in a loop and `strong` for a single attempt.
-- Two atomics constantly written by different threads: separate them with `alignas(64)` to avoid false sharing.
+1. read the current value into `cur`;
+2. compute the new value from `cur`;
+3. try to swap; on failure go back to step 2 with `cur` already updated.
 
-### Mistake 1: using `volatile` to synchronize threads
+### Under the hood
 
-`volatile` only makes the compiler perform every read and write. It is not atomic, gives no ordering between threads, and is still a data race. It is meant for hardware registers.
-
-### Mistake 2: splitting one operation into two
-
-`if (x > 0) --x;` with an atomic `x` is two operations, and another thread can get in between. So is `x = x + 1`, while `x += 1` and `++x` are atomic. To check and then change, use CAS.
-
-### Mistake 3: `relaxed` for a "data is ready" flag
-
-If the data itself is an ordinary variable, this is a data race. It must be release and acquire.
-
-### Mistake 4: ABA
-
-CAS only compares values. If a pointer goes from A to B and back to A (the old node was deleted and its address reused), the CAS succeeds although the data is different. Cures are a version number next to it, hazard pointers or RCU.
-
-## 3. Comparison
-
-| | `volatile` | `atomic` | `mutex` |
-|---|---|---|---|
-| Atomic | no | yes | the whole block of code |
-| Ordering between threads | no | yes, depending on the memory order | yes |
-| Protects several variables together | no | no | yes |
-| Use for | hardware registers | flags, counters | the general case |
-
-| | Lock-based | Lock-free | Wait-free |
-|---|---|---|---|
-| One thread is paused | may block all others | some thread always makes progress | every thread finishes in a bounded number of steps |
-| Difficulty | moderate | very hard | hardest |
+**`weak` and `strong`.** On some CPUs a CAS is built from a pair of instructions, "read and keep watching" and "write if nobody touched it". The pair can fail **even though the value is still equal**, just because somebody touched the cache line.
 
 | | `compare_exchange_weak` | `compare_exchange_strong` |
 |---|---|---|
-| Fails although the values are equal | possible (on ARM) | no |
-| Use when | inside a loop | a single attempt |
+| Fails although the values are equal | possible (older ARM) | no |
+| Use it | in a loop, which retries anyway | for a single attempt |
 
-## 4. Interview questions
+**The ABA problem.** CAS only compares the **value** and does not know what happened in between. Imagine a lock-free stack with node A on top and node B below it:
+
+1. Thread 1 reads that the top is A and the next node is B. Then it is stopped.
+2. Thread 2 removes A, removes and deletes B, and puts A back.
+3. Thread 1 continues and asks: "is the top still A?" It is. The CAS succeeds and the top becomes B. But B has been deleted.
+
+The value went from A to something else and **back to A**, hence the name ABA. The cures: attach a version number that keeps growing, or delay the deletion (*hazard pointers*, *RCU*).
+
+### When to use it
+
+When the new value of **one** variable has to be computed from its old value and there is no ready-made `fetch_…` function. All lock-free data structures are built on this instruction.
+
+### Common mistakes
+
+**Forgetting that `expected` is overwritten.** On failure the first argument is replaced by the current value. In a loop this is very handy. But if you call CAS again and believe the variable still holds the original value, you are wrong.
+
+**"CAS uses no lock, so it is always faster than a mutex."** When many threads compete, most attempts fail and are repeated, burning CPU for nothing. A mutex lets them sleep.
+
+## 3. Why operations are reordered
+
+### What it is
+
+You write two lines, first one and then two. But another thread may see the effect of line two **first**. There are two culprits:
+
+- **The compiler** rearranges instructions to make the code faster.
+- **The CPU** writes through a private waiting line called the *store buffer*, and runs ahead with instructions that do not depend on each other.
+
+The rule both must follow: **within one thread** the result must be as if everything ran in order. Nobody promises anything about what **other** threads see.
+
+### How to use it
+
+Do not take my word for it, look at real assembly. This function writes the data and then raises a flag:
+
+```cpp asm
+int data;
+bool ready;
+
+void publish(const int* source) {
+    data = *source;                    // 1: write the data
+    ready = true;                      // 2: raise the flag
+}
+```
+```asm
+publish(int const*):
+    mov eax, DWORD PTR [rdi]
+    mov BYTE PTR ready[rip], 1         ; raises the flag FIRST
+    mov DWORD PTR data[rip], eax       ; and only then writes the data
+    ret
+```
+
+GCC 14 with `-O2` really does swap the two writes. It sees two unrelated variables, so any order will do. Another thread that sees the flag and reads `data` may get garbage.
+
+Here is an even more drastic example, a function waiting for a stop flag:
+
+```cpp asm
+#include <atomic>
+
+bool stop = false;
+std::atomic<bool> safeStop{false};
+
+void waitPlain() { while (!stop) {} }
+void waitAtomic() { while (!safeStop) {} }
+```
+```asm
+waitPlain():
+    ret                                ; the whole loop is gone
+waitAtomic():
+.L4:
+    movzx eax, BYTE PTR safeStop[rip]  ; reads it again every time
+    test al, al
+    je .L4
+    ret
+```
+
+With the ordinary variable the compiler reasons: no other thread is allowed to touch `stop`, and nothing in the loop changes it, so waiting is pointless. With the atomic variable it has to really read it again every time.
+
+### Under the hood
+
+**The store buffer.** When a core writes, the value first goes into a private waiting line and only later reaches the cache, where other cores can see it. The core does not stand still in the meantime. So it can **read** another variable while its earlier write is still invisible to everybody else. The picture in part 6 shows what that leads to.
+
+CPUs differ in how strict they are:
+
+| Can the CPU reorder | x86 (laptops, servers) | ARM (phones, recent Macs) |
+|---|---|---|
+| a write and a later write | no | yes |
+| a read and a later read | no | yes |
+| a read and a later write | no | yes |
+| a write and a later **read** of another variable | **yes** | yes |
+
+This is why code without proper synchronisation works on a laptop and fails on a phone.
+
+**happens-before** is the term the C++ standard uses for what we want: "A is certainly finished and **visible** before B". Locking a mutex, `join`, starting a thread, and the acquire/release pair of the next part all create this relationship.
+
+### When to use it
+
+If all shared data is protected by a mutex, you **do not need** to think about any of this. Locking and unlocking takes care of it. You only have to worry when you work with atomics yourself.
+
+### Common mistakes
+
+**"The problem is that the other core's cache holds an old value."** The hardware always keeps the caches of the cores consistent. The problem is **order**, and the store buffer sits in front of the cache.
+
+**"I tried it on my machine and it worked."** Your machine is x86, which is strict. And the compiler may change its mind in the next version.
+
+## 4. acquire and release
+
+### What it is
+
+A pair of rules made for exactly the situation with the parcel and the message:
+
+- **release** when **writing** the flag: everything I wrote **above** must be done first. In other words, send the message only when the parcel is in the locker.
+- **acquire** when **reading** the flag: everything I read **below** must happen afterwards. In other words, read the message and then open the locker, not the other way round.
+
+```diagram publish-order
+1. The most common pattern: write the data, then raise a flag saying it is ready.
+2. With `relaxed` (no constraint on order), thread B may see the flag before it sees the data.
+3. **release** when writing the flag: every write above it must be complete first.
+4. **acquire** when reading the flag: if it sees `true`, it sees everything A wrote before that.
+```
+
+### How to use it
+
+```cpp run
+#include <atomic>
+#include <iostream>
+#include <string>
+#include <thread>
+
+std::string parcel;  // an ordinary variable, not atomic
+std::atomic<bool> arrived{false};
+
+int main() {
+    std::thread friendThread([] {
+        while (!arrived.load(std::memory_order_acquire)) std::this_thread::yield();
+        // the parcel is certainly there
+        std::cout << "opened: " << parcel << "\n";
+    });
+    parcel = "a book";                                   // put it into the locker
+    // and only then send the message
+    arrived.store(true, std::memory_order_release);
+    friendThread.join();
+}
+```
+```output
+opened: a book
+```
+
+What is remarkable here: `parcel` is an **ordinary** variable. Only the flag is atomic, but it brings safety to everything written before it.
+
+### Under the hood
+
+- The pair only works when the acquire read **sees the value** written by the release write, on **the same** atomic variable.
+- A [mutex](#/en/l/race-mutex) works exactly like this: locking is an acquire and unlocking is a release. That is why data in a critical section does not need to be atomic.
+- On x86 both are plain `mov` instructions and almost free. They mainly stop **the compiler** from swapping things. ARM has special instructions, `ldar` and `stlr`.
+
+**The classic application: a ring buffer with one producer and one consumer.** No lock and no CAS, as long as each index is written by **exactly one** side:
+
+| Step | Producer | Consumer |
+|---|---|---|
+| 1 | read `head` with **acquire**: is there room | read `tail` with **acquire**: is there anything |
+| 2 | write the element into the cell | take the element out of the cell |
+| 3 | advance `tail` with **release**: "this cell is filled" | advance `head` with **release**: "this cell is free" |
+
+It is the parcel and the message again, in both directions. You will write it yourself in the coding practice. Remember to put `head` and `tail` on different cache lines with `alignas(64)` to avoid [false sharing](#/en/l/cpu-cache).
+
+### When to use it
+
+When one thread **prepares** something and then **publishes** it to another: raising a flag, publishing a pointer to a newly created object, pushing an element into a queue.
+
+### Common mistakes
+
+**Using `relaxed` for a flag that says "the data is ready".** The flag itself is still indivisible, but there is no order, so reading the data that goes with it is a data race.
+
+**"release flushes the cache to RAM."** Nothing like that happens. It only constrains the order.
+
+**release on one variable, acquire on another.** The two have to meet on the same variable to form a pair.
+
+## 5. relaxed
+
+### What it is
+
+**`memory_order_relaxed`** keeps only the **indivisibility** and promises nothing about the order relative to other variables. A counter still counts correctly and loses nothing. But seeing 5 in the counter tells you nothing about any other data.
+
+### How to use it
+
+Counting handled requests. Nobody uses this counter to decide whether something else may be read:
+
+```cpp run
+#include <atomic>
+#include <iostream>
+#include <thread>
+#include <vector>
+
+std::atomic<long> handled{0};
+
+int main() {
+    {
+        std::vector<std::jthread> workers;
+        for (int t = 0; t < 4; ++t)
+            workers.emplace_back([] {
+                for (int i = 0; i < 50000; ++i)
+                    handled.fetch_add(1, std::memory_order_relaxed);
+            });
+    }                                  // all joined before we read
+    std::cout << handled << "\n";
+}
+```
+```output
+200000
+```
+
+### Under the hood
+
+**A popular question: the counter inside [`shared_ptr`](#/en/l/smart-pointers).** Going up and going down use two different levels:
+
+```cpp
+void addRef() {
+    count.fetch_add(1, std::memory_order_relaxed);
+}
+void dropRef() {
+    if (count.fetch_sub(1, std::memory_order_acq_rel) == 1) delete object;
+}
+```
+
+- **Up: `relaxed` is enough.** To copy a `shared_ptr` you must already have one, so the object is certainly alive. There is nothing to wait for.
+- **Down: needs `acq_rel`** (acquire and release together). Whoever brings the counter to 0 deletes the object. Before that, all other threads must be **finished** with the object (the release part), and the one who deletes it must **see** everything they did (the acquire part). Without this, the destructor could run while the last write of another thread is not yet visible.
+
+### When to use it
+
+Statistics, progress bars, unique sequence numbers. How to recognise the case: **no other data** goes along with this variable.
+
+### Common mistakes
+
+**Changing everything to `relaxed` for speed.** On x86 a relaxed `fetch_add` and the default one produce **the same** instruction, `lock add`, so you gain nothing and add risk.
+
+**Trusting `use_count()` with several threads.** The number may have changed right after you read it. Use it only for debugging.
+
+## 6. seq_cst
+
+### What it is
+
+**`memory_order_seq_cst`** (*sequentially consistent*) is the **default** when you write nothing. It includes acquire and release and adds one more thing: there is **one common order** of all seq_cst operations, and all threads agree on it.
+
+When do you need that extra? When two threads each **write their own variable and then read the other's**:
+
+```diagram store-buffer
+1. At first `x` and `y` are both 0. Core 1 writes `x = 1` and then reads `y`. Core 2 writes `y = 1` and then reads `x`.
+2. Both writes are still in the private store buffers of the cores. RAM still holds 0 and 0.
+3. Both read from RAM and **both see 0**. Each believes it came first.
+4. With seq_cst the buffer has to be empty before the read may go on. At least one side must see 1, here it is both.
+```
+
+### How to use it
+
+Run the experiment from the picture 20,000 times and count how often **both** saw 0:
+
+```cpp run varies
+#include <atomic>
+#include <barrier>
+#include <iostream>
+#include <thread>
+
+template <std::memory_order Write, std::memory_order Read>
+int bothSawZero(int rounds) {
+    std::atomic<int> x{0}, y{0};
+    std::barrier sync(2);                      // lets both threads start together
+    int r1 = 0, r2 = 0, count = 0;
+    std::jthread other([&] {
+        for (int i = 0; i < rounds; ++i) {
+            sync.arrive_and_wait();
+            x.store(1, Write);
+            r1 = y.load(Read);
+            sync.arrive_and_wait();
+            if (r1 == 0 && r2 == 0) ++count;
+            x = 0;
+            y = 0;
+        }
+    });
+    for (int i = 0; i < rounds; ++i) {
+        sync.arrive_and_wait();
+        y.store(1, Write);
+        r2 = x.load(Read);
+        sync.arrive_and_wait();
+    }
+    other.join();
+    return count;
+}
+
+int main() {
+    std::cout << "release/acquire: "
+              << bothSawZero<std::memory_order_release, std::memory_order_acquire>(20000) << "\n";
+    std::cout << "seq_cst:         "
+              << bothSawZero<std::memory_order_seq_cst, std::memory_order_seq_cst>(20000) << "\n";
+}
+```
+
+Press Run. The first line usually shows a few dozen to a few hundred rounds. The second one is **always** 0. This is one of the few times you can watch a CPU reorder things with your own eyes.
+
+### Under the hood
+
+On x86 the price is paid by the **write**. Compare the two levels:
+
+```cpp asm
+#include <atomic>
+
+void put(std::atomic<int>& x) { x.store(1, std::memory_order_release); }
+void putStrict(std::atomic<int>& x) { x.store(1); }
+int get(std::atomic<int>& x) { return x.load(); }
+```
+```asm
+put(std::atomic<int>&):
+    mov DWORD PTR [rdi], 1             ; an ordinary write
+    ret
+putStrict(std::atomic<int>&):
+    mov eax, 1
+    xchg eax, DWORD PTR [rdi]          ; waits until the store buffer is empty, dozens of cycles
+    ret
+get(std::atomic<int>&):
+    mov eax, DWORD PTR [rdi]           ; reading costs no more
+    ret
+```
+
+### When to use it
+
+Leave it at the default: write `x = 1` and `x.load()` and add nothing. Relax it only when you have **measured** that this is a hot spot and can **explain** why the weaker level is still correct.
+
+### Common mistakes
+
+**Saying only "seq_cst is stronger".** The interviewer is waiting for an example: two threads that write and then read crosswise, Dekker's algorithm, the store buffer.
+
+**Mixing in weaker levels and still expecting a common order.** The common order only covers seq_cst operations. Once a `release` write is mixed in, the guarantee is gone.
+
+## 7. Putting it together
+
+| Level | Guarantees | Use it for |
+|---|---|---|
+| `relaxed` | only indivisibility | statistics |
+| `acquire` (read), `release` (write) | see the message, see the parcel | flags, queues, locks |
+| `acq_rel` | both, for operations that read and change | decrementing a reference count |
+| `seq_cst` (default) | plus one common order for all threads | when you are not sure |
+
+| | `volatile` | `atomic` | `mutex` |
+|---|---|---|---|
+| Indivisible operations | no | yes | the whole block of code |
+| Order between threads | no | yes, depending on the level | yes |
+| Protects several variables at once | no | no | yes |
+| Use it for | hardware registers | flags, counters | the general case |
+
+**What does lock-free mean?** Not simply "without a mutex", but a promise about **progress**:
+
+| | With locks | Lock-free | Wait-free |
+|---|---|---|---|
+| One thread is stopped midway | may block all others | **at least one** thread always makes progress | **every** thread finishes in a bounded number of steps |
+| Difficulty | moderate | very hard | hardest |
+
+Lock-free does not mean faster. It is worth it when no thread may ever get stuck, for example in real-time audio.
+
+**Everything in one example.** A server has a configuration that is read thousands of times per second and rarely changes. Readers never have to wait while a writer prepares a new one:
+
+```cpp run
+#include <atomic>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+struct Config {
+    int version;
+    std::string name;  // must always match version
+};
+
+// publishes a whole object at once
+std::atomic<std::shared_ptr<const Config>> current;
+std::atomic<bool> stop{false};
+std::atomic<long> reads{0}, broken{0};                   // statistics only
+
+void reader() {
+    while (!stop.load(std::memory_order_relaxed)) {
+        std::shared_ptr<const Config> c = current.load();
+        if (c->name != "v" + std::to_string(c->version)) ++broken;
+        reads.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+int main() {
+    current = std::make_shared<const Config>(Config{0, "v0"});
+    {
+        std::vector<std::jthread> threads;
+        for (int i = 0; i < 3; ++i) threads.emplace_back(reader);
+        while (reads.load(std::memory_order_relaxed) == 0) std::this_thread::yield();
+        for (int v = 1; v <= 1000; ++v)  // build a NEW one, then swap the pointer
+            current = std::make_shared<const Config>(Config{v, "v" + std::to_string(v)});
+        stop = true;
+    }
+    std::cout << "broken configs seen: " << broken << ", now at " << current.load()->name << "\n";
+}
+```
+```output
+broken configs seen: 0, now at v1000
+```
+
+1. `Config` has two fields that must match, so they **cannot** be two atomics. We put them into an object that is never modified and swap just **one pointer**.
+2. Swapping the pointer is a **release** and reading it is an **acquire** (the default seq_cst includes both). So readers always see a completely built object.
+3. `shared_ptr` keeps the old version alive until the last reader is done with it.
+4. `stop` and `reads` have no data attached to them, so `relaxed` is enough.
+
+**How to choose, in this order:** start with a **mutex** → for a single variable use an **atomic with the default order** → if you measured a hot spot and can justify it, **acquire/release** or **relaxed** → if you need a lock-free data structure, take **a proven library** and do not write your own for a real product.
+
+## 8. Interview questions
 
 ### [am-what] [fresher] What is std::atomic for?
 @short
@@ -235,7 +681,7 @@ A further optimization: each side keeps a copy of the other's index and re-reads
 - release to publish, acquire to read
 - alignas(64)
 
-## 5. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 
