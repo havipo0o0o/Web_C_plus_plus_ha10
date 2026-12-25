@@ -305,7 +305,8 @@ public:
     Session() { ++alive; }
     Session(const Session&) { ++alive; }        // bản copy cũng phải đếm
     ~Session() { --alive; }
-    static int count() { return alive; }        // gọi bằng Session::count(), không có this
+    // gọi bằng Session::count(), không có this
+    static int count() { return alive; }
 private:
     inline static int alive = 0;                // C++17: định nghĩa ngay tại đây
 };
@@ -382,7 +383,7 @@ Bây giờ ba nghĩa của `static` chỉ còn là một bảng nhỏ:
 #include <iostream>
 #include <string>
 
-inline constexpr int LEVEL = 1;                     // hằng số dùng chung giữa các file
+inline constexpr int LEVEL = 1;  // hằng số dùng chung giữa các file
 
 namespace {                                         // chuyện riêng của file này
     std::string prefix(int n) { return "[" + std::to_string(n) + "] "; }
@@ -390,8 +391,8 @@ namespace {                                         // chuyện riêng của fil
 
 class Logger {
 public:
-    static Logger& get() {                          // hàm static của class: gọi không cần object
-        static Logger instance;                     // static trong hàm: tạo khi cần, một lần
+    static Logger& get() {  // hàm static của class: gọi không cần object
+        static Logger instance;  // static trong hàm: tạo khi cần, một lần
         return instance;
     }
     void log(int level, const std::string& s) {
@@ -399,7 +400,7 @@ public:
     }
 private:
     Logger() = default;
-    int lines = 0;                                  // thành viên thường: mỗi object một bản
+    int lines = 0;  // thành viên thường: mỗi object một bản
 };
 
 int main() {

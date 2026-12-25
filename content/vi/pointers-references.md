@@ -104,7 +104,8 @@ const char* findName(int id) {
 int main() {
     for (int id : {1, 2}) {
         const char* name = findName(id);
-        if (name) std::cout << name << "\n";    // con trỏ trong if: khác null là đúng
+        // con trỏ trong if: khác null là đúng
+        if (name) std::cout << name << "\n";
         else std::cout << "nobody\n";
     }
 }
@@ -310,14 +311,16 @@ Con trỏ cộng trừ được với số nguyên. `p + 1` là **phần tử k�
 
 int main() {
     int a[4] = {10, 20, 30, 40};
-    int* p = a;                                         // mảng tự đổi thành con trỏ tới phần tử đầu
-    std::cout << *p << " " << *(p + 2) << " " << p[2] << "\n";    // p[2] chính là *(p + 2)
+    int* p = a;  // mảng tự đổi thành con trỏ tới phần tử đầu
+    // p[2] chính là *(p + 2)
+    std::cout << *p << " " << *(p + 2) << " " << p[2] << "\n";
 
     int sum = 0;
-    for (const int* it = a; it != a + 4; ++it) sum += *it;        // a + 4 chỉ dùng làm mốc dừng
+    // a + 4 chỉ dùng làm mốc dừng
+    for (const int* it = a; it != a + 4; ++it) sum += *it;
     std::cout << sum << "\n";
 
-    std::cout << (&a[3] - &a[1]) << "\n";               // hiệu hai con trỏ là số phần tử
+    std::cout << (&a[3] - &a[1]) << "\n";  // hiệu hai con trỏ là số phần tử
 }
 ```
 ```output
@@ -349,8 +352,9 @@ Nơi con trỏ và tham chiếu được dùng nhiều nhất. Mặc định, C+
 #include <string>
 
 void swapInts(int& a, int& b) { int t = a; a = b; b = t; }          // cần sửa: T&
-std::size_t length(const std::string& s) { return s.size(); }       // object lớn, chỉ đọc: const T&
-void setTitle(std::string& out, const char* title) {                // có thể không có: con trỏ
+// object lớn, chỉ đọc: const T&
+std::size_t length(const std::string& s) { return s.size(); }
+void setTitle(std::string& out, const char* title) {  // có thể không có: con trỏ
     out = title ? title : "untitled";
 }
 
@@ -383,7 +387,7 @@ int main() {
 **Truyền con trỏ theo giá trị rồi gán cho nó.** Con trỏ cũng bị copy như mọi biến khác:
 
 ```cpp bad
-void reset(int* p) { p = nullptr; }     // chỉ đổi bản copy, bên ngoài không thay đổi
+void reset(int* p) { p = nullptr; }  // chỉ đổi bản copy, bên ngoài không thay đổi
 void reset(int*& p) { p = nullptr; }    // đúng: tham chiếu tới con trỏ
 ```
 
@@ -418,7 +422,7 @@ const int* find(const int* first, const int* last, const int& value) {
 
 int main() {
     int a[] = {4, 8, 15, 16};
-    if (const int* p = find(a, a + 4, 15))      // trả lời hai câu: có không, và ở đâu
+    if (const int* p = find(a, a + 4, 15))  // trả lời hai câu: có không, và ở đâu
         std::cout << "index " << p - a << "\n";
     std::cout << (find(a, a + 4, 23) == nullptr) << "\n";
 }

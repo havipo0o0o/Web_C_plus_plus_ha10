@@ -54,10 +54,12 @@ The `long` row causes the most trouble: the same code holds huge numbers on Linu
 #include <limits>
 
 int main() {
-    std::cout << sizeof(char) << " " << sizeof(int) << " " << sizeof(long long) << "\n";   // in bytes
+    // in bytes
+    std::cout << sizeof(char) << " " << sizeof(int) << " " << sizeof(long long) << "\n";
     std::cout << std::numeric_limits<int>::min() << " " << std::numeric_limits<int>::max() << "\n";
 
-    std::int64_t big = 3'000'000'000;       // exactly 64 bits everywhere, ' is only for readability
+    // exactly 64 bits everywhere, ' is only for readability
+    std::int64_t big = 3'000'000'000;
     std::cout << big << "\n";
 }
 ```
@@ -110,10 +112,12 @@ A quick way to read it: the leftmost bit carries a **negative** value. With 8 bi
 
 int main() {
     signed char x = -5;
-    std::cout << std::bitset<8>(static_cast<unsigned char>(x)) << "\n";     // the bits of -5
+    // the bits of -5
+    std::cout << std::bitset<8>(static_cast<unsigned char>(x)) << "\n";
 
-    std::cout << -7 / 2 << " " << -7 % 2 << "\n";     // division truncates toward 0, the remainder follows the dividend
-    std::cout << (-8 >> 1) << "\n";                   // a right shift keeps the sign: halves it
+    // division truncates toward 0, the remainder follows the dividend
+    std::cout << -7 / 2 << " " << -7 % 2 << "\n";
+    std::cout << (-8 >> 1) << "\n";  // a right shift keeps the sign: halves it
 }
 ```
 ```output
@@ -152,7 +156,7 @@ An `unsigned` type only has values from 0 up. The same 32 bits now cover 0 to 42
 
 int main() {
     unsigned a = 0;
-    std::cout << a - 1 << "\n";                 // below 0: wraps to the largest value
+    std::cout << a - 1 << "\n";  // below 0: wraps to the largest value
 
     unsigned flags = 0b0101;                    // switches packed into bits
     flags |= 0b0010;                            // turn bit 1 on
@@ -179,7 +183,8 @@ When you care about the **bits** and not the number: flags, hash codes, encrypti
 for (std::size_t i = v.size() - 1; i >= 0; --i)     // endless, then out of bounds
     std::cout << v[i];
 
-for (std::size_t i = v.size(); i-- > 0;)            // correct: compare first, then decrement
+// correct: compare first, then decrement
+for (std::size_t i = v.size(); i-- > 0;)
     std::cout << v[i];
 ```
 
@@ -211,15 +216,16 @@ The second rule explains `-1 < 1u`:
 
 int main() {
     std::uint8_t a = 200, b = 100;
-    std::cout << a + b << "\n";                         // promoted to int, then added
+    std::cout << a + b << "\n";  // promoted to int, then added
     std::uint8_t c = static_cast<std::uint8_t>(a + b);  // stored back into 8 bits
     std::cout << static_cast<int>(c) << "\n";
-    std::cout << ~a << "\n";                            // promoted first, then flipped
+    std::cout << ~a << "\n";  // promoted first, then flipped
 
     int x = -1;
     unsigned y = 1;
-    std::cout << (static_cast<unsigned>(x) < y) << "\n";    // exactly what x < y does silently
-    std::cout << std::cmp_less(x, y) << "\n";               // compares the mathematical values
+    // exactly what x < y does silently
+    std::cout << (static_cast<unsigned>(x) < y) << "\n";
+    std::cout << std::cmp_less(x, y) << "\n";  // compares the mathematical values
 }
 ```
 ```output
@@ -248,7 +254,7 @@ Converting to a smaller type cuts off the high bits. Converting to a larger type
 
 ```cpp bad
 int w = 100000, h = 100000;
-long long bad = w * h;              // multiplied as int, overflows before the assignment
+long long bad = w * h;  // multiplied as int, overflows before the assignment
 long long good = 1LL * w * h;       // 1LL lifts the whole computation to 64 bits
 ```
 
@@ -292,7 +298,7 @@ Check **before** the operation, because after an overflow it is too late:
 std::optional<int> add(int a, int b) {
     constexpr int MAX = std::numeric_limits<int>::max(), MIN = std::numeric_limits<int>::min();
     if (b > 0 && a > MAX - b) return std::nullopt;      // would go over the top
-    if (b < 0 && a < MIN - b) return std::nullopt;      // would go below the bottom
+    if (b < 0 && a < MIN - b) return std::nullopt;  // would go below the bottom
     return a + b;                                       // safe for sure
 }
 
@@ -313,8 +319,10 @@ Why does the standard not simply say "overflow wraps"? Because compilers want to
 ```cpp run asm
 #include <iostream>
 
-bool growsSigned(int x) { return x + 1 > x; }             // int never overflows, so always true
-bool growsUnsigned(unsigned x) { return x + 1 > x; }      // may wrap, must really compute
+// int never overflows, so always true
+bool growsSigned(int x) { return x + 1 > x; }
+// may wrap, must really compute
+bool growsUnsigned(unsigned x) { return x + 1 > x; }
 
 int main() {
     std::cout << growsSigned(5) << " " << growsUnsigned(4294967295u) << "\n";
@@ -330,7 +338,8 @@ The same reasoning is why this check is **deleted entirely**:
 
 ```cpp bad
 int sum = a + b;
-if (a > 0 && b > 0 && sum < 0)      // "overflow gives a negative": the compiler assumes it cannot happen
+// "overflow gives a negative": the compiler assumes it cannot happen
+if (a > 0 && b > 0 && sum < 0)
     handleOverflow();
 ```
 
@@ -366,12 +375,14 @@ int main() {
 #include <iostream>
 
 bool nearlyEqual(double a, double b) {
-    return std::abs(a - b) <= 1e-9 * std::max({1.0, std::abs(a), std::abs(b)});   // tolerance scaled to the numbers
+    // tolerance scaled to the numbers
+    return std::abs(a - b) <= 1e-9 * std::max({1.0, std::abs(a), std::abs(b)});
 }
 
 int main() {
     std::cout << (0.1 + 0.2 == 0.3) << "\n";
-    std::cout << std::setprecision(17) << 0.1 + 0.2 << "\n";        // show all the digits
+    // show all the digits
+    std::cout << std::setprecision(17) << 0.1 + 0.2 << "\n";
     std::cout << nearlyEqual(0.1 + 0.2, 0.3) << "\n";
 }
 ```
@@ -425,7 +436,8 @@ int main() {
     int a = 2'000'000'000, b = 2'100'000'000;
     // (a + b) / 2 overflows because a + b exceeds 2147483647
     std::cout << a + (b - a) / 2 << "\n";           // b - a is small, no overflow
-    std::cout << std::midpoint(a, b) << "\n";       // ready made in C++20, also right for mixed signs
+    // ready made in C++20, also right for mixed signs
+    std::cout << std::midpoint(a, b) << "\n";
 }
 ```
 ```output

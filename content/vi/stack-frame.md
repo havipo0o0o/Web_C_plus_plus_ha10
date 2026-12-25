@@ -47,7 +47,8 @@ Lưu ý chữ "lời gọi": hàm đệ quy gọi chính nó 5 lần thì có 5 
 void countdown(int n) {             // mỗi lời gọi có một biến n riêng
     if (n == 0) return;
     countdown(n - 1);
-    std::cout << n << " ";          // n của lời gọi này vẫn nguyên sau khi lời gọi trong xong
+    // n của lời gọi này vẫn nguyên sau khi lời gọi trong xong
+    std::cout << n << " ";
 }
 
 int main() {
@@ -152,9 +153,11 @@ Phần bạn điều khiển là **kiểu tham số**:
 #include <iostream>
 #include <string>
 
-void byValue(std::string s)      { s += "!"; }      // sửa bản copy, ngoài kia không đổi
+// sửa bản copy, ngoài kia không đổi
+void byValue(std::string s)      { s += "!"; }
 void byRef(std::string& s)       { s += "!"; }      // sửa thẳng object gốc
-std::size_t read(const std::string& s) { return s.size(); }     // chỉ đọc, không copy
+// chỉ đọc, không copy
+std::size_t read(const std::string& s) { return s.size(); }
 
 int main() {
     std::string s = "hi";
@@ -298,11 +301,12 @@ Kết quả là object lớn thì bước 1 có thêm địa chỉ của chỗ n
 ```cpp run
 #include <iostream>
 
-long long sumRec(int n) { return n == 0 ? 0 : n + sumRec(n - 1); }      // n frame chồng lên nhau
+// n frame chồng lên nhau
+long long sumRec(int n) { return n == 0 ? 0 : n + sumRec(n - 1); }
 
 long long sumLoop(int n) {
     long long s = 0;
-    for (int i = 1; i <= n; ++i) s += i;                                // một frame duy nhất
+    for (int i = 1; i <= n; ++i) s += i;  // một frame duy nhất
     return s;
 }
 

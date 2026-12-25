@@ -43,7 +43,7 @@ struct Player {
     std::string name;
     int score = 0;                              // giá trị mặc định
     void add(int n) { score += n; }             // có hàm như class
-    bool operator==(const Player&) const = default;     // C++20: so từng thành viên
+    bool operator==(const Player&) const = default;  // C++20: so từng thành viên
 };
 
 struct Empty {};
@@ -93,7 +93,8 @@ int main() {
     std::cout << alignof(char) << " " << alignof(short) << " " << alignof(int) << " " << alignof(double) << "\n";
 
     double d = 0;
-    auto address = reinterpret_cast<std::uintptr_t>(&d);    // xem địa chỉ như một con số
+    // xem địa chỉ như một con số
+    auto address = reinterpret_cast<std::uintptr_t>(&d);
     std::cout << address % alignof(double) << "\n";         // luôn chia hết
 }
 ```
@@ -118,10 +119,11 @@ Biến thường, `new` và `malloc` đều tự trả về địa chỉ căn đ
 **Ép một địa chỉ bất kỳ thành con trỏ kiểu lớn hơn.** Đọc 4 byte ở giữa một gói tin mạng:
 
 ```cpp bad
-int n = *reinterpret_cast<const int*>(buffer + 5);     // địa chỉ lệch: UB trên mọi CPU
+// địa chỉ lệch: UB trên mọi CPU
+int n = *reinterpret_cast<const int*>(buffer + 5);
 
 int m;
-std::memcpy(&m, buffer + 5, sizeof m);                 // đúng, và cũng chỉ ra một lệnh máy
+std::memcpy(&m, buffer + 5, sizeof m);  // đúng, và cũng chỉ ra một lệnh máy
 ```
 
 Kể cả khi CPU cho phép đọc lệch, C++ vẫn coi đây là UB, vì compiler được quyền giả định con trỏ `int*` luôn căn đúng.
@@ -151,9 +153,12 @@ Tự tính ba struct dưới đây rồi chạy để so:
 #include <cstddef>
 #include <iostream>
 
-struct Bad  { char a; double b; char c; };          // a ở 0, b ở 8, c ở 16, làm tròn lên 24
-struct Good { double b; char a; char c; };          // b ở 0, a ở 8, c ở 9, làm tròn lên 16
-struct Mix  { char a; short b; int c; char d; };    // a ở 0, b ở 2, c ở 4, d ở 8, làm tròn lên 12
+// a ở 0, b ở 8, c ở 16, làm tròn lên 24
+struct Bad  { char a; double b; char c; };
+// b ở 0, a ở 8, c ở 9, làm tròn lên 16
+struct Good { double b; char a; char c; };
+// a ở 0, b ở 2, c ở 4, d ở 8, làm tròn lên 12
+struct Mix  { char a; short b; int c; char d; };
 
 int main() {
     std::cout << sizeof(Bad) << " " << offsetof(Bad, b) << " " << offsetof(Bad, c) << "\n";
@@ -190,11 +195,12 @@ struct P { char a; int b; };                          // 3 byte đệm sau a
 int main() {
     alignas(P) unsigned char m1[sizeof(P)], m2[sizeof(P)];
     std::memset(m1, 0x00, sizeof m1);
-    std::memset(m2, 0xFF, sizeof m2);                 // cố ý cho byte đệm khác nhau
+    std::memset(m2, 0xFF, sizeof m2);  // cố ý cho byte đệm khác nhau
     char a = 1; int b = 2;
     std::memcpy(m1, &a, 1); std::memcpy(m1 + offsetof(P, b), &b, 4);
     std::memcpy(m2, &a, 1); std::memcpy(m2 + offsetof(P, b), &b, 4);
-    std::cout << (std::memcmp(m1, m2, sizeof(P)) == 0) << "\n";   // 0 dù a và b bằng nhau
+    // 0 dù a và b bằng nhau
+    std::cout << (std::memcmp(m1, m2, sizeof(P)) == 0) << "\n";
 }
 ```
 ```output
@@ -219,10 +225,11 @@ Hai công cụ kéo về hai phía:
 ```cpp run
 #include <iostream>
 
-struct alignas(64) Counter { long value = 0; };     // mỗi bộ đếm chiếm trọn một cache line
+// mỗi bộ đếm chiếm trọn một cache line
+struct alignas(64) Counter { long value = 0; };
 
 #pragma pack(push, 1)
-struct Header { char type; int length; };           // khớp định dạng có sẵn: 5 byte
+struct Header { char type; int length; };  // khớp định dạng có sẵn: 5 byte
 #pragma pack(pop)
 
 int main() {
@@ -318,7 +325,7 @@ int main() {
 
     std::variant<int, double, std::string> v = 2.5;             // đang giữ double
     std::cout << v.index() << " " << std::get<double>(v) << "\n";
-    v = std::string("hi");                                      // đổi sang string, tự dọn cái cũ
+    v = std::string("hi");  // đổi sang string, tự dọn cái cũ
     if (auto* s = std::get_if<std::string>(&v)) std::cout << *s << "\n";
 }
 ```
@@ -344,7 +351,8 @@ Trong code mới, hầu như luôn dùng `std::variant`. `union` còn gặp tron
 #include <iostream>
 
 int main() {
-    std::cout << std::hex << std::bit_cast<std::uint32_t>(1.0f) << "\n";    // các bit của số 1.0
+    // các bit của số 1.0
+    std::cout << std::hex << std::bit_cast<std::uint32_t>(1.0f) << "\n";
 }
 ```
 ```output
@@ -373,15 +381,18 @@ struct Packet { std::uint8_t type; std::uint16_t port; std::uint32_t length; };
 
 std::uint32_t read(std::span<const std::uint8_t> b, std::size_t at, int bytes) {
     std::uint32_t v = 0;
-    for (int i = 0; i < bytes; ++i) v = v << 8 | b[at + i];     // byte quan trọng nhất tới trước
+    // byte quan trọng nhất tới trước
+    for (int i = 0; i < bytes; ++i) v = v << 8 | b[at + i];
     return v;
 }
 
 int main() {
-    const std::uint8_t raw[] = {7, 0x1F, 0x90, 0, 0, 1, 0};     // 7 byte liền nhau, không có đệm
+    // 7 byte liền nhau, không có đệm
+    const std::uint8_t raw[] = {7, 0x1F, 0x90, 0, 0, 1, 0};
     Packet p;
     p.type = raw[0];
-    p.port = static_cast<std::uint16_t>(read(raw, 1, 2));       // vị trí 1: lệch, nhưng đọc từng byte nên không sao
+    // vị trí 1: lệch, nhưng đọc từng byte nên không sao
+    p.port = static_cast<std::uint16_t>(read(raw, 1, 2));
     p.length = read(raw, 3, 4);
     std::cout << int(p.type) << " " << p.port << " " << p.length << " " << sizeof(Packet) << "\n";
 }

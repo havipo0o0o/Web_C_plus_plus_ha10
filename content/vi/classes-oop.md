@@ -85,7 +85,8 @@ class User {
     int level = 1;                              // giá trị mặc định ngay tại đây
 public:
     User(std::string n, int l) : name(std::move(n)), level(l) {}
-    explicit User(std::string n) : User(std::move(n), 1) {}     // gọi lại constructor kia
+    // gọi lại constructor kia
+    explicit User(std::string n) : User(std::move(n), 1) {}
     void show() const { std::cout << name << " " << level << "\n"; }
 };
 
@@ -124,8 +125,9 @@ struct Log {
 struct Base { Log b{"base"}; };
 
 struct Car : Base {
-    Log engine, wheels;                                         // thứ tự này quyết định
-    Car() : wheels("wheels"), engine("engine") { std::cout << "car "; }     // viết ngược cũng không đổi được
+    Log engine, wheels;  // thứ tự này quyết định
+    // viết ngược cũng không đổi được
+    Car() : wheels("wheels"), engine("engine") { std::cout << "car "; }
 };
 
 int main() { Car c; }
@@ -146,12 +148,13 @@ Có quy tắc ngược lại như vậy vì thứ tạo sau có thể đang dự
 struct Buffer {
     int bytes;                     // khai báo trước nên khởi tạo trước
     int count;
-    Buffer(int n) : count(n), bytes(count * 4) {}      // lúc tính bytes, count còn là rác
+    // lúc tính bytes, count còn là rác
+    Buffer(int n) : count(n), bytes(count * 4) {}
 };
 
 int main() {
     Buffer b(10);
-    std::cout << b.count << "\n";                      // count đúng, còn b.bytes thì không tin được
+    std::cout << b.count << "\n";  // count đúng, còn b.bytes thì không tin được
 }
 ```
 ```output
@@ -184,10 +187,10 @@ class Account {
     int balance = 0;
 public:
     Account& add(int n) {
-        this->balance += n;                     // viết balance += n cũng y như vậy
-        return *this;                           // trả về chính object này để gọi nối tiếp
+        this->balance += n;  // viết balance += n cũng y như vậy
+        return *this;  // trả về chính object này để gọi nối tiếp
     }
-    int  get() const { return balance; }        // const: this trỏ tới object chỉ đọc
+    int  get() const { return balance; }  // const: this trỏ tới object chỉ đọc
     static int fee() { return 2; }              // static: không có this
 };
 
@@ -231,7 +234,8 @@ class Account {
 public:
     void deposit(int n)  { if (n > 0) balance += n; }
     bool withdraw(int n) {
-        if (n <= 0 || n > balance) return false;    // cửa duy nhất để rút, nên kiểm tra một chỗ là đủ
+        // cửa duy nhất để rút, nên kiểm tra một chỗ là đủ
+        if (n <= 0 || n > balance) return false;
         balance -= n;
         return true;
     }
@@ -293,7 +297,8 @@ public:
 class Bird : public Animal {                        // Bird là một Animal
     int wings = 2;
 public:
-    explicit Bird(std::string n) : Animal(std::move(n)) {}      // phải dựng phần lớp cha
+    // phải dựng phần lớp cha
+    explicit Bird(std::string n) : Animal(std::move(n)) {}
     int count() const { return wings; }
 };
 
@@ -301,7 +306,7 @@ void greet(const Animal& a) { std::cout << "hi " << a.who() << "\n"; }
 
 int main() {
     Bird b("Kiwi");
-    greet(b);                                       // chỗ cần Animal thì đưa Bird được
+    greet(b);  // chỗ cần Animal thì đưa Bird được
     std::cout << b.count() << "\n";
 }
 ```
@@ -356,12 +361,12 @@ struct Square : Shape {
 struct Circle : Shape {
     double r;
     explicit Circle(double x) : r(x) {}
-    double area() const override { return 3 * r * r; }      // lấy pi = 3 cho dễ nhìn
+    double area() const override { return 3 * r * r; }  // lấy pi = 3 cho dễ nhìn
 };
 
 double total(const std::vector<std::unique_ptr<Shape>>& v) {
     double s = 0;
-    for (const auto& p : v) s += p->area();         // không có if nào hỏi "hình gì"
+    for (const auto& p : v) s += p->area();  // không có if nào hỏi "hình gì"
     return s;
 }
 
@@ -418,7 +423,8 @@ public:
     int  load(const std::string& k) const override { auto it = data.find(k); return it == data.end() ? 0 : it->second; }
 };
 
-void play(Storage& s) { s.save("score", s.load("score") + 10); }    // không biết dữ liệu nằm ở đâu
+// không biết dữ liệu nằm ở đâu
+void play(Storage& s) { s.save("score", s.load("score") + 10); }
 
 int main() {
     MemoryStorage m;
@@ -460,7 +466,7 @@ Muốn lưu ra file thì viết thêm `FileStorage`. Hàm `play` giữ nguyên.
 #include <string>
 #include <vector>
 
-class Employee {                                                    // trừu tượng: ai cũng trả lời được pay()
+class Employee {  // trừu tượng: ai cũng trả lời được pay()
     std::string name;                                               // đóng gói
 public:
     explicit Employee(std::string n) : name(std::move(n)) {}
@@ -487,7 +493,8 @@ int main() {
     std::vector<std::unique_ptr<Employee>> team;
     team.push_back(std::make_unique<Monthly>("Ann", 1000));
     team.push_back(std::make_unique<Hourly>("Bob", 40, 20));
-    for (const auto& e : team) std::cout << e->who() << " " << e->pay() << "\n";    // đa hình
+    // đa hình
+    for (const auto& e : team) std::cout << e->who() << " " << e->pay() << "\n";
 }
 ```
 ```output

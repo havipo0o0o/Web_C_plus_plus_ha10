@@ -158,7 +158,7 @@ int main() {
         w = s;                                   // does not add an owner
         if (auto p = w.lock())                   // alive: you get a shared_ptr
             std::cout << *p << "\n";
-    }                                            // s leaves, the object is destroyed
+    }  // s leaves, the object is destroyed
     std::cout << (w.lock() == nullptr) << "\n";  // dead: you get nullptr
 }
 ```
@@ -233,7 +233,7 @@ Now that you know each one, put them side by side:
 #include <string>
 
 struct Room;
-struct Desk { std::weak_ptr<Room> room; };              // looks back, does not own
+struct Desk { std::weak_ptr<Room> room; };  // looks back, does not own
 struct Room {
     std::string name;
     std::unique_ptr<Desk> desk;                         // a single owner

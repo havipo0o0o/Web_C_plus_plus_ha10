@@ -33,8 +33,9 @@ A **virtual function** is a member function chosen by the **real type of the obj
 #include <iostream>
 
 struct Shape {
-    void kind() const { std::cout << "Shape\n"; }                   // ordinary function
-    virtual void draw() const { std::cout << "Shape::draw\n"; }     // virtual function
+    void kind() const { std::cout << "Shape\n"; }  // ordinary function
+    // virtual function
+    virtual void draw() const { std::cout << "Shape::draw\n"; }
     virtual ~Shape() = default;
 };
 struct Circle : Shape {
@@ -70,7 +71,7 @@ You do not need it when the type is known at compile time (use a template), or w
 #include <iostream>
 
 struct Base {
-    Base() { init(); }                       // calls Base::init, not Derived::init
+    Base() { init(); }  // calls Base::init, not Derived::init
     virtual void init() { std::cout << "Base::init\n"; }
     virtual ~Base() = default;
 };
@@ -111,7 +112,8 @@ struct Two     { int x; virtual void f() {} virtual void g() {} };
 int main() {
     std::cout << sizeof(Plain) << " ";      // just the int
     std::cout << sizeof(Virtual) << " ";    // vptr 8 + int 4 + padding 4
-    std::cout << sizeof(Two) << "\n";       // another virtual: the table grows, the object does not
+    // another virtual: the table grows, the object does not
+    std::cout << sizeof(Two) << "\n";
 }
 ```
 ```output
@@ -174,7 +176,8 @@ struct Base {
     virtual ~Base() = default;
 };
 struct Derived : Base {
-    void log(int) { std::cout << "Derived\n"; }   // const is missing: this is a different function
+    // const is missing: this is a different function
+    void log(int) { std::cout << "Derived\n"; }
 };
 
 int main() {
@@ -191,7 +194,8 @@ At a glance `Derived::log` seems to override. But the signatures differ in `cons
 
 ```cpp
 struct Derived : Base {
-    void log(int) const override { std::cout << "Derived\n"; }     // one wrong word and it does not compile
+    // one wrong word and it does not compile
+    void log(int) const override { std::cout << "Derived\n"; }
 };
 ```
 
@@ -280,7 +284,8 @@ That makes sense: what is the area of "some shape"? Only a concrete circle or sq
 struct Shape {                                      // an abstract class
     virtual double area() const = 0;                // there is no common answer
     virtual ~Shape() = default;
-    void describe() const { std::cout << "area " << area() << "\n"; }   // ordinary functions are still allowed
+    // ordinary functions are still allowed
+    void describe() const { std::cout << "area " << area() << "\n"; }
 };
 struct Square : Shape {
     double a;
@@ -347,8 +352,10 @@ struct Circle : Shape {
     const char* name() const override { return "Circle"; }
 };
 
-void byValue(Shape s)      { std::cout << s.name() << "\n"; }       // the parameter is a brand new Shape
-void byRef(const Shape& s) { std::cout << s.name() << "\n"; }       // looks at the original
+// the parameter is a brand new Shape
+void byValue(Shape s)      { std::cout << s.name() << "\n"; }
+// looks at the original
+void byRef(const Shape& s) { std::cout << s.name() << "\n"; }
 
 int main() {
     Circle c;
@@ -390,21 +397,23 @@ The compiler does not warn, because "copy the base part" is a legal operation.
 #include <string>
 #include <vector>
 
-class Notifier {                                                    // an interface
+class Notifier {  // an interface
 public:
-    virtual ~Notifier() = default;                                  // 1. virtual destructor
+    virtual ~Notifier() = default;  // 1. virtual destructor
     virtual void send(const std::string& msg) = 0;
 };
 class Email final : public Notifier {
 public:
-    void send(const std::string& msg) override { std::cout << "email: " << msg << "\n"; }   // 2. override
+    // 2. override
+    void send(const std::string& msg) override { std::cout << "email: " << msg << "\n"; }
 };
 class Sms final : public Notifier {
 public:
     void send(const std::string& msg) override { std::cout << "sms: " << msg.substr(0, 5) << "\n"; }
 };
 
-void alert(Notifier& n, const std::string& msg) { n.send(msg); }    // 3. a reference, no slicing
+// 3. a reference, no slicing
+void alert(Notifier& n, const std::string& msg) { n.send(msg); }
 
 int main() {
     std::vector<std::unique_ptr<Notifier>> all;

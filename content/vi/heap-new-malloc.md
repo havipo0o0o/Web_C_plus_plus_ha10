@@ -36,11 +36,13 @@ Hai hàm của thư viện C. `malloc(n)` xin `n` **byte** và trả về địa
 
 int main() {
     int n = 3;
-    int* a = static_cast<int*>(std::malloc(n * sizeof(int)));   // tự tính số byte, tự ép kiểu
-    if (a == nullptr) return 1;                                 // hết bộ nhớ thì trả về nullptr
-    for (int i = 0; i < n; ++i) a[i] = i * 10;                  // phải gán trước khi đọc
+    // tự tính số byte, tự ép kiểu
+    int* a = static_cast<int*>(std::malloc(n * sizeof(int)));
+    if (a == nullptr) return 1;  // hết bộ nhớ thì trả về nullptr
+    for (int i = 0; i < n; ++i) a[i] = i * 10;  // phải gán trước khi đọc
 
-    int* b = static_cast<int*>(std::realloc(a, 5 * sizeof(int)));   // nới ra 5 số, giữ 3 số cũ
+    // nới ra 5 số, giữ 3 số cũ
+    int* b = static_cast<int*>(std::realloc(a, 5 * sizeof(int)));
     if (b == nullptr) { std::free(a); return 1; }
     b[3] = b[4] = 99;
     std::cout << b[0] << " " << b[2] << " " << b[4] << "\n";
@@ -237,7 +239,8 @@ Từ hình này trả lời được ba câu hỏi hay gặp:
 int main() {
     for (std::size_t n : {1, 24, 25, 100}) {
         void* p = std::malloc(n);
-        std::cout << n << " -> " << malloc_usable_size(p) << "\n";   // chỉ có trên Linux
+        // chỉ có trên Linux
+        std::cout << n << " -> " << malloc_usable_size(p) << "\n";
         std::free(p);
     }
 }
@@ -287,7 +290,8 @@ struct Noisy {
 };
 
 int main() {
-    void* raw = std::malloc(sizeof(Noisy));   // việc 1: chỉ là byte, chưa có object
+    // việc 1: chỉ là byte, chưa có object
+    void* raw = std::malloc(sizeof(Noisy));
     Noisy* p = new (raw) Noisy(2);            // việc 2: dựng object lên đó
     std::cout << p->id << "\n";
     p->~Noisy();                              // làm ngược lại: tự gọi destructor
@@ -339,7 +343,8 @@ Khi tự viết container, pool, hoặc để object vào vùng nhớ chia sẻ 
 
 template <class T>
 class SmallBox {
-    T* data = static_cast<T*>(::operator new(4 * sizeof(T)));    // chỗ cho 4 phần tử, chưa có object nào
+    // chỗ cho 4 phần tử, chưa có object nào
+    T* data = static_cast<T*>(::operator new(4 * sizeof(T)));
     int count = 0;
 public:
     SmallBox() = default;
@@ -347,14 +352,14 @@ public:
     SmallBox& operator=(const SmallBox&) = delete;
     bool add(T v) {
         if (count == 4) return false;
-        new (data + count) T(std::move(v));                      // dựng object lên ô kế tiếp
+        new (data + count) T(std::move(v));  // dựng object lên ô kế tiếp
         ++count;
         return true;
     }
     const T& last() const { return data[count - 1]; }
     int size() const { return count; }
     ~SmallBox() {
-        while (count > 0) data[--count].~T();                    // hủy từng object, ngược thứ tự
+        while (count > 0) data[--count].~T();  // hủy từng object, ngược thứ tự
         ::operator delete(data);                                 // rồi trả byte
     }
 };

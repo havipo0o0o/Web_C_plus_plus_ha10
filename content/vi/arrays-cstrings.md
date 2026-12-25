@@ -36,7 +36,8 @@ int main() {
     std::cout << a[2] << " " << a[4] << "\n";
 
     std::size_t n = sizeof(a) / sizeof(a[0]);       // 20 byte chia 4 byte
-    std::cout << n << " " << std::size(a) << "\n";  // std::size: cách viết hiện đại
+    // std::size: cách viết hiện đại
+    std::cout << n << " " << std::size(a) << "\n";
 
     std::array<int, 3> b{7, 8, 9};      // cùng layout, nhưng là object đàng hoàng
     auto c = b;                         // copy được, mảng C thì không
@@ -88,12 +89,15 @@ Mảng **không phải** là con trỏ. Mảng là cả dãy ô nhớ, con trỏ
 #include <iostream>
 #include <span>
 
-void f(int a[10]) { std::cout << sizeof(a) << "\n"; }      // thật ra là int* a, số 10 bị bỏ qua
+// thật ra là int* a, số 10 bị bỏ qua
+void f(int a[10]) { std::cout << sizeof(a) << "\n"; }
 
 template <std::size_t N>
-void g(int (&a)[N]) { std::cout << sizeof(a) << " " << N << "\n"; }     // tham chiếu tới mảng: giữ được độ dài
+// tham chiếu tới mảng: giữ được độ dài
+void g(int (&a)[N]) { std::cout << sizeof(a) << " " << N << "\n"; }
 
-void h(std::span<const int> s) { std::cout << s.size() << "\n"; }       // C++20: con trỏ kèm độ dài
+// C++20: con trỏ kèm độ dài
+void h(std::span<const int> s) { std::cout << s.size() << "\n"; }
 
 int main() {
     int a[10] = {};
@@ -149,7 +153,8 @@ Decay **không** tốn lệnh nào: địa chỉ của mảng cũng chính là �
 int sum(const int m[][3], int rows) {               // phải ghi số cột
     int s = 0;
     for (int r = 0; r < rows; ++r)
-        for (int c = 0; c < 3; ++c) s += m[r][c];   // đi hết hàng rồi mới sang hàng sau
+        // đi hết hàng rồi mới sang hàng sau
+        for (int c = 0; c < 3; ++c) s += m[r][c];
     return s;
 }
 
@@ -157,7 +162,7 @@ int main() {
     int m[2][3] = {{1, 2, 3}, {4, 5, 6}};
     std::cout << sum(m, 2) << " " << sizeof(m) << "\n";
 
-    int rows = 2, cols = 3;                         // kích thước biết lúc chạy: tự tính chỉ số
+    int rows = 2, cols = 3;  // kích thước biết lúc chạy: tự tính chỉ số
     std::vector<int> v(rows * cols);
     v[1 * cols + 2] = 6;
     std::cout << v[5] << "\n";
@@ -210,11 +215,13 @@ int main() {
 
     const char* a = "abc";
     char b[] = "abc";
-    std::cout << (std::strcmp(a, b) == 0) << "\n";              // so nội dung: 0 nghĩa là bằng nhau
+    // so nội dung: 0 nghĩa là bằng nhau
+    std::cout << (std::strcmp(a, b) == 0) << "\n";
 
     char small[4];
     int need = std::snprintf(small, sizeof small, "%s", "abcdef");
-    std::cout << small << " " << need << "\n";                  // cắt cho vừa, luôn có \0, và báo cần bao nhiêu
+    // cắt cho vừa, luôn có \0, và báo cần bao nhiêu
+    std::cout << small << " " << need << "\n";
 
     std::string t = "abc";                                      // cách nên dùng
     t += "def";
@@ -265,8 +272,8 @@ int main() {
 
 int main() {
     char a[4];
-    std::memcpy(a, "abcd", 4);                       // giống kết quả của strncpy(a, "abcdef", 4)
-    std::cout << (a[3] == '\0') << "\n";             // 0: không có \0, in a ra là đọc lố
+    std::memcpy(a, "abcd", 4);  // giống kết quả của strncpy(a, "abcdef", 4)
+    std::cout << (a[3] == '\0') << "\n";  // 0: không có \0, in a ra là đọc lố
 }
 ```
 ```output
@@ -299,7 +306,8 @@ int main() {
     std::cout << s << "\n";
 
     int from[3] = {1, 2, 3}, to[3];
-    std::memcpy(to, from, sizeof from); // hai mảng riêng: memcpy là đủ. Nhớ đơn vị là byte
+    // hai mảng riêng: memcpy là đủ. Nhớ đơn vị là byte
+    std::memcpy(to, from, sizeof from);
     std::cout << to[2] << "\n";
 }
 ```

@@ -46,8 +46,10 @@ struct Dog : Animal { int tail = 1; };
 
 int main() {
     int sum = 7, n = 2;
-    std::cout << sum / n << " " << static_cast<double>(sum) / n << "\n";          // chia nguyên, chia thực
-    std::cout << static_cast<int>(3.9) << " " << static_cast<int>(-3.9) << "\n";  // cắt phần lẻ, không làm tròn
+    // chia nguyên, chia thực
+    std::cout << sum / n << " " << static_cast<double>(sum) / n << "\n";
+    // cắt phần lẻ, không làm tròn
+    std::cout << static_cast<int>(3.9) << " " << static_cast<int>(-3.9) << "\n";
     std::cout << static_cast<int>(Color::green) << "\n";
 
     Dog d;
@@ -78,10 +80,11 @@ struct D : A, B { int d = 3; };
 
 int main() {
     D obj;
-    B* pb = &obj;                                                     // đổi sang lớp cha thứ hai
+    B* pb = &obj;  // đổi sang lớp cha thứ hai
     char* start = reinterpret_cast<char*>(&obj);
-    std::cout << reinterpret_cast<char*>(pb) - start << "\n";         // pb nằm sau 4 byte
-    std::cout << (static_cast<D*>(pb) == &obj) << "\n";               // static_cast tự trừ lại
+    // pb nằm sau 4 byte
+    std::cout << reinterpret_cast<char*>(pb) - start << "\n";
+    std::cout << (static_cast<D*>(pb) == &obj) << "\n";  // static_cast tự trừ lại
 }
 ```
 ```output
@@ -106,7 +109,8 @@ struct B : Base { int y[100] = {}; };
 
 int main() {
     Base* p = new A;
-    std::cout << static_cast<B*>(p)->y[50] << "\n";      // object thật là A, không phải B
+    // object thật là A, không phải B
+    std::cout << static_cast<B*>(p)->y[50] << "\n";
     delete p;
 }
 ```
@@ -139,12 +143,12 @@ UBSan bắt được lỗi này khi class có hàm ảo. Không chắc kiểu th
 #include <iostream>
 #include <typeinfo>
 
-struct Animal { virtual ~Animal() = default; };            // phải có ít nhất một hàm ảo
+struct Animal { virtual ~Animal() = default; };  // phải có ít nhất một hàm ảo
 struct Dog : Animal { void bark() const { std::cout << "woof\n"; } };
 struct Cat : Animal { };
 
 void greet(Animal* a) {
-    if (auto* d = dynamic_cast<Dog*>(a)) d->bark();        // hỏi và dùng trong một dòng
+    if (auto* d = dynamic_cast<Dog*>(a)) d->bark();  // hỏi và dùng trong một dòng
     else std::cout << "not a dog\n";
 }
 
@@ -222,14 +226,14 @@ Ca hợp lệ hay gặp nhất là gọi một hàm C cũ quên ghi `const`, khi
 #include <iostream>
 #include <string>
 
-std::size_t old_length(char* s) {                         // đáng ra phải là const char*
+std::size_t old_length(char* s) {  // đáng ra phải là const char*
     std::size_t n = 0;
     while (s[n] != '\0') ++n;
     return n;
 }
 
 std::size_t length(const std::string& s) {
-    return old_length(const_cast<char*>(s.c_str()));      // hàm kia chỉ đọc, nên ổn
+    return old_length(const_cast<char*>(s.c_str()));  // hàm kia chỉ đọc, nên ổn
 }
 
 int main() { std::cout << length("hello") << "\n"; }
@@ -278,12 +282,13 @@ Việc hợp lệ hay gặp nhất là xem từng byte của một object:
 
 int main() {
     std::uint32_t n = 0x11223344;
-    auto* bytes = reinterpret_cast<unsigned char*>(&n);     // unsigned char được xem byte của mọi object
+    // unsigned char được xem byte của mọi object
+    auto* bytes = reinterpret_cast<unsigned char*>(&n);
     for (int i = 0; i < 4; ++i) std::cout << std::hex << int(bytes[i]) << " ";
     std::cout << "\n";
 
-    auto addr = reinterpret_cast<std::uintptr_t>(&n);       // địa chỉ dưới dạng số
-    std::cout << addr % 4 << "\n";                          // chia hết cho 4: n được căn lề đúng
+    auto addr = reinterpret_cast<std::uintptr_t>(&n);  // địa chỉ dưới dạng số
+    std::cout << addr % 4 << "\n";  // chia hết cho 4: n được căn lề đúng
 }
 ```
 ```output
@@ -334,7 +339,8 @@ int main() {
 
     std::uint32_t a;
     std::memcpy(&a, &f, sizeof a);                       // hợp lệ ở mọi phiên bản
-    std::uint32_t b = std::bit_cast<std::uint32_t>(f);   // C++20, dùng được trong constexpr
+    // C++20, dùng được trong constexpr
+    std::uint32_t b = std::bit_cast<std::uint32_t>(f);
     std::cout << std::hex << a << " " << (a == b) << "\n";
 }
 ```
@@ -387,8 +393,9 @@ struct Car { float speed = 1.5f; };
 
 int main() {
     const Dog d;
-    // Car* c = static_cast<Car*>(&d);     // lỗi biên dịch: đúng điều mình cần biết
-    Car* c = (Car*)&d;                     // im lặng: vừa bỏ const, vừa đổi sang kiểu không liên quan
+    // Car* c = static_cast<Car*>(&d);  // lỗi biên dịch: đúng điều mình cần biết
+    // im lặng: vừa bỏ const, vừa đổi sang kiểu không liên quan
+    Car* c = (Car*)&d;
     std::cout << (c != nullptr) << "\n";
 }
 ```
@@ -449,7 +456,8 @@ Trong C thì không có lựa chọn khác. Trong C++ thì tránh. Muốn đổi
 enum class Kind : std::uint8_t { text = 1, number = 2 };
 
 struct Handler    { virtual ~Handler() = default;    virtual void on(int value) = 0; };
-struct Resettable { virtual ~Resettable() = default; virtual void reset() = 0; };        // khả năng tùy chọn
+// khả năng tùy chọn
+struct Resettable { virtual ~Resettable() = default; virtual void reset() = 0; };
 
 struct Sum : Handler, Resettable {
     int total = 0;
@@ -458,12 +466,14 @@ struct Sum : Handler, Resettable {
 };
 
 void callback(void* user, const unsigned char* buf) {
-    auto* h = static_cast<Handler*>(user);                    // 1. về đúng kiểu lúc đưa vào
+    auto* h = static_cast<Handler*>(user);  // 1. về đúng kiểu lúc đưa vào
     auto kind = static_cast<Kind>(buf[0]);                    // 2. số thành enum
     int value;
-    std::memcpy(&value, buf + 1, sizeof value);               // 3. byte thành int, không vi phạm aliasing
+    // 3. byte thành int, không vi phạm aliasing
+    std::memcpy(&value, buf + 1, sizeof value);
     if (kind == Kind::number) h->on(value);
-    if (auto* r = dynamic_cast<Resettable*>(h)) r->reset();   // 4. hỏi khả năng tùy chọn, đi ngang
+    // 4. hỏi khả năng tùy chọn, đi ngang
+    if (auto* r = dynamic_cast<Resettable*>(h)) r->reset();
 }
 
 int main() {

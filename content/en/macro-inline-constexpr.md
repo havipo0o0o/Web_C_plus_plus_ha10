@@ -154,7 +154,8 @@ int main() {
     int table[factorial(3)] = {};       // usable as an array size
 
     int n = 4;
-    std::cout << a << " " << sizeof(table) / sizeof(int) << " " << factorial(n) << "\n";   // like any function
+    // like any function
+    std::cout << a << " " << sizeof(table) / sizeof(int) << " " << factorial(n) << "\n";
 }
 ```
 ```output
@@ -190,7 +191,8 @@ The name is misleading: today it has almost nothing to do with "copying the body
 ```cpp
 // ===== math.h =====
 #pragma once
-inline int twice(int x) { return 2 * x; }     // without inline: a "multiple definition" error
+// without inline: a "multiple definition" error
+inline int twice(int x) { return 2 * x; }
 inline constexpr int kMax = 100;              // a shared constant, since C++17
 ```
 
@@ -246,10 +248,11 @@ Copying a body into the call site is something the compiler **decides on its own
 #include <iostream>
 
 inline constexpr int kSide = 4;                             // fine in a header
-constexpr int area(int s) { return s * s; }                 // constexpr implies inline here
+constexpr int area(int s) { return s * s; }  // constexpr implies inline here
 
 int main() {
-    const int extra = static_cast<int>(sizeof(int)) - 3;    // const: never changed again
+    // const: never changed again
+    const int extra = static_cast<int>(sizeof(int)) - 3;
     static_assert(area(kSide) == 16);
     std::cout << area(kSide) + extra << "\n";
 }

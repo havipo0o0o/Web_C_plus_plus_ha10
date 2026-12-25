@@ -70,7 +70,7 @@ Không cần khi kiểu đã biết lúc biên dịch (dùng template), hoặc k
 #include <iostream>
 
 struct Base {
-    Base() { init(); }                       // gọi Base::init, không phải Derived::init
+    Base() { init(); }  // gọi Base::init, không phải Derived::init
     virtual void init() { std::cout << "Base::init\n"; }
     virtual ~Base() = default;
 };
@@ -111,7 +111,8 @@ struct Two     { int x; virtual void f() {} virtual void g() {} };
 int main() {
     std::cout << sizeof(Plain) << " ";      // chỉ có int
     std::cout << sizeof(Virtual) << " ";    // vptr 8 + int 4 + đệm 4
-    std::cout << sizeof(Two) << "\n";       // thêm hàm ảo: bảng dài ra, object không to thêm
+    // thêm hàm ảo: bảng dài ra, object không to thêm
+    std::cout << sizeof(Two) << "\n";
 }
 ```
 ```output
@@ -174,7 +175,8 @@ struct Base {
     virtual ~Base() = default;
 };
 struct Derived : Base {
-    void log(int) { std::cout << "Derived\n"; }   // thiếu const: đây là một hàm khác
+    // thiếu const: đây là một hàm khác
+    void log(int) { std::cout << "Derived\n"; }
 };
 
 int main() {
@@ -191,7 +193,8 @@ Nhìn lướt thì tưởng `Derived::log` đã ghi đè. Nhưng chữ ký khác
 
 ```cpp
 struct Derived : Base {
-    void log(int) const override { std::cout << "Derived\n"; }     // sai một chữ là không biên dịch
+    // sai một chữ là không biên dịch
+    void log(int) const override { std::cout << "Derived\n"; }
 };
 ```
 
@@ -227,7 +230,7 @@ struct Derived : Base {
 
 int main() {
     Base* b = new Derived;
-    delete b;                          // UB: destructor của Derived không được gọi
+    delete b;  // UB: destructor của Derived không được gọi
 }
 ```
 
@@ -280,7 +283,8 @@ Hợp lý thôi: "một hình nào đó" thì diện tích là bao nhiêu? Chỉ
 struct Shape {                                      // lớp trừu tượng
     virtual double area() const = 0;                // không có cách làm chung
     virtual ~Shape() = default;
-    void describe() const { std::cout << "area " << area() << "\n"; }   // vẫn có thể có hàm thường
+    // vẫn có thể có hàm thường
+    void describe() const { std::cout << "area " << area() << "\n"; }
 };
 struct Square : Shape {
     double a;
@@ -347,8 +351,10 @@ struct Circle : Shape {
     const char* name() const override { return "Circle"; }
 };
 
-void byValue(Shape s)      { std::cout << s.name() << "\n"; }       // tham số là một Shape mới
-void byRef(const Shape& s) { std::cout << s.name() << "\n"; }       // nhìn thẳng object gốc
+// tham số là một Shape mới
+void byValue(Shape s)      { std::cout << s.name() << "\n"; }
+// nhìn thẳng object gốc
+void byRef(const Shape& s) { std::cout << s.name() << "\n"; }
 
 int main() {
     Circle c;
@@ -392,19 +398,21 @@ Compiler không cảnh báo gì, vì "copy phần cha" là việc hợp lệ.
 
 class Notifier {                                                    // giao diện
 public:
-    virtual ~Notifier() = default;                                  // 1. destructor ảo
+    virtual ~Notifier() = default;  // 1. destructor ảo
     virtual void send(const std::string& msg) = 0;
 };
 class Email final : public Notifier {
 public:
-    void send(const std::string& msg) override { std::cout << "email: " << msg << "\n"; }   // 2. override
+    // 2. override
+    void send(const std::string& msg) override { std::cout << "email: " << msg << "\n"; }
 };
 class Sms final : public Notifier {
 public:
     void send(const std::string& msg) override { std::cout << "sms: " << msg.substr(0, 5) << "\n"; }
 };
 
-void alert(Notifier& n, const std::string& msg) { n.send(msg); }    // 3. tham chiếu, không bị cắt
+// 3. tham chiếu, không bị cắt
+void alert(Notifier& n, const std::string& msg) { n.send(msg); }
 
 int main() {
     std::vector<std::unique_ptr<Notifier>> all;

@@ -88,7 +88,7 @@ void note(bool b)               { std::cout << "bool " << b << "\n"; }
 void note(const std::string& s) { std::cout << "string " << s << "\n"; }
 
 int main() {
-    note("disk full");      // con trỏ thành bool: hạng 3, thắng std::string hạng 4
+    note("disk full");  // con trỏ thành bool: hạng 3, thắng std::string hạng 4
 }
 ```
 ```output
@@ -121,8 +121,9 @@ struct Base {
     virtual ~Base() = default;
 };
 struct Derived : Base {
-    void draw() const override { std::cout << "Derived::draw\n"; }        // ghi đè
-    void f(double)             { std::cout << "Derived::f(double)\n"; }   // che f(int)
+    void draw() const override { std::cout << "Derived::draw\n"; }  // ghi đè
+    // che f(int)
+    void f(double)             { std::cout << "Derived::f(double)\n"; }
 };
 
 int main() {
@@ -211,7 +212,8 @@ Các kiểu không cần họ hàng gì với nhau. Chỉ cần chúng có nhữ
 #include <iostream>
 
 struct Duck  { const char* speak() const { return "quack"; } };
-struct Robot { const char* speak() const { return "beep"; } };      // không có lớp cha chung
+// không có lớp cha chung
+struct Robot { const char* speak() const { return "beep"; } };
 
 template <class T>
 void twice(const T& t) { std::cout << t.speak() << " " << t.speak() << "\n"; }
@@ -260,7 +262,8 @@ Nhìn lạ, nhưng ý thì đơn giản. Bình thường lớp cha không biết
 template <class D>
 struct Shape {
     double doubled() const {
-        const D& self = static_cast<const D&>(*this);      // tôi biết mình thật ra là D
+        // tôi biết mình thật ra là D
+        const D& self = static_cast<const D&>(*this);
         return 2 * self.area();                            // lời gọi thẳng
     }
 };
@@ -277,7 +280,7 @@ struct Circle : Shape<Circle> {
 
 int main() {
     std::cout << Square(3).doubled() << " " << Circle(1).doubled() << "\n";
-    std::cout << sizeof(Square) << "\n";                   // chỉ một double, không có vptr
+    std::cout << sizeof(Square) << "\n";  // chỉ một double, không có vptr
 }
 ```
 ```output
@@ -324,7 +327,7 @@ struct Area {                                          // mỗi kiểu một hà
 };
 
 int main() {
-    std::vector<Shape> v{Circle{1}, Square{3}};        // giá trị nằm ngay trong vector
+    std::vector<Shape> v{Circle{1}, Square{3}};  // giá trị nằm ngay trong vector
     for (const Shape& s : v)
         std::cout << "index " << s.index() << ", area " << std::visit(Area{}, s) << "\n";
 }
@@ -398,10 +401,10 @@ Bên trong vẫn là một hàm ảo, chỉ là được giấu đi. Viết mộ
 #include <utility>
 #include <vector>
 
-class Printable {                                             // class thường, không ai phải kế thừa nó
+class Printable {  // class thường, không ai phải kế thừa nó
     struct Concept { virtual ~Concept() = default; virtual void print() const = 0; };
 
-    template <class T> struct Model : Concept {               // mỗi kiểu T một bản
+    template <class T> struct Model : Concept {  // mỗi kiểu T một bản
         T value;
         explicit Model(T v) : value(std::move(v)) {}
         void print() const override { std::cout << value << "\n"; }
@@ -414,7 +417,7 @@ public:
 
 int main() {
     std::vector<Printable> v;
-    v.push_back(42);                                          // int không kế thừa ai cả
+    v.push_back(42);  // int không kế thừa ai cả
     v.push_back(std::string("hello"));
     for (const auto& x : v) x.print();
 }
@@ -483,14 +486,15 @@ Hỏi theo thứ tự này là ra:
 #include <variant>
 #include <vector>
 
-struct Click { int x, y; };                                   // tập sự kiện cố định: variant
+struct Click { int x, y; };  // tập sự kiện cố định: variant
 struct Key   { char c; };
 using Event = std::variant<Click, Key>;
 
-std::string text(const Click& c) { return "click " + std::to_string(c.x) + "," + std::to_string(c.y); }   // overload
+// overload
+std::string text(const Click& c) { return "click " + std::to_string(c.x) + "," + std::to_string(c.y); }
 std::string text(const Key& k)   { return std::string("key ") + k.c; }
 
-struct Sink {                                                 // nơi ghi thì ai cũng thêm được: hàm ảo
+struct Sink {  // nơi ghi thì ai cũng thêm được: hàm ảo
     virtual ~Sink() = default;
     virtual void write(const std::string& s) = 0;
 };

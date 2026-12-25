@@ -88,12 +88,15 @@ An array is **not** a pointer. An array is the whole row of cells, a pointer is 
 #include <iostream>
 #include <span>
 
-void f(int a[10]) { std::cout << sizeof(a) << "\n"; }      // really int* a, the 10 is ignored
+// really int* a, the 10 is ignored
+void f(int a[10]) { std::cout << sizeof(a) << "\n"; }
 
 template <std::size_t N>
-void g(int (&a)[N]) { std::cout << sizeof(a) << " " << N << "\n"; }     // a reference to the array keeps the length
+// a reference to the array keeps the length
+void g(int (&a)[N]) { std::cout << sizeof(a) << " " << N << "\n"; }
 
-void h(std::span<const int> s) { std::cout << s.size() << "\n"; }       // a pointer together with a length
+// a pointer together with a length
+void h(std::span<const int> s) { std::cout << s.size() << "\n"; }
 
 int main() {
     int a[10] = {};
@@ -146,10 +149,11 @@ Decay costs **no** instructions: the address of an array is the address of its f
 #include <iostream>
 #include <vector>
 
-int sum(const int m[][3], int rows) {               // the number of columns is required
+int sum(const int m[][3], int rows) {  // the number of columns is required
     int s = 0;
     for (int r = 0; r < rows; ++r)
-        for (int c = 0; c < 3; ++c) s += m[r][c];   // finish a row before the next one
+        // finish a row before the next one
+        for (int c = 0; c < 3; ++c) s += m[r][c];
     return s;
 }
 
@@ -157,7 +161,7 @@ int main() {
     int m[2][3] = {{1, 2, 3}, {4, 5, 6}};
     std::cout << sum(m, 2) << " " << sizeof(m) << "\n";
 
-    int rows = 2, cols = 3;                         // size known at run time: compute the index
+    int rows = 2, cols = 3;  // size known at run time: compute the index
     std::vector<int> v(rows * cols);
     v[1 * cols + 2] = 6;
     std::cout << v[5] << "\n";
@@ -206,17 +210,20 @@ An array of `char` in which the special character `\0` (value 0) marks the end. 
 
 int main() {
     char s[] = "hello";
-    std::cout << sizeof(s) << " " << std::strlen(s) << "\n";    // 6 cells, 5 letters
+    // 6 cells, 5 letters
+    std::cout << sizeof(s) << " " << std::strlen(s) << "\n";
 
     const char* a = "abc";
     char b[] = "abc";
-    std::cout << (std::strcmp(a, b) == 0) << "\n";              // compares contents: 0 means equal
+    // compares contents: 0 means equal
+    std::cout << (std::strcmp(a, b) == 0) << "\n";
 
     char small[4];
     int need = std::snprintf(small, sizeof small, "%s", "abcdef");
-    std::cout << small << " " << need << "\n";                  // truncated, always terminated, tells how much was needed
+    // truncated, always terminated, tells how much was needed
+    std::cout << small << " " << need << "\n";
 
-    std::string t = "abc";                                      // what you should use
+    std::string t = "abc";  // what you should use
     t += "def";
     std::cout << t << " " << t.size() << " " << (t == "abcdef") << "\n";
 }
@@ -249,7 +256,7 @@ Only when calling a C library or the operating system. Otherwise use `std::strin
 int main() {
     const char* src = "hello";
     char* copy = new char[std::strlen(src)];       // missing +1
-    std::strcpy(copy, src);                        // writes 6 bytes into room for 5
+    std::strcpy(copy, src);  // writes 6 bytes into room for 5
     std::cout << copy << "\n";
     delete[] copy;
 }
@@ -265,8 +272,9 @@ int main() {
 
 int main() {
     char a[4];
-    std::memcpy(a, "abcd", 4);                       // same result as strncpy(a, "abcdef", 4)
-    std::cout << (a[3] == '\0') << "\n";             // 0: no \0, printing a would run past the end
+    std::memcpy(a, "abcd", 4);  // same result as strncpy(a, "abcdef", 4)
+    // 0: no \0, printing a would run past the end
+    std::cout << (a[3] == '\0') << "\n";
 }
 ```
 ```output
@@ -299,7 +307,8 @@ int main() {
     std::cout << s << "\n";
 
     int from[3] = {1, 2, 3}, to[3];
-    std::memcpy(to, from, sizeof from); // separate arrays: memcpy is enough. The unit is bytes
+    // separate arrays: memcpy is enough. The unit is bytes
+    std::memcpy(to, from, sizeof from);
     std::cout << to[2] << "\n";
 }
 ```
@@ -372,7 +381,7 @@ void greet(char* out, const char* name) {
 #include <string>
 #include <string_view>
 
-std::string greet(std::string_view name) {      // the length travels with the type
+std::string greet(std::string_view name) {  // the length travels with the type
     std::string out = "hello ";
     out += name;                                // grows when needed
     return out;

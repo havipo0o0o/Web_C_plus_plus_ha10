@@ -46,13 +46,15 @@ struct Dog : Animal { int tail = 1; };
 
 int main() {
     int sum = 7, n = 2;
-    std::cout << sum / n << " " << static_cast<double>(sum) / n << "\n";          // integer division, real division
-    std::cout << static_cast<int>(3.9) << " " << static_cast<int>(-3.9) << "\n";  // cuts the fraction off, does not round
+    // integer division, real division
+    std::cout << sum / n << " " << static_cast<double>(sum) / n << "\n";
+    // cuts the fraction off, does not round
+    std::cout << static_cast<int>(3.9) << " " << static_cast<int>(-3.9) << "\n";
     std::cout << static_cast<int>(Color::green) << "\n";
 
     Dog d;
     Animal* a = &d;                        // up to the base class: automatic
-    Dog* back = static_cast<Dog*>(a);      // down to the derived class: my promise
+    Dog* back = static_cast<Dog*>(a);  // down to the derived class: my promise
     std::cout << back->tail << "\n";
 }
 ```
@@ -78,10 +80,12 @@ struct D : A, B { int d = 3; };
 
 int main() {
     D obj;
-    B* pb = &obj;                                                     // convert to the second base class
+    B* pb = &obj;  // convert to the second base class
     char* start = reinterpret_cast<char*>(&obj);
-    std::cout << reinterpret_cast<char*>(pb) - start << "\n";         // pb is 4 bytes further
-    std::cout << (static_cast<D*>(pb) == &obj) << "\n";               // static_cast subtracts it again
+    // pb is 4 bytes further
+    std::cout << reinterpret_cast<char*>(pb) - start << "\n";
+    // static_cast subtracts it again
+    std::cout << (static_cast<D*>(pb) == &obj) << "\n";
 }
 ```
 ```output
@@ -106,7 +110,8 @@ struct B : Base { int y[100] = {}; };
 
 int main() {
     Base* p = new A;
-    std::cout << static_cast<B*>(p)->y[50] << "\n";      // the real object is an A, not a B
+    // the real object is an A, not a B
+    std::cout << static_cast<B*>(p)->y[50] << "\n";
     delete p;
 }
 ```
@@ -139,12 +144,13 @@ To be able to answer, the compiler attaches a piece of type information to every
 #include <iostream>
 #include <typeinfo>
 
-struct Animal { virtual ~Animal() = default; };            // at least one virtual function is required
+// at least one virtual function is required
+struct Animal { virtual ~Animal() = default; };
 struct Dog : Animal { void bark() const { std::cout << "woof\n"; } };
 struct Cat : Animal { };
 
 void greet(Animal* a) {
-    if (auto* d = dynamic_cast<Dog*>(a)) d->bark();        // ask and use in one line
+    if (auto* d = dynamic_cast<Dog*>(a)) d->bark();  // ask and use in one line
     else std::cout << "not a dog\n";
 }
 
@@ -155,7 +161,8 @@ int main() {
     greet(&c);
 
     Animal& r = d;
-    std::cout << (typeid(r) == typeid(Dog)) << "\n";       // the real type of the object
+    // the real type of the object
+    std::cout << (typeid(r) == typeid(Dog)) << "\n";
     try {
         (void)dynamic_cast<Cat&>(r);
     } catch (const std::bad_cast&) {
@@ -222,14 +229,15 @@ The most common valid use is calling an old C function that forgot `const`, when
 #include <iostream>
 #include <string>
 
-std::size_t old_length(char* s) {                         // should have been const char*
+std::size_t old_length(char* s) {  // should have been const char*
     std::size_t n = 0;
     while (s[n] != '\0') ++n;
     return n;
 }
 
 std::size_t length(const std::string& s) {
-    return old_length(const_cast<char*>(s.c_str()));      // that function only reads, so it is fine
+    // that function only reads, so it is fine
+    return old_length(const_cast<char*>(s.c_str()));
 }
 
 int main() { std::cout << length("hello") << "\n"; }
@@ -278,12 +286,13 @@ The most common valid use is looking at the individual bytes of an object:
 
 int main() {
     std::uint32_t n = 0x11223344;
-    auto* bytes = reinterpret_cast<unsigned char*>(&n);     // unsigned char may look at the bytes of any object
+    // unsigned char may look at the bytes of any object
+    auto* bytes = reinterpret_cast<unsigned char*>(&n);
     for (int i = 0; i < 4; ++i) std::cout << std::hex << int(bytes[i]) << " ";
     std::cout << "\n";
 
-    auto addr = reinterpret_cast<std::uintptr_t>(&n);       // the address as a number
-    std::cout << addr % 4 << "\n";                          // divisible by 4: n is properly aligned
+    auto addr = reinterpret_cast<std::uintptr_t>(&n);  // the address as a number
+    std::cout << addr % 4 << "\n";  // divisible by 4: n is properly aligned
 }
 ```
 ```output
@@ -334,7 +343,8 @@ int main() {
 
     std::uint32_t a;
     std::memcpy(&a, &f, sizeof a);                       // valid in every version
-    std::uint32_t b = std::bit_cast<std::uint32_t>(f);   // C++20, also works in constexpr
+    // C++20, also works in constexpr
+    std::uint32_t b = std::bit_cast<std::uint32_t>(f);
     std::cout << std::hex << a << " " << (a == b) << "\n";
 }
 ```
@@ -388,7 +398,7 @@ struct Car { float speed = 1.5f; };
 int main() {
     const Dog d;
     // compile error: exactly what I need to know
-    Car* c = (Car*)&d;                     // silent: drops const and switches to an unrelated type
+    Car* c = (Car*)&d;  // silent: drops const and switches to an unrelated type
     std::cout << (c != nullptr) << "\n";
 }
 ```
@@ -449,7 +459,8 @@ In C there is no alternative. In C++, avoid it. For a short number conversion wr
 enum class Kind : std::uint8_t { text = 1, number = 2 };
 
 struct Handler    { virtual ~Handler() = default;    virtual void on(int value) = 0; };
-struct Resettable { virtual ~Resettable() = default; virtual void reset() = 0; };        // an optional ability
+// an optional ability
+struct Resettable { virtual ~Resettable() = default; virtual void reset() = 0; };
 
 struct Sum : Handler, Resettable {
     int total = 0;
@@ -458,12 +469,15 @@ struct Sum : Handler, Resettable {
 };
 
 void callback(void* user, const unsigned char* buf) {
-    auto* h = static_cast<Handler*>(user);                    // 1. back to exactly the type that went in
-    auto kind = static_cast<Kind>(buf[0]);                    // 2. a number becomes an enum
+    // 1. back to exactly the type that went in
+    auto* h = static_cast<Handler*>(user);
+    auto kind = static_cast<Kind>(buf[0]);  // 2. a number becomes an enum
     int value;
-    std::memcpy(&value, buf + 1, sizeof value);               // 3. bytes become an int without breaking aliasing
+    // 3. bytes become an int without breaking aliasing
+    std::memcpy(&value, buf + 1, sizeof value);
     if (kind == Kind::number) h->on(value);
-    if (auto* r = dynamic_cast<Resettable*>(h)) r->reset();   // 4. ask for the optional ability, sideways
+    // 4. ask for the optional ability, sideways
+    if (auto* r = dynamic_cast<Resettable*>(h)) r->reset();
 }
 
 int main() {

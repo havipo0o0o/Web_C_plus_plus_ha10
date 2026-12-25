@@ -88,7 +88,7 @@ void note(bool b)               { std::cout << "bool " << b << "\n"; }
 void note(const std::string& s) { std::cout << "string " << s << "\n"; }
 
 int main() {
-    note("disk full");      // pointer to bool: rank 3, beats std::string at rank 4
+    note("disk full");  // pointer to bool: rank 3, beats std::string at rank 4
 }
 ```
 ```output
@@ -121,8 +121,9 @@ struct Base {
     virtual ~Base() = default;
 };
 struct Derived : Base {
-    void draw() const override { std::cout << "Derived::draw\n"; }        // overrides
-    void f(double)             { std::cout << "Derived::f(double)\n"; }   // hides f(int)
+    void draw() const override { std::cout << "Derived::draw\n"; }  // overrides
+    // hides f(int)
+    void f(double)             { std::cout << "Derived::f(double)\n"; }
 };
 
 int main() {
@@ -211,7 +212,8 @@ The types need not be related to each other. They only need the operations that 
 #include <iostream>
 
 struct Duck  { const char* speak() const { return "quack"; } };
-struct Robot { const char* speak() const { return "beep"; } };      // no common base class
+// no common base class
+struct Robot { const char* speak() const { return "beep"; } };
 
 template <class T>
 void twice(const T& t) { std::cout << t.speak() << " " << t.speak() << "\n"; }
@@ -260,7 +262,8 @@ It looks odd, but the idea is simple. Normally a base class does not know who it
 template <class D>
 struct Shape {
     double doubled() const {
-        const D& self = static_cast<const D&>(*this);      // I know that I really am a D
+        // I know that I really am a D
+        const D& self = static_cast<const D&>(*this);
         return 2 * self.area();                            // a direct call
     }
 };
@@ -277,7 +280,7 @@ struct Circle : Shape<Circle> {
 
 int main() {
     std::cout << Square(3).doubled() << " " << Circle(1).doubled() << "\n";
-    std::cout << sizeof(Square) << "\n";                   // just one double, no vptr
+    std::cout << sizeof(Square) << "\n";  // just one double, no vptr
 }
 ```
 ```output
@@ -324,7 +327,8 @@ struct Area {                                          // one function per type
 };
 
 int main() {
-    std::vector<Shape> v{Circle{1}, Square{3}};        // the values live inside the vector
+    // the values live inside the vector
+    std::vector<Shape> v{Circle{1}, Square{3}};
     for (const Shape& s : v)
         std::cout << "index " << s.index() << ", area " << std::visit(Area{}, s) << "\n";
 }
@@ -398,10 +402,10 @@ Inside there is still a virtual function, it is just hidden. A small version sho
 #include <utility>
 #include <vector>
 
-class Printable {                                             // an ordinary class, nobody has to derive from it
+class Printable {  // an ordinary class, nobody has to derive from it
     struct Concept { virtual ~Concept() = default; virtual void print() const = 0; };
 
-    template <class T> struct Model : Concept {               // one version per type T
+    template <class T> struct Model : Concept {  // one version per type T
         T value;
         explicit Model(T v) : value(std::move(v)) {}
         void print() const override { std::cout << value << "\n"; }
@@ -414,7 +418,7 @@ public:
 
 int main() {
     std::vector<Printable> v;
-    v.push_back(42);                                          // int derives from nothing
+    v.push_back(42);  // int derives from nothing
     v.push_back(std::string("hello"));
     for (const auto& x : v) x.print();
 }
@@ -483,14 +487,15 @@ Asking in this order gives the answer:
 #include <variant>
 #include <vector>
 
-struct Click { int x, y; };                                   // a fixed set of events: variant
+struct Click { int x, y; };  // a fixed set of events: variant
 struct Key   { char c; };
 using Event = std::variant<Click, Key>;
 
-std::string text(const Click& c) { return "click " + std::to_string(c.x) + "," + std::to_string(c.y); }   // overload
+// overload
+std::string text(const Click& c) { return "click " + std::to_string(c.x) + "," + std::to_string(c.y); }
 std::string text(const Key& k)   { return std::string("key ") + k.c; }
 
-struct Sink {                                                 // anyone may add an output: virtual functions
+struct Sink {  // anyone may add an output: virtual functions
     virtual ~Sink() = default;
     virtual void write(const std::string& s) = 0;
 };

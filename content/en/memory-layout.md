@@ -42,7 +42,8 @@ int twice(int x) { return 2 * x; }      // the machine code of twice is in .text
 
 struct Point {
     int x, y;
-    int sum() const { return x + y; }   // member functions live in .text too, not in the object
+    // member functions live in .text too, not in the object
+    int sum() const { return x + y; }
 };
 
 int main() {
@@ -190,7 +191,8 @@ std::unique_ptr<int> make() {
 
 int main() {
     auto q = make();
-    std::vector<int> v(1'000'000);          // v itself is on the stack, the million ints are on the heap
+    // v itself is on the stack, the million ints are on the heap
+    std::vector<int> v(1'000'000);
     std::cout << *q << " " << v.size() << " " << sizeof(v) << "\n";
 }                                           // both give their memory back here
 ```

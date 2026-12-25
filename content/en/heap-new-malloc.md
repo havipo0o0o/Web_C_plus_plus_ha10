@@ -36,11 +36,13 @@ Two functions from the C library. `malloc(n)` requests `n` **bytes** and returns
 
 int main() {
     int n = 3;
-    int* a = static_cast<int*>(std::malloc(n * sizeof(int)));   // compute the bytes and cast yourself
-    if (a == nullptr) return 1;                                 // nullptr means out of memory
-    for (int i = 0; i < n; ++i) a[i] = i * 10;                  // assign before reading
+    // compute the bytes and cast yourself
+    int* a = static_cast<int*>(std::malloc(n * sizeof(int)));
+    if (a == nullptr) return 1;  // nullptr means out of memory
+    for (int i = 0; i < n; ++i) a[i] = i * 10;  // assign before reading
 
-    int* b = static_cast<int*>(std::realloc(a, 5 * sizeof(int)));   // grow to 5, the first 3 are kept
+    // grow to 5, the first 3 are kept
+    int* b = static_cast<int*>(std::realloc(a, 5 * sizeof(int)));
     if (b == nullptr) { std::free(a); return 1; }
     b[3] = b[4] = 99;
     std::cout << b[0] << " " << b[2] << " " << b[4] << "\n";
@@ -290,7 +292,7 @@ int main() {
     void* raw = std::malloc(sizeof(Noisy));   // job 1: just bytes, no object yet
     Noisy* p = new (raw) Noisy(2);            // job 2: build the object there
     std::cout << p->id << "\n";
-    p->~Noisy();                              // undo job 2: call the destructor yourself
+    p->~Noisy();  // undo job 2: call the destructor yourself
     std::free(raw);                           // then undo job 1
 }
 ```
@@ -339,7 +341,8 @@ When you write your own container or pool, or put an object into memory shared b
 
 template <class T>
 class SmallBox {
-    T* data = static_cast<T*>(::operator new(4 * sizeof(T)));    // room for 4, no objects yet
+    // room for 4, no objects yet
+    T* data = static_cast<T*>(::operator new(4 * sizeof(T)));
     int count = 0;
 public:
     SmallBox() = default;
@@ -347,15 +350,15 @@ public:
     SmallBox& operator=(const SmallBox&) = delete;
     bool add(T v) {
         if (count == 4) return false;
-        new (data + count) T(std::move(v));                      // build one in the next slot
+        new (data + count) T(std::move(v));  // build one in the next slot
         ++count;
         return true;
     }
     const T& last() const { return data[count - 1]; }
     int size() const { return count; }
     ~SmallBox() {
-        while (count > 0) data[--count].~T();                    // destroy in reverse order
-        ::operator delete(data);                                 // then return the bytes
+        while (count > 0) data[--count].~T();  // destroy in reverse order
+        ::operator delete(data);  // then return the bytes
     }
 };
 

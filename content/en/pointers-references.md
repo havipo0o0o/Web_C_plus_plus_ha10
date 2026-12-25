@@ -310,14 +310,17 @@ You can add integers to pointers. `p + 1` is **the next element**, so it moves b
 
 int main() {
     int a[4] = {10, 20, 30, 40};
-    int* p = a;                                         // an array turns into a pointer to its first element
-    std::cout << *p << " " << *(p + 2) << " " << p[2] << "\n";    // p[2] means *(p + 2)
+    int* p = a;  // an array turns into a pointer to its first element
+    // p[2] means *(p + 2)
+    std::cout << *p << " " << *(p + 2) << " " << p[2] << "\n";
 
     int sum = 0;
-    for (const int* it = a; it != a + 4; ++it) sum += *it;        // a + 4 is only the end marker
+    // a + 4 is only the end marker
+    for (const int* it = a; it != a + 4; ++it) sum += *it;
     std::cout << sum << "\n";
 
-    std::cout << (&a[3] - &a[1]) << "\n";               // the difference is a number of elements
+    // the difference is a number of elements
+    std::cout << (&a[3] - &a[1]) << "\n";
 }
 ```
 ```output
@@ -348,9 +351,10 @@ This is where pointers and references are used most. By default C++ **copies** a
 #include <iostream>
 #include <string>
 
-void swapInts(int& a, int& b) { int t = a; a = b; b = t; }          // needs to modify: T&
-std::size_t length(const std::string& s) { return s.size(); }       // large, read only: const T&
-void setTitle(std::string& out, const char* title) {                // may be absent: a pointer
+void swapInts(int& a, int& b) { int t = a; a = b; b = t; }  // needs to modify: T&
+// large, read only: const T&
+std::size_t length(const std::string& s) { return s.size(); }
+void setTitle(std::string& out, const char* title) {  // may be absent: a pointer
     out = title ? title : "untitled";
 }
 
@@ -383,7 +387,7 @@ int main() {
 **Passing a pointer by value and assigning to it.** A pointer is copied like any other variable:
 
 ```cpp bad
-void reset(int* p) { p = nullptr; }     // changes the copy, nothing happens outside
+void reset(int* p) { p = nullptr; }  // changes the copy, nothing happens outside
 void reset(int*& p) { p = nullptr; }    // correct: a reference to the pointer
 ```
 
@@ -418,7 +422,8 @@ const int* find(const int* first, const int* last, const int& value) {
 
 int main() {
     int a[] = {4, 8, 15, 16};
-    if (const int* p = find(a, a + 4, 15))      // answers both: is it there, and where
+    // answers both: is it there, and where
+    if (const int* p = find(a, a + 4, 15))
         std::cout << "index " << p - a << "\n";
     std::cout << (find(a, a + 4, 23) == nullptr) << "\n";
 }

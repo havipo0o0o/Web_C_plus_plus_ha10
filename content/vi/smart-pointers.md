@@ -246,7 +246,7 @@ int main() {
     ann->desk = std::make_unique<Desk>();
     ann->desk->room = ann;
     auto bob = ann;
-    ann.reset();                                        // còn bob nên phòng vẫn mở
+    ann.reset();  // còn bob nên phòng vẫn mở
     std::cout << bob->desk->room.lock()->name << " open\n";
 }
 ```

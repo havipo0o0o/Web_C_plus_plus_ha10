@@ -47,7 +47,7 @@ Note the word "call": a recursive function that calls itself 5 times has 5 frame
 void countdown(int n) {             // each call has its own n
     if (n == 0) return;
     countdown(n - 1);
-    std::cout << n << " ";          // this call's n is untouched by the inner call
+    std::cout << n << " ";  // this call's n is untouched by the inner call
 }
 
 int main() {
@@ -154,7 +154,7 @@ The part you control is the **parameter type**:
 
 void byValue(std::string s)      { s += "!"; }      // changes the copy only
 void byRef(std::string& s)       { s += "!"; }      // changes the original
-std::size_t read(const std::string& s) { return s.size(); }     // read only, no copy
+std::size_t read(const std::string& s) { return s.size(); }  // read only, no copy
 
 int main() {
     std::string s = "hi";
@@ -298,11 +298,12 @@ When the result is a large object, step 1 also carries the address of the destin
 ```cpp run
 #include <iostream>
 
-long long sumRec(int n) { return n == 0 ? 0 : n + sumRec(n - 1); }      // n frames piled up
+// n frames piled up
+long long sumRec(int n) { return n == 0 ? 0 : n + sumRec(n - 1); }
 
 long long sumLoop(int n) {
     long long s = 0;
-    for (int i = 1; i <= n; ++i) s += i;                                // a single frame
+    for (int i = 1; i <= n; ++i) s += i;  // a single frame
     return s;
 }
 

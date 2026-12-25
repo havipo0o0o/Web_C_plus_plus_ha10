@@ -226,7 +226,8 @@ Nhưng luật này có ngoại lệ, vì class, template và hàm nhỏ thườn
 int counter();                          // khai báo
 int counter();                          // khai báo lại, không sao
 
-inline int version() { return 3; }      // inline: header được chép vào nhiều file cũng không sao
+// inline: header được chép vào nhiều file cũng không sao
+inline int version() { return 3; }
 
 int counter() {                         // định nghĩa: chỉ một lần
     static int n = 0;
@@ -369,7 +370,7 @@ Khi biên dịch, chưa ai biết `libmath.so` sẽ được nạp vào địa c
 // math.h
 #pragma once
 int add(int a, int b);                          // chỉ khai báo
-inline int twice(int x) { return 2 * x; }       // hàm nhỏ trong header thì cần inline
+inline int twice(int x) { return 2 * x; }  // hàm nhỏ trong header thì cần inline
 
 // math.cpp
 #include "math.h"

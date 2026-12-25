@@ -62,7 +62,7 @@ Báo cáo sẽ ghi 300 byte bị mất trong 3 lần cấp phát, đúng ba số
 #include <string>
 
 bool process(int n) {
-    std::string line = "job " + std::to_string(n);      // tự dọn ở mọi đường thoát
+    std::string line = "job " + std::to_string(n);  // tự dọn ở mọi đường thoát
     if (n < 0) return false;
     std::puts(line.c_str());
     return true;
@@ -145,12 +145,12 @@ Trong thực tế, ít ai viết `delete p; delete p;`. Nó thường đến t�
 ```cpp bad run asan expect=double-free
 struct Buffer {
     int* data = new int[4];
-    ~Buffer() { delete[] data; }        // có destructor nhưng quên copy constructor
+    ~Buffer() { delete[] data; }  // có destructor nhưng quên copy constructor
 };
 
 int main() {
     Buffer a;
-    Buffer b = a;                       // chép con trỏ: cả hai cùng sở hữu một mảng
+    Buffer b = a;  // chép con trỏ: cả hai cùng sở hữu một mảng
 }                                       // b xóa, rồi a xóa lần nữa
 ```
 
@@ -224,7 +224,8 @@ Cách tránh là luôn khởi tạo **ngay lúc khai báo**:
 ```cpp good run
 #include <iostream>
 
-struct Config { int retries = 3; bool verbose = false; };   // giá trị mặc định ngay trong struct
+// giá trị mặc định ngay trong struct
+struct Config { int retries = 3; bool verbose = false; };
 
 int main() {
     int count = 0;

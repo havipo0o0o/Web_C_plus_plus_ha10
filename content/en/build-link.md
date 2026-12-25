@@ -226,7 +226,8 @@ But there are exceptions, because classes, templates and small functions usually
 int counter();                          // declare
 int counter();                          // declare again, no problem
 
-inline int version() { return 3; }      // inline: fine even when the header is pasted into many files
+// inline: fine even when the header is pasted into many files
+inline int version() { return 3; }
 
 int counter() {                         // define: only once
     static int n = 0;
@@ -369,7 +370,8 @@ The **ABI** (application binary interface) is the machine level agreement betwee
 // math.h
 #pragma once
 int add(int a, int b);                          // declaration only
-inline int twice(int x) { return 2 * x; }       // a small function in a header needs inline
+// a small function in a header needs inline
+inline int twice(int x) { return 2 * x; }
 
 // math.cpp
 #include "math.h"

@@ -103,13 +103,14 @@ It is wrong because `p` is not `atomic`. A local `static` is enough.
 #include <string>
 
 struct Shape {
-    virtual ~Shape() = default;                        // required: deleted through the base
+    virtual ~Shape() = default;  // required: deleted through the base
     virtual double area() const = 0;
 };
 struct Circle : Shape { double area() const override { return 3.14; } };
 struct Square : Shape { double area() const override { return 1; } };
 
-std::unique_ptr<Shape> makeShape(const std::string& kind) {    // this is the factory
+// this is the factory
+std::unique_ptr<Shape> makeShape(const std::string& kind) {
     if (kind == "circle") return std::make_unique<Circle>();
     if (kind == "square") return std::make_unique<Square>();
     return nullptr;                                    // unknown kind
@@ -173,22 +174,24 @@ struct Request {
 
 class RequestBuilder {
 public:
-    RequestBuilder& host(std::string h) { host_ = std::move(h); return *this; }   // returns *this for chaining
+    // returns *this for chaining
+    RequestBuilder& host(std::string h) { host_ = std::move(h); return *this; }
     RequestBuilder& timeout(int s) { timeout_ = s; return *this; }
     Request build() const {
-        if (host_.empty()) throw std::invalid_argument("host is required");       // checked in one place
+        // checked in one place
+        if (host_.empty()) throw std::invalid_argument("host is required");
         return {host_, timeout_};
     }
 private:
     std::string host_;
-    int timeout_ = 30;                                                            // the default
+    int timeout_ = 30;  // the default
 };
 
 int main() {
     Request r = RequestBuilder().host("api.dev").timeout(5).build();
     std::cout << r.host << " " << r.timeout << "\n";
     try {
-        RequestBuilder().timeout(5).build();                                      // no host
+        RequestBuilder().timeout(5).build();  // no host
     } catch (const std::invalid_argument& e) {
         std::cout << e.what() << "\n";
     }
@@ -237,16 +240,16 @@ struct Circle : Shape {
     int r;
     explicit Circle(int x) : r(x) {}
     std::unique_ptr<Shape> clone() const override {
-        return std::make_unique<Circle>(*this);        // here we know we are a Circle
+        return std::make_unique<Circle>(*this);  // here we know we are a Circle
     }
     void print() const override { std::cout << "circle " << r << "\n"; }
 };
 
 int main() {
     std::unique_ptr<Shape> a = std::make_unique<Circle>(5);
-    auto b = a->clone();                               // no need to know the real type
+    auto b = a->clone();  // no need to know the real type
     a.reset();
-    b->print();                                        // the copy lives on its own
+    b->print();  // the copy lives on its own
 }
 ```
 ```output
@@ -317,7 +320,7 @@ int main() {
     Spawner s;
     s.add("orc", {"Orc", 50});
     auto a = s.make("orc"), b = s.make("orc");
-    a->hp -= 20;                                                // b is not affected
+    a->hp -= 20;  // b is not affected
     std::cout << a->hp << " " << b->hp << " " << (s.make("elf") == nullptr) << "\n";
 }
 ```

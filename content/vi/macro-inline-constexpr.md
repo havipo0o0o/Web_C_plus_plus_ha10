@@ -154,7 +154,8 @@ int main() {
     int table[factorial(3)] = {};       // dùng làm cỡ mảng được
 
     int n = 4;
-    std::cout << a << " " << sizeof(table) / sizeof(int) << " " << factorial(n) << "\n";   // factorial(n): như hàm thường
+    // factorial(n): như hàm thường
+    std::cout << a << " " << sizeof(table) / sizeof(int) << " " << factorial(n) << "\n";
 }
 ```
 ```output
@@ -190,7 +191,8 @@ Tên gọi dễ gây hiểu nhầm: ngày nay nó gần như không liên quan t
 ```cpp
 // ===== math.h =====
 #pragma once
-inline int twice(int x) { return 2 * x; }     // thiếu inline: lỗi "multiple definition"
+// thiếu inline: lỗi "multiple definition"
+inline int twice(int x) { return 2 * x; }
 inline constexpr int kMax = 100;              // hằng số dùng chung, từ C++17
 ```
 
@@ -245,11 +247,11 @@ Việc chép thân hàm vào chỗ gọi do compiler **tự quyết định** kh
 ```cpp run
 #include <iostream>
 
-inline constexpr int kSide = 4;                             // đặt trong header được
-constexpr int area(int s) { return s * s; }                 // constexpr đã kèm inline
+inline constexpr int kSide = 4;  // đặt trong header được
+constexpr int area(int s) { return s * s; }  // constexpr đã kèm inline
 
 int main() {
-    const int extra = static_cast<int>(sizeof(int)) - 3;    // const: không sửa nữa
+    const int extra = static_cast<int>(sizeof(int)) - 3;  // const: không sửa nữa
     static_assert(area(kSide) == 16);
     std::cout << area(kSide) + extra << "\n";
 }

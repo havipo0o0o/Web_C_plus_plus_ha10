@@ -103,7 +103,7 @@ Sai vì `p` không phải `atomic`. Dùng `static` cục bộ là đủ.
 #include <string>
 
 struct Shape {
-    virtual ~Shape() = default;                        // bắt buộc, vì xóa qua con trỏ cha
+    virtual ~Shape() = default;  // bắt buộc, vì xóa qua con trỏ cha
     virtual double area() const = 0;
 };
 struct Circle : Shape { double area() const override { return 3.14; } };
@@ -116,7 +116,7 @@ std::unique_ptr<Shape> makeShape(const std::string& kind) {    // đây là fact
 }
 
 int main() {
-    auto s = makeShape("circle");                      // không nhắc tới class Circle
+    auto s = makeShape("circle");  // không nhắc tới class Circle
     if (s) std::cout << s->area() << "\n";
 }
 ```
@@ -173,22 +173,24 @@ struct Request {
 
 class RequestBuilder {
 public:
-    RequestBuilder& host(std::string h) { host_ = std::move(h); return *this; }   // trả *this để gọi nối tiếp
+    // trả *this để gọi nối tiếp
+    RequestBuilder& host(std::string h) { host_ = std::move(h); return *this; }
     RequestBuilder& timeout(int s) { timeout_ = s; return *this; }
     Request build() const {
-        if (host_.empty()) throw std::invalid_argument("host is required");       // kiểm tra ở một chỗ
+        // kiểm tra ở một chỗ
+        if (host_.empty()) throw std::invalid_argument("host is required");
         return {host_, timeout_};
     }
 private:
     std::string host_;
-    int timeout_ = 30;                                                            // giá trị mặc định
+    int timeout_ = 30;  // giá trị mặc định
 };
 
 int main() {
     Request r = RequestBuilder().host("api.dev").timeout(5).build();
     std::cout << r.host << " " << r.timeout << "\n";
     try {
-        RequestBuilder().timeout(5).build();                                      // quên host
+        RequestBuilder().timeout(5).build();  // quên host
     } catch (const std::invalid_argument& e) {
         std::cout << e.what() << "\n";
     }
@@ -237,7 +239,7 @@ struct Circle : Shape {
     int r;
     explicit Circle(int x) : r(x) {}
     std::unique_ptr<Shape> clone() const override {
-        return std::make_unique<Circle>(*this);        // ở đây biết chắc mình là Circle
+        return std::make_unique<Circle>(*this);  // ở đây biết chắc mình là Circle
     }
     void print() const override { std::cout << "circle " << r << "\n"; }
 };
@@ -317,7 +319,7 @@ int main() {
     Spawner s;
     s.add("orc", {"Orc", 50});
     auto a = s.make("orc"), b = s.make("orc");
-    a->hp -= 20;                                                // không ảnh hưởng b
+    a->hp -= 20;  // không ảnh hưởng b
     std::cout << a->hp << " " << b->hp << " " << (s.make("elf") == nullptr) << "\n";
 }
 ```

@@ -62,7 +62,7 @@ The report says 300 bytes lost in 3 allocations, exactly the three negative numb
 #include <string>
 
 bool process(int n) {
-    std::string line = "job " + std::to_string(n);      // cleans up on every way out
+    std::string line = "job " + std::to_string(n);  // cleans up on every way out
     if (n < 0) return false;
     std::puts(line.c_str());
     return true;
@@ -150,7 +150,7 @@ struct Buffer {
 
 int main() {
     Buffer a;
-    Buffer b = a;                       // copies the pointer: both own the same array
+    Buffer b = a;  // copies the pointer: both own the same array
 }                                       // b deletes, then a deletes again
 ```
 
@@ -224,7 +224,8 @@ The way to avoid it is to initialize **at the point of declaration**, always:
 ```cpp good run
 #include <iostream>
 
-struct Config { int retries = 3; bool verbose = false; };   // defaults inside the struct
+// defaults inside the struct
+struct Config { int retries = 3; bool verbose = false; };
 
 int main() {
     int count = 0;

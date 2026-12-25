@@ -106,16 +106,18 @@ class Str {
     char* p;
 public:
     Str(const char* s) : p(new char[std::strlen(s) + 1]) { std::strcpy(p, s); }
-    Str(const Str& o) : p(new char[std::strlen(o.p) + 1]) {     // new memory, with room for the \0
-        std::strcpy(p, o.p);                                    // copy the contents
+    // new memory, with room for the \0
+    Str(const Str& o) : p(new char[std::strlen(o.p) + 1]) {
+        std::strcpy(p, o.p);  // copy the contents
         std::cout << "copy\n";
     }
-    Str& operator=(const Str&) = delete;                        // not written yet, so forbid it
+    Str& operator=(const Str&) = delete;  // not written yet, so forbid it
     ~Str() { delete[] p; }
     const char* c_str() const { return p; }
 };
 
-void show(Str s) { std::cout << s.c_str() << "\n"; }            // takes a value: a copy happens
+// takes a value: a copy happens
+void show(Str s) { std::cout << s.c_str() << "\n"; }
 
 int main() {
     Str a("hi");
@@ -155,8 +157,9 @@ The version people write by reflex has two bugs:
 
 ```cpp bad
 Str& operator=(const Str& o) {
-    delete[] p;                                 // self assignment a = a: just deleted the source
-    p = new char[std::strlen(o.p) + 1];         // if new throws, the object is already broken
+    delete[] p;  // self assignment a = a: just deleted the source
+    // if new throws, the object is already broken
+    p = new char[std::strlen(o.p) + 1];
     std::strcpy(p, o.p);
     return *this;
 }
@@ -182,10 +185,10 @@ class Str {
 public:
     Str(const char* s) : p(new char[std::strlen(s) + 1]) { std::strcpy(p, s); }
     Str(const Str& o) : Str(o.p) {}
-    Str& operator=(Str o) noexcept {            // by value: the copy already exists
+    Str& operator=(Str o) noexcept {  // by value: the copy already exists
         std::swap(p, o.p);                      // swap the insides
         return *this;
-    }                                           // o dies and cleans up the old memory
+    }  // o dies and cleans up the old memory
     ~Str() { delete[] p; }
     const char* c_str() const { return p; }
 };
@@ -296,11 +299,13 @@ class Str {
     char* p;
 public:
     Str(const char* s) : p(new char[std::strlen(s) + 1]) { std::strcpy(p, s); }
-    ~Str() { delete[] p; }                                                      // deleting nullptr is harmless
+    ~Str() { delete[] p; }  // deleting nullptr is harmless
 
     Str(const Str& o) : Str(o.p) { std::cout << "copy "; }
-    Str(Str&& o) noexcept : p(std::exchange(o.p, nullptr)) { std::cout << "move "; }    // take the pointer, leave the source empty
-    Str& operator=(Str o) noexcept {                                            // one function covers copy and move assignment
+    // take the pointer, leave the source empty
+    Str(Str&& o) noexcept : p(std::exchange(o.p, nullptr)) { std::cout << "move "; }
+    // one function covers copy and move assignment
+    Str& operator=(Str o) noexcept {
         std::swap(p, o.p);
         return *this;
     }
@@ -408,7 +413,8 @@ Only a class whose **single job is to manage one resource** needs the five funct
 
 struct Shape {
     virtual ~Shape() = default;
-    virtual std::unique_ptr<Shape> clone() const = 0;                   // every class knows how to copy itself
+    // every class knows how to copy itself
+    virtual std::unique_ptr<Shape> clone() const = 0;
     virtual const char* name() const = 0;
 };
 struct Circle : Shape {
@@ -419,7 +425,7 @@ struct Circle : Shape {
 
 int main() {
     std::unique_ptr<Shape> a = std::make_unique<Circle>();
-    auto b = a->clone();                                                // copies the whole object
+    auto b = a->clone();  // copies the whole object
     std::cout << b->name() << " " << (a != b) << "\n";
 }
 ```

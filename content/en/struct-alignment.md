@@ -43,13 +43,13 @@ struct Player {
     std::string name;
     int score = 0;                              // default value
     void add(int n) { score += n; }             // has functions, like a class
-    bool operator==(const Player&) const = default;     // compares member by member
+    bool operator==(const Player&) const = default;  // compares member by member
 };
 
 struct Empty {};
 
 int main() {
-    Player p{"Ann", 5};                         // initialized in declaration order
+    Player p{"Ann", 5};  // initialized in declaration order
     p.add(3);
     Player q = p;                               // copies everything
     std::cout << q.score << " " << (p == q) << " " << sizeof(Empty) << "\n";
@@ -93,7 +93,8 @@ int main() {
     std::cout << alignof(char) << " " << alignof(short) << " " << alignof(int) << " " << alignof(double) << "\n";
 
     double d = 0;
-    auto address = reinterpret_cast<std::uintptr_t>(&d);    // look at the address as a number
+    // look at the address as a number
+    auto address = reinterpret_cast<std::uintptr_t>(&d);
     std::cout << address % alignof(double) << "\n";         // always divisible
 }
 ```
@@ -118,10 +119,11 @@ Ordinary variables, `new` and `malloc` all give you addresses that are aligned f
 **Casting any address to a pointer to a larger type.** Reading 4 bytes from the middle of a network packet:
 
 ```cpp bad
-int n = *reinterpret_cast<const int*>(buffer + 5);     // misaligned address: UB on every CPU
+// misaligned address: UB on every CPU
+int n = *reinterpret_cast<const int*>(buffer + 5);
 
 int m;
-std::memcpy(&m, buffer + 5, sizeof m);                 // correct, and still one instruction
+std::memcpy(&m, buffer + 5, sizeof m);  // correct, and still one instruction
 ```
 
 Even when the CPU allows misaligned reads, C++ treats this as UB, because the compiler may assume that an `int*` is always aligned.
@@ -151,9 +153,12 @@ Work out these three structs yourself, then run the code to compare:
 #include <cstddef>
 #include <iostream>
 
-struct Bad  { char a; double b; char c; };          // a at 0, b at 8, c at 16, rounded up to 24
-struct Good { double b; char a; char c; };          // b at 0, a at 8, c at 9, rounded up to 16
-struct Mix  { char a; short b; int c; char d; };    // a at 0, b at 2, c at 4, d at 8, rounded up to 12
+// a at 0, b at 8, c at 16, rounded up to 24
+struct Bad  { char a; double b; char c; };
+// b at 0, a at 8, c at 9, rounded up to 16
+struct Good { double b; char a; char c; };
+// a at 0, b at 2, c at 4, d at 8, rounded up to 12
+struct Mix  { char a; short b; int c; char d; };
 
 int main() {
     std::cout << sizeof(Bad) << " " << offsetof(Bad, b) << " " << offsetof(Bad, c) << "\n";
@@ -190,11 +195,12 @@ struct P { char a; int b; };                          // 3 padding bytes after a
 int main() {
     alignas(P) unsigned char m1[sizeof(P)], m2[sizeof(P)];
     std::memset(m1, 0x00, sizeof m1);
-    std::memset(m2, 0xFF, sizeof m2);                 // make the padding differ on purpose
+    std::memset(m2, 0xFF, sizeof m2);  // make the padding differ on purpose
     char a = 1; int b = 2;
     std::memcpy(m1, &a, 1); std::memcpy(m1 + offsetof(P, b), &b, 4);
     std::memcpy(m2, &a, 1); std::memcpy(m2 + offsetof(P, b), &b, 4);
-    std::cout << (std::memcmp(m1, m2, sizeof(P)) == 0) << "\n";   // 0 although a and b are equal
+    // 0 although a and b are equal
+    std::cout << (std::memcmp(m1, m2, sizeof(P)) == 0) << "\n";
 }
 ```
 ```output
@@ -219,10 +225,11 @@ Two tools that pull in opposite directions:
 ```cpp run
 #include <iostream>
 
-struct alignas(64) Counter { long value = 0; };     // each counter gets a whole cache line
+// each counter gets a whole cache line
+struct alignas(64) Counter { long value = 0; };
 
 #pragma pack(push, 1)
-struct Header { char type; int length; };           // matches an existing format: 5 bytes
+struct Header { char type; int length; };  // matches an existing format: 5 bytes
 #pragma pack(pop)
 
 int main() {
@@ -318,7 +325,7 @@ int main() {
 
     std::variant<int, double, std::string> v = 2.5;             // holds a double
     std::cout << v.index() << " " << std::get<double>(v) << "\n";
-    v = std::string("hi");                                      // switches to a string, cleans up the old value
+    v = std::string("hi");  // switches to a string, cleans up the old value
     if (auto* s = std::get_if<std::string>(&v)) std::cout << *s << "\n";
 }
 ```
@@ -344,7 +351,8 @@ In new code, almost always use `std::variant`. You still find `union` in C libra
 #include <iostream>
 
 int main() {
-    std::cout << std::hex << std::bit_cast<std::uint32_t>(1.0f) << "\n";    // the bits of 1.0
+    // the bits of 1.0
+    std::cout << std::hex << std::bit_cast<std::uint32_t>(1.0f) << "\n";
 }
 ```
 ```output
@@ -373,15 +381,18 @@ struct Packet { std::uint8_t type; std::uint16_t port; std::uint32_t length; };
 
 std::uint32_t read(std::span<const std::uint8_t> b, std::size_t at, int bytes) {
     std::uint32_t v = 0;
-    for (int i = 0; i < bytes; ++i) v = v << 8 | b[at + i];     // the most significant byte comes first
+    // the most significant byte comes first
+    for (int i = 0; i < bytes; ++i) v = v << 8 | b[at + i];
     return v;
 }
 
 int main() {
-    const std::uint8_t raw[] = {7, 0x1F, 0x90, 0, 0, 1, 0};     // 7 bytes in a row, no padding
+    // 7 bytes in a row, no padding
+    const std::uint8_t raw[] = {7, 0x1F, 0x90, 0, 0, 1, 0};
     Packet p;
     p.type = raw[0];
-    p.port = static_cast<std::uint16_t>(read(raw, 1, 2));       // offset 1 is misaligned, reading byte by byte is fine
+    // offset 1 is misaligned, reading byte by byte is fine
+    p.port = static_cast<std::uint16_t>(read(raw, 1, 2));
     p.length = read(raw, 3, 4);
     std::cout << int(p.type) << " " << p.port << " " << p.length << " " << sizeof(Packet) << "\n";
 }

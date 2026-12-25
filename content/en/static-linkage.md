@@ -104,7 +104,7 @@ A static variable of a number type without an initial value is **0**. A local on
 
 int total = 5;                  // external: other files can use it
 static int secret = 7;          // internal: only this file sees it
-const int LIMIT = 10;           // a const outside a function is internal by default
+const int LIMIT = 10;  // a const outside a function is internal by default
 
 int main() {
     int local = 1;              // no linkage: gone after this block
@@ -184,7 +184,7 @@ Thanks to the lock, since C++11 the initialization is **safe when several thread
 
 ```cpp bad
 char* a = std::ctime(&t1);
-char* b = std::ctime(&t2);      // a and b point to the same buffer, so a changes too
+char* b = std::ctime(&t2);  // a and b point to the same buffer, so a changes too
 ```
 
 **Functions that are hard to test.** When a function remembers state, its result depends on earlier calls. If you can, turn the state into a parameter or a class member.
@@ -202,7 +202,7 @@ An **anonymous namespace** (a namespace without a name) does the same job and is
 ```cpp run
 #include <iostream>
 
-namespace {                             // everything inside is visible in this file only
+namespace {  // everything inside is visible in this file only
     int hits = 0;
     struct Entry { int id; };           // static cannot do this for a class
     void touch(Entry& e) { e.id += 10; ++hits; }
@@ -262,7 +262,8 @@ int verbosity = 1;                  // the real storage lives here
 // Since C++17: everything in the header
 // config.h
 inline int verbosity = 1;
-inline constexpr int MAX_USERS = 100;   // shared constants are written this way too
+// shared constants are written this way too
+inline constexpr int MAX_USERS = 100;
 ```
 
 `extern` also appears in `extern "C"`, but that is a different matter: it turns off name mangling.
@@ -305,7 +306,8 @@ public:
     Session() { ++alive; }
     Session(const Session&) { ++alive; }        // a copy counts too
     ~Session() { --alive; }
-    static int count() { return alive; }        // call Session::count(), there is no this
+    // call Session::count(), there is no this
+    static int count() { return alive; }
 private:
     inline static int alive = 0;                // C++17: defined right here
 };
@@ -382,7 +384,7 @@ The three meanings of `static` are now just a small table:
 #include <iostream>
 #include <string>
 
-inline constexpr int LEVEL = 1;                     // a constant shared between files
+inline constexpr int LEVEL = 1;  // a constant shared between files
 
 namespace {                                         // private to this file
     std::string prefix(int n) { return "[" + std::to_string(n) + "] "; }
@@ -390,8 +392,8 @@ namespace {                                         // private to this file
 
 class Logger {
 public:
-    static Logger& get() {                          // static member: no object needed
-        static Logger instance;                     // static local: created once, on demand
+    static Logger& get() {  // static member: no object needed
+        static Logger instance;  // static local: created once, on demand
         return instance;
     }
     void log(int level, const std::string& s) {
@@ -399,7 +401,7 @@ public:
     }
 private:
     Logger() = default;
-    int lines = 0;                                  // ordinary member: one per object
+    int lines = 0;  // ordinary member: one per object
 };
 
 int main() {

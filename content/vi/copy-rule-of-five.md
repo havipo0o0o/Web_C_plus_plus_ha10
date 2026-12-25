@@ -106,16 +106,18 @@ class Str {
     char* p;
 public:
     Str(const char* s) : p(new char[std::strlen(s) + 1]) { std::strcpy(p, s); }
-    Str(const Str& o) : p(new char[std::strlen(o.p) + 1]) {     // xin vùng mới, đủ chỗ cho \0
+    // xin vùng mới, đủ chỗ cho \0
+    Str(const Str& o) : p(new char[std::strlen(o.p) + 1]) {
         std::strcpy(p, o.p);                                    // chép nội dung
         std::cout << "copy\n";
     }
-    Str& operator=(const Str&) = delete;                        // chưa viết thì cấm, đỡ dùng nhầm
+    Str& operator=(const Str&) = delete;  // chưa viết thì cấm, đỡ dùng nhầm
     ~Str() { delete[] p; }
     const char* c_str() const { return p; }
 };
 
-void show(Str s) { std::cout << s.c_str() << "\n"; }            // nhận theo giá trị: có copy
+// nhận theo giá trị: có copy
+void show(Str s) { std::cout << s.c_str() << "\n"; }
 
 int main() {
     Str a("hi");
@@ -156,7 +158,7 @@ Cách viết theo phản xạ có hai lỗi:
 ```cpp bad
 Str& operator=(const Str& o) {
     delete[] p;                                 // tự gán a = a: vừa xóa mất nguồn
-    p = new char[std::strlen(o.p) + 1];         // new ném exception: object đã hỏng
+    p = new char[std::strlen(o.p) + 1];  // new ném exception: object đã hỏng
     std::strcpy(p, o.p);
     return *this;
 }
@@ -182,7 +184,7 @@ class Str {
 public:
     Str(const char* s) : p(new char[std::strlen(s) + 1]) { std::strcpy(p, s); }
     Str(const Str& o) : Str(o.p) {}
-    Str& operator=(Str o) noexcept {            // nhận theo giá trị: bản copy đã có sẵn
+    Str& operator=(Str o) noexcept {  // nhận theo giá trị: bản copy đã có sẵn
         std::swap(p, o.p);                      // tráo ruột
         return *this;
     }                                           // o hết đời, dọn vùng cũ
@@ -257,7 +259,7 @@ public:
 
 int main() {
     Connection c(7);
-    // Connection d = c;                                // lỗi: use of deleted function
+    // Connection d = c;  // lỗi: use of deleted function
     std::cout << c.get() << " " << std::is_copy_constructible_v<Connection> << "\n";
 }
 ```
@@ -296,11 +298,12 @@ class Str {
     char* p;
 public:
     Str(const char* s) : p(new char[std::strlen(s) + 1]) { std::strcpy(p, s); }
-    ~Str() { delete[] p; }                                                      // delete nullptr thì không sao
+    ~Str() { delete[] p; }  // delete nullptr thì không sao
 
     Str(const Str& o) : Str(o.p) { std::cout << "copy "; }
-    Str(Str&& o) noexcept : p(std::exchange(o.p, nullptr)) { std::cout << "move "; }    // lấy con trỏ, để nguồn rỗng
-    Str& operator=(Str o) noexcept {                                            // một hàm lo cả gán copy lẫn gán move
+    // lấy con trỏ, để nguồn rỗng
+    Str(Str&& o) noexcept : p(std::exchange(o.p, nullptr)) { std::cout << "move "; }
+    Str& operator=(Str o) noexcept {  // một hàm lo cả gán copy lẫn gán move
         std::swap(p, o.p);
         return *this;
     }
@@ -353,7 +356,7 @@ Cách tốt nhất: **không viết hàm nào trong năm hàm**. Để từng th
 #include <string>
 #include <vector>
 
-struct Student {                            // không destructor, không copy, không move
+struct Student {  // không destructor, không copy, không move
     std::string name;
     std::vector<int> scores;
 };
@@ -408,7 +411,8 @@ Chỉ class làm đúng **một việc là quản lý một tài nguyên** mới
 
 struct Shape {
     virtual ~Shape() = default;
-    virtual std::unique_ptr<Shape> clone() const = 0;                   // mỗi class tự biết copy mình
+    // mỗi class tự biết copy mình
+    virtual std::unique_ptr<Shape> clone() const = 0;
     virtual const char* name() const = 0;
 };
 struct Circle : Shape {
@@ -419,7 +423,7 @@ struct Circle : Shape {
 
 int main() {
     std::unique_ptr<Shape> a = std::make_unique<Circle>();
-    auto b = a->clone();                                                // copy đủ cả object
+    auto b = a->clone();  // copy đủ cả object
     std::cout << b->name() << " " << (a != b) << "\n";
 }
 ```

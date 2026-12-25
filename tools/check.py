@@ -97,7 +97,7 @@ def structure(tid, ids, ex_ids):
         for a in re.findall(r"\(#/(?:vi|en)/l/([\w-]+)\)", s):
             if a not in ids: bad(w, "link tới chủ đề không có:", a)
     if sets["vi"] != sets["en"]: bad(tid, "hai ngôn ngữ lệch câu hỏi:", set(sets["vi"]) ^ set(sets["en"]))
-    codes = [[(i, len(re.findall("\n", c))) for i, c in fences(read(f"content/{l}/{tid}.md")) if i and i[0] in ("cpp", "diagram")] for l in ("vi", "en")]
+    codes = [[(i, sum(x.strip()[:2] != "//" for x in c.split("\n"))) for i, c in fences(read(f"content/{l}/{tid}.md")) if i and i[0] in ("cpp", "diagram")] for l in ("vi", "en")]
     if codes[0] != codes[1]: bad(tid, "code hoặc hình ở hai ngôn ngữ không khớp")
     E = exercises(read(f"exercises/{tid}.txt"))
     if len(E) < 3: bad(tid, "chỉ có", len(E), "bài code")

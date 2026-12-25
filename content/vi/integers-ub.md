@@ -54,10 +54,12 @@ Dòng `long` là chỗ dễ sai nhất: cùng một code, trên Linux chứa đ�
 #include <limits>
 
 int main() {
-    std::cout << sizeof(char) << " " << sizeof(int) << " " << sizeof(long long) << "\n";   // tính bằng byte
+    // tính bằng byte
+    std::cout << sizeof(char) << " " << sizeof(int) << " " << sizeof(long long) << "\n";
     std::cout << std::numeric_limits<int>::min() << " " << std::numeric_limits<int>::max() << "\n";
 
-    std::int64_t big = 3'000'000'000;       // đúng 64 bit ở mọi nơi. Dấu ' chỉ để dễ đọc
+    // đúng 64 bit ở mọi nơi. Dấu ' chỉ để dễ đọc
+    std::int64_t big = 3'000'000'000;
     std::cout << big << "\n";
 }
 ```
@@ -110,9 +112,11 @@ Mẹo đọc nhanh: bit ngoài cùng bên trái mang giá trị **âm**. Với 8
 
 int main() {
     signed char x = -5;
-    std::cout << std::bitset<8>(static_cast<unsigned char>(x)) << "\n";     // nhìn các bit của -5
+    // nhìn các bit của -5
+    std::cout << std::bitset<8>(static_cast<unsigned char>(x)) << "\n";
 
-    std::cout << -7 / 2 << " " << -7 % 2 << "\n";     // chia thì cắt về phía 0, phần dư theo dấu số bị chia
+    // chia thì cắt về phía 0, phần dư theo dấu số bị chia
+    std::cout << -7 / 2 << " " << -7 % 2 << "\n";
     std::cout << (-8 >> 1) << "\n";                   // dịch phải giữ dấu: chia 2
 }
 ```
@@ -179,7 +183,7 @@ Khi bạn quan tâm tới **bit** chứ không phải tới số: cờ bật t�
 for (std::size_t i = v.size() - 1; i >= 0; --i)     // vô hạn, rồi đọc ngoài mảng
     std::cout << v[i];
 
-for (std::size_t i = v.size(); i-- > 0;)            // đúng: so sánh trước, giảm sau
+for (std::size_t i = v.size(); i-- > 0;)  // đúng: so sánh trước, giảm sau
     std::cout << v[i];
 ```
 
@@ -211,15 +215,18 @@ Luật thứ hai giải thích `-1 < 1u`:
 
 int main() {
     std::uint8_t a = 200, b = 100;
-    std::cout << a + b << "\n";                         // nâng lên int rồi cộng: 300
-    std::uint8_t c = static_cast<std::uint8_t>(a + b);  // cất lại vào 8 bit: 300 - 256
+    std::cout << a + b << "\n";  // nâng lên int rồi cộng: 300
+    // cất lại vào 8 bit: 300 - 256
+    std::uint8_t c = static_cast<std::uint8_t>(a + b);
     std::cout << static_cast<int>(c) << "\n";
-    std::cout << ~a << "\n";                            // cũng nâng lên int trước, rồi mới đảo bit
+    std::cout << ~a << "\n";  // cũng nâng lên int trước, rồi mới đảo bit
 
     int x = -1;
     unsigned y = 1;
-    std::cout << (static_cast<unsigned>(x) < y) << "\n";    // chính là điều ngầm xảy ra trong x < y
-    std::cout << std::cmp_less(x, y) << "\n";               // C++20: so sánh đúng theo toán học
+    // chính là điều ngầm xảy ra trong x < y
+    std::cout << (static_cast<unsigned>(x) < y) << "\n";
+    // C++20: so sánh đúng theo toán học
+    std::cout << std::cmp_less(x, y) << "\n";
 }
 ```
 ```output
@@ -293,7 +300,7 @@ std::optional<int> add(int a, int b) {
     constexpr int MAX = std::numeric_limits<int>::max(), MIN = std::numeric_limits<int>::min();
     if (b > 0 && a > MAX - b) return std::nullopt;      // cộng vào sẽ vượt trần
     if (b < 0 && a < MIN - b) return std::nullopt;      // cộng vào sẽ thủng đáy
-    return a + b;                                       // tới đây chắc chắn an toàn
+    return a + b;  // tới đây chắc chắn an toàn
 }
 
 int main() {
@@ -313,8 +320,10 @@ Vì sao chuẩn không đơn giản quy định "tràn thì quay vòng"? Vì com
 ```cpp run asm
 #include <iostream>
 
-bool growsSigned(int x) { return x + 1 > x; }             // int không được tràn, nên luôn đúng
-bool growsUnsigned(unsigned x) { return x + 1 > x; }      // có thể quay vòng, phải tính thật
+// int không được tràn, nên luôn đúng
+bool growsSigned(int x) { return x + 1 > x; }
+// có thể quay vòng, phải tính thật
+bool growsUnsigned(unsigned x) { return x + 1 > x; }
 
 int main() {
     std::cout << growsSigned(5) << " " << growsUnsigned(4294967295u) << "\n";
@@ -330,7 +339,8 @@ Lập luận đó cũng là lý do đoạn kiểm tra này **bị xóa sạch**:
 
 ```cpp bad
 int sum = a + b;
-if (a > 0 && b > 0 && sum < 0)      // "tràn thì ra số âm": compiler coi là không thể xảy ra
+// "tràn thì ra số âm": compiler coi là không thể xảy ra
+if (a > 0 && b > 0 && sum < 0)
     handleOverflow();
 ```
 
@@ -366,12 +376,13 @@ int main() {
 #include <iostream>
 
 bool nearlyEqual(double a, double b) {
-    return std::abs(a - b) <= 1e-9 * std::max({1.0, std::abs(a), std::abs(b)});   // sai số theo độ lớn của số
+    // sai số theo độ lớn của số
+    return std::abs(a - b) <= 1e-9 * std::max({1.0, std::abs(a), std::abs(b)});
 }
 
 int main() {
     std::cout << (0.1 + 0.2 == 0.3) << "\n";
-    std::cout << std::setprecision(17) << 0.1 + 0.2 << "\n";        // xem đủ chữ số
+    std::cout << std::setprecision(17) << 0.1 + 0.2 << "\n";  // xem đủ chữ số
     std::cout << nearlyEqual(0.1 + 0.2, 0.3) << "\n";
 }
 ```
@@ -425,7 +436,8 @@ int main() {
     int a = 2'000'000'000, b = 2'100'000'000;
     // (a + b) / 2 tràn, vì a + b vượt 2147483647
     std::cout << a + (b - a) / 2 << "\n";           // b - a nhỏ, không tràn
-    std::cout << std::midpoint(a, b) << "\n";       // C++20 làm sẵn, đúng cả khi khác dấu
+    // C++20 làm sẵn, đúng cả khi khác dấu
+    std::cout << std::midpoint(a, b) << "\n";
 }
 ```
 ```output

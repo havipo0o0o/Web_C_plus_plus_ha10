@@ -85,7 +85,8 @@ class User {
     int level = 1;                              // a default right here
 public:
     User(std::string n, int l) : name(std::move(n)), level(l) {}
-    explicit User(std::string n) : User(std::move(n), 1) {}     // delegates to the other constructor
+    // delegates to the other constructor
+    explicit User(std::string n) : User(std::move(n), 1) {}
     void show() const { std::cout << name << " " << level << "\n"; }
 };
 
@@ -124,8 +125,9 @@ struct Log {
 struct Base { Log b{"base"}; };
 
 struct Car : Base {
-    Log engine, wheels;                                         // this order decides
-    Car() : wheels("wheels"), engine("engine") { std::cout << "car "; }     // writing it the other way changes nothing
+    Log engine, wheels;  // this order decides
+    // writing it the other way changes nothing
+    Car() : wheels("wheels"), engine("engine") { std::cout << "car "; }
 };
 
 int main() { Car c; }
@@ -146,12 +148,13 @@ The order is reversed because something created later may depend on something cr
 struct Buffer {
     int bytes;                     // declared first, so initialized first
     int count;
-    Buffer(int n) : count(n), bytes(count * 4) {}      // count is still garbage when bytes is computed
+    // count is still garbage when bytes is computed
+    Buffer(int n) : count(n), bytes(count * 4) {}
 };
 
 int main() {
     Buffer b(10);
-    std::cout << b.count << "\n";                      // count is right, b.bytes cannot be trusted
+    std::cout << b.count << "\n";  // count is right, b.bytes cannot be trusted
 }
 ```
 ```output
@@ -185,9 +188,10 @@ class Account {
 public:
     Account& add(int n) {
         this->balance += n;                     // balance += n means the same
-        return *this;                           // returns this very object, so calls can be chained
+        return *this;  // returns this very object, so calls can be chained
     }
-    int  get() const { return balance; }        // const: this points to a read only object
+    // const: this points to a read only object
+    int  get() const { return balance; }
     static int fee() { return 2; }              // static: there is no this
 };
 
@@ -231,7 +235,8 @@ class Account {
 public:
     void deposit(int n)  { if (n > 0) balance += n; }
     bool withdraw(int n) {
-        if (n <= 0 || n > balance) return false;    // the only way out, so one check is enough
+        // the only way out, so one check is enough
+        if (n <= 0 || n > balance) return false;
         balance -= n;
         return true;
     }
@@ -293,7 +298,8 @@ public:
 class Bird : public Animal {                        // a Bird is an Animal
     int wings = 2;
 public:
-    explicit Bird(std::string n) : Animal(std::move(n)) {}      // the base part must be built
+    // the base part must be built
+    explicit Bird(std::string n) : Animal(std::move(n)) {}
     int count() const { return wings; }
 };
 
@@ -301,7 +307,7 @@ void greet(const Animal& a) { std::cout << "hi " << a.who() << "\n"; }
 
 int main() {
     Bird b("Kiwi");
-    greet(b);                                       // a Bird works where an Animal is expected
+    greet(b);  // a Bird works where an Animal is expected
     std::cout << b.count() << "\n";
 }
 ```
@@ -356,12 +362,13 @@ struct Square : Shape {
 struct Circle : Shape {
     double r;
     explicit Circle(double x) : r(x) {}
-    double area() const override { return 3 * r * r; }      // pi = 3 keeps the numbers simple
+    // pi = 3 keeps the numbers simple
+    double area() const override { return 3 * r * r; }
 };
 
 double total(const std::vector<std::unique_ptr<Shape>>& v) {
     double s = 0;
-    for (const auto& p : v) s += p->area();         // no if that asks "which shape"
+    for (const auto& p : v) s += p->area();  // no if that asks "which shape"
     return s;
 }
 
@@ -405,7 +412,7 @@ The clearest tool in C++ is an **interface**: a class that has only pure virtual
 #include <map>
 #include <string>
 
-struct Storage {                                        // says only what can be done
+struct Storage {  // says only what can be done
     virtual void save(const std::string& k, int v) = 0;
     virtual int  load(const std::string& k) const = 0;
     virtual ~Storage() = default;
@@ -418,7 +425,8 @@ public:
     int  load(const std::string& k) const override { auto it = data.find(k); return it == data.end() ? 0 : it->second; }
 };
 
-void play(Storage& s) { s.save("score", s.load("score") + 10); }    // does not know where the data lives
+// does not know where the data lives
+void play(Storage& s) { s.save("score", s.load("score") + 10); }
 
 int main() {
     MemoryStorage m;
@@ -460,8 +468,8 @@ At the borders between parts of a program: where the implementation may change l
 #include <string>
 #include <vector>
 
-class Employee {                                                    // abstraction: everybody can answer pay()
-    std::string name;                                               // encapsulation
+class Employee {  // abstraction: everybody can answer pay()
+    std::string name;  // encapsulation
 public:
     explicit Employee(std::string n) : name(std::move(n)) {}
     virtual ~Employee() = default;
@@ -487,7 +495,8 @@ int main() {
     std::vector<std::unique_ptr<Employee>> team;
     team.push_back(std::make_unique<Monthly>("Ann", 1000));
     team.push_back(std::make_unique<Hourly>("Bob", 40, 20));
-    for (const auto& e : team) std::cout << e->who() << " " << e->pay() << "\n";    // polymorphism
+    // polymorphism
+    for (const auto& e : team) std::cout << e->who() << " " << e->pay() << "\n";
 }
 ```
 ```output

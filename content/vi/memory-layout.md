@@ -42,7 +42,8 @@ int twice(int x) { return 2 * x; }      // lệnh máy của twice nằm trong .
 
 struct Point {
     int x, y;
-    int sum() const { return x + y; }   // hàm thành viên cũng nằm ở .text, không nằm trong object
+    // hàm thành viên cũng nằm ở .text, không nằm trong object
+    int sum() const { return x + y; }
 };
 
 int main() {
@@ -190,7 +191,8 @@ std::unique_ptr<int> make() {
 
 int main() {
     auto q = make();
-    std::vector<int> v(1'000'000);          // v (vài chục byte) trên stack, triệu số trên heap
+    // v (vài chục byte) trên stack, triệu số trên heap
+    std::vector<int> v(1'000'000);
     std::cout << *q << " " << v.size() << " " << sizeof(v) << "\n";
 }                                           // cả hai tự trả bộ nhớ
 ```
