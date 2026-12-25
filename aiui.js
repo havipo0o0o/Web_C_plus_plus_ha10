@@ -26,7 +26,7 @@ document.addEventListener("click", async ev => {
     if (/^sk-/.test(v)) AI.setKey(v, rem);
     else {
       b.disabled = true; $(".keymsg", box).textContent = t("lkOpening");
-      try { await St.connect(v, rem); } catch (e) { b.disabled = false; $(".keymsg", box).textContent = linkText(e); return; }
+      try { if (!St.isCode(v)) throw { kind: "code" }; await St.connect(v, rem); } catch (e) { b.disabled = false; $(".keymsg", box).textContent = linkText(e); return; }
     }
   } else AI.setKey("");
   box.outerHTML = keyPanel();

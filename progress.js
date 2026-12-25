@@ -45,10 +45,12 @@ async function draw() {
   <h2 id="sync">${t("syncH")}</h2>${syncBox()}`;
   provide("me", () => ({ id: "me", topic: "", title: t("me"), quick: ["qkToday", "qkWeak", "qkReady"], text: `The learner's progress log. Topics in the site: ${D.map(d => nm[d.id]).join(", ")}.\n\n${JSON.stringify(rows(D, {})).slice(0, 11000)}\n${plan ? `\nLast advice given: ${plan.sum}` : ""}` }));
 }
-const syncLine = () => !St.linked() ? t("syncLocal") : St.state.err ? `${t("syncErr")} ${linkText({ kind: St.state.err })}` : St.state.at ? `${t("syncAt")} ${when(St.state.at)}` : t("syncing");
+const syncLine = () => St.hasPass() && !St.linked() ? t("pf_" + (St.state.file || "wait")) : !St.linked() ? t("syncLocal") : St.state.err ? `${t("syncErr")} ${linkText({ kind: St.state.err })}` : St.state.at ? `${t("syncAt")} ${when(St.state.at)}` : t("syncing");
 const rem = `<label class="ck"><input type="checkbox" class="rem" checked> `;
-const syncBox = () => `<div class="keybox">${St.unlocked() ? `<p>${t(St.linked() ? "lkOn" : "lkOnAi")}</p><div class="row">${St.linked() ? `<button class="go" data-me="sync">${t("lkSync")}</button>` : ""}<button data-me="out">${t("lkOut")}</button><button data-me="askwipe">${t("lkWipe")}</button></div>`
-  : `<p>${t("lkSub")}</p><label class="fld">${t("lkCode")}<input class="keyin codein" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"></label>${rem}${t("keyRemember")}</label><div class="row"><button class="go" data-me="open">${t("lkOpen")}</button></div>`}<p class="bad" id="lkmsg" role="status"></p></div>
+const login = () => `<p>${t(St.hasPass() ? "lkSubCode" : St.unlocked() ? "lkSubPass" : "lkSub")}</p><label class="fld">${t("lkCode")}<input type="password" class="keyin codein" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label>${rem}${t("keyRemember")}</label><div class="row"><button class="go" data-me="open">${t("lkOpen")}</button></div><div id="lknew"></div>`;
+const fileSteps = () => St.state.file === "same" || St.linked() ? "" : `<ol><li><button class="go" data-me="pfile">${t("pfDown")}</button></li><li>${t("pfUp")} <a href="${UPLOAD}" target="_blank" rel="noopener">${t("ownUpLink")}</a></li></ol>`;
+const syncBox = () => `<div class="keybox">${St.unlocked() || St.hasPass() ? `${St.unlocked() ? `<p>${t(St.linked() ? "lkOn" : "lkOnAi")}</p>` : ""}${St.hasPass() ? `<p>${t("pfOn")} ${t("pf_" + (St.state.file || "wait"))}</p>${fileSteps()}` : ""}${St.linked() || (St.unlocked() && St.hasPass()) ? "" : login()}<div class="row">${St.linked() ? `<button class="go" data-me="sync">${t("lkSync")}</button>` : ""}<button data-me="out">${t("lkOut")}</button><button data-me="askwipe">${t("lkWipe")}</button></div>`
+  : login()}<p class="bad" id="lkmsg" role="status"></p></div>
   <h3>${t("fileH")}</h3><p>${t("fileSub")}</p><div class="row"><button data-me="save">${t("fileSave")}</button><button data-me="load">${t("fileLoad")}</button><input type="file" id="pfile" accept=".json,application/json" hidden></div><p id="filemsg" class="dim" role="status"></p>
   <details class="own" ${sealed ? "open" : ""}><summary>${t("ownH")}</summary>${sealed ? `<div class="call"><b>${t("ownCode")}</b><p class="codeout">${esc(sealed.code)}</p><p>${t("ownKeep")}</p></div><ol><li><button data-me="vault">${t("ownDown")}</button></li><li>${t("ownUp")} <a href="${UPLOAD}" target="_blank" rel="noopener">${t("ownUpLink")}</a></li><li>${t("ownWait")}</li></ol>`
   : `<p>${t("ownSub")}</p><label class="fld">${t("ownKey")}<input type="password" class="keyin" id="ok" autocomplete="off" placeholder="sk-…"></label><p class="dim">${t("ownRepoSub")} <a href="https://github.com/new" target="_blank" rel="noopener">${t("ownNewRepo")}</a>, <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">${t("ownNewToken")}</a>.</p>
@@ -77,11 +79,16 @@ const A = {
   open: async b => {
     const v = $(".codein", root).value.trim(); if (!v) return $(".codein", root).focus();
     const r = $(".rem", b.closest(".keybox")).checked; b.disabled = true; msg("lkmsg", t("lkOpening"));
-    try { await St.connect(v, r); await draw(); $("#sync")?.scrollIntoView(); } catch (e) { b.disabled = false; msg("lkmsg", linkText(e)); }
+    try {
+      if (St.isCode(v)) await St.connect(v, r);
+      else if (!await St.login(v, r)) { b.disabled = false; msg("lkmsg", ""); $("#lknew").innerHTML = `<div class="call row"><span>${t("pfNew")}</span><button data-me="create">${t("pfNewYes")}</button></div>`; return; }
+      await draw(); $("#sync")?.scrollIntoView(); } catch (e) { b.disabled = false; msg("lkmsg", linkText(e)); }
   },
+  create: async b => { try { await St.login($(".codein", root).value.trim(), $(".rem", b.closest(".keybox")).checked, true); await draw(); $("#sync")?.scrollIntoView(); } catch (e) { msg("lkmsg", linkText(e)); } },
+  pfile: async () => down("progress.json", await St.fileText()),
   sync: async b => { b.disabled = true; msg("lkmsg", t("syncing")); await St.sync(); await draw(); $("#sync")?.scrollIntoView(); },
   out: () => { St.disconnect(false); draw(); },
-  askwipe: b => { b.closest(".row").outerHTML = `<div class="call row"><span>${t(St.linked() ? "wipeSure" : "wipeSure2")}</span><button data-me="wipe">${t("wipeYes")}</button><button data-me="nowipe">${t("no")}</button></div>`; },
+  askwipe: b => { b.closest(".row").outerHTML = `<div class="call row"><span>${t(St.linked() || St.state.file === "same" ? "wipeSure" : "wipeSure2")}</span><button data-me="wipe">${t("wipeYes")}</button><button data-me="nowipe">${t("no")}</button></div>`; },
   wipe: async () => { if (St.linked()) await St.sync(); if (St.state.err) { await draw(); return msg("lkmsg", t("wipeFail")); } St.disconnect(true); draw(); }, nowipe: () => draw(),
   save: () => { down(`cpp-prep-${new Date().toISOString().slice(0, 10)}.json`, St.exportText()); msg("filemsg", t("fileSaved")); },
   load: () => $("#pfile").click(),
@@ -99,4 +106,4 @@ document.addEventListener("change", async e => {
   try { St.importText(await e.target.files[0].text()); await draw(); msg("filemsg", t("fileOk")); } catch { msg("filemsg", t("fileBad")); }
 });
 document.addEventListener("ai-ready", () => { err = null; if (root?.isConnected) draw(); });
-St.onChange(changed => { if (!root?.isConnected) return; const l = $("#syncline"); if (l) l.textContent = syncLine(); if (changed && !$("input:focus", root) && !waiting) draw(); });
+St.onChange(changed => { if (!root?.isConnected) return; const l = $("#syncline"); if (l) l.textContent = syncLine(); if ((changed || St.hasPass()) && !$("input:focus", root) && !waiting) draw(); });

@@ -1,7 +1,7 @@
 // Tiến độ học: lưu trên máy, gộp giữa các máy, và đồng bộ vào một repo GitHub private của chủ trang
 import { load, save } from "./util.js";
 
-const PK = "cpp-prep", VK = "cpp-vault", FILE = "progress.json";
+const PK = "cpp-prep", VK = "cpp-vault", WK = "cpp-pass", FILE = "progress.json";
 /* q: {câu: 1 chắc | 0 cần ôn}, qt: lúc đánh dấu; g: {câu: các lần AI chấm [{t, s, m}]}; read: {bài: {t, v}};
    ex: {bài code: {src, t, ok, n lần nộp, h gợi ý đã xem, s đã xem lời giải, an phân tích}};
    asks: câu đã hỏi AI; hist: các buổi phỏng vấn; days: {ngày: số việc}; plan: nhận xét gần nhất của AI */
@@ -46,13 +46,13 @@ const canon = o => JSON.stringify(o, (k, v) => v && typeof v === "object" && !Ar
 /* ── Bản đang dùng ── */
 export const P = (() => { const o = obj(load(PK, {})); return clean({ ...o, hist: o.hist || load("cpp-hist", []) }); })();   // bản cũ để lịch sử ở khóa riêng
 let dirty = false, timer = 0, lastPush = 0, busy = null, sha = null;
-export const state = { at: 0, err: "" };
+export const state = { at: 0, err: "", file: "" };      // file: same | ahead | none | wrong | err, so với progress.json trên web
 const heard = new Set();
 export const onChange = f => heard.add(f);
 const tell = changed => heard.forEach(f => f(changed));
 const put = o => { for (const k of Object.keys(o)) P[k] = o[k]; };
 export function keep() {
-  save(PK, P); dirty = true;
+  save(PK, P); dirty = true; if (state.file === "same") state.file = "ahead";
   if (linked()) { clearTimeout(timer); timer = setTimeout(sync, Math.max(8000, lastPush + 60000 - Date.now())); }
 }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -84,21 +84,24 @@ export class LinkError extends Error { constructor(kind) { super(kind); this.kin
 const AZ = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ", ITER = 600000;
 const b64 = u => { let s = ""; for (const c of u) s += String.fromCharCode(c); return btoa(s); }, un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const flat = s => s.toUpperCase().replace(/[^0-9A-Z]/g, "");
-async function lock(code, salt, use) {
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(flat(code)), "PBKDF2", false, ["deriveKey"]);
+async function lock(secret, salt, use) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: ITER }, k, { name: "AES-GCM", length: 256 }, false, [use]);
 }
 export async function seal(data) {
   const code = [...crypto.getRandomValues(new Uint8Array(25))].map(x => AZ[x % 32]).join("").replace(/.{5}(?=.)/g, "$&-");
-  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-  const box = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await lock(code, salt, "encrypt"), new TextEncoder().encode(JSON.stringify(data)));
-  return { code, file: JSON.stringify({ v: 1, salt: b64(salt), iv: b64(iv), box: b64(new Uint8Array(box)) }) };
+  return { code, file: await encrypt(data, flat(code)) };
 }
-export async function unseal(file, code) {
+async function encrypt(data, secret) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const box = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await lock(secret, salt, "encrypt"), new TextEncoder().encode(JSON.stringify(data)));
+  return JSON.stringify({ v: 1, salt: b64(salt), iv: b64(iv), box: b64(new Uint8Array(box)) });
+}
+async function decrypt(file, secret, kind) {
   try {
-    const f = JSON.parse(file), out = await crypto.subtle.decrypt({ name: "AES-GCM", iv: un64(f.iv) }, await lock(code, un64(f.salt), "decrypt"), un64(f.box));
+    const f = JSON.parse(file), out = await crypto.subtle.decrypt({ name: "AES-GCM", iv: un64(f.iv) }, await lock(secret, un64(f.salt), "decrypt"), un64(f.box));
     return JSON.parse(new TextDecoder().decode(out));
-  } catch { throw new LinkError("code"); }
+  } catch { throw new LinkError(kind); }
 }
 let vault = (() => { try { return obj(JSON.parse(sessionStorage.getItem(VK) || localStorage.getItem(VK))); } catch { return {}; } })();
 export const vaultKey = () => str(vault.key), unlocked = () => !!(vault.key || vault.token), linked = () => !!(vault.token && vault.repo);
@@ -111,14 +114,47 @@ export async function connect(code, remember) {
   let r;
   try { r = await fetch("vault.json", { cache: "no-cache" }); } catch { throw new LinkError("link"); }
   if (!r.ok) throw new LinkError(r.status === 404 ? "novault" : "link");
-  await open(await unseal(await r.text(), code), remember);
+  await open(await decrypt(await r.text(), flat(code), "code"), remember);
 }
 export function disconnect(wipe) {
-  vault = {}; sha = null; dirty = false; clearTimeout(timer); state.at = 0; state.err = "";
+  vault = {}; sha = null; dirty = false; pass = ""; state.file = "";
+  try { sessionStorage.removeItem(WK); localStorage.removeItem(WK); } catch {}
+  clearTimeout(timer); state.at = 0; state.err = "";
   try { sessionStorage.removeItem(VK); localStorage.removeItem(VK); } catch {}
   if (wipe) { put(clean({})); save(PK, P); try { localStorage.removeItem("cpp-hist"); } catch {} }
   tell(true);
 }
+
+/* ── Mật khẩu: mở progress.json để ngay trong repo web, tự tải lên bằng tay ──
+   Mật khẩu ngắn thì dò được, nên file này chỉ có tiến độ học. Không bao giờ để key hay token vào đây. */
+let pass = (() => { try { return sessionStorage.getItem(WK) || localStorage.getItem(WK) || ""; } catch { return ""; } })();
+export const hasPass = () => !!pass;
+export const isCode = s => { const f = flat(s); return f.length === 25 && [...f].every(c => AZ.includes(c)); };
+async function readFile(pw) {      // null: web chưa có file
+  let r;
+  try { r = await fetch(`${FILE}?${Date.now()}`, { cache: "no-store" }); } catch { throw new LinkError("link"); }
+  if (r.status === 404) return null;
+  if (!r.ok) throw new LinkError("link");
+  return decrypt(await r.text(), pw, "pass");
+}
+function useFile(far) {
+  const changed = take(far); state.file = canon(clean(P)) === canon(clean(far)) ? "same" : "ahead";
+  if (changed && linked()) keep(); return changed;
+}
+// Trả về false nếu web chưa có progress.json; gọi lại với create để dùng mật khẩu này cho file đầu tiên
+export async function login(pw, remember, create) {
+  if (pw.length < 8) throw new LinkError("short");
+  const far = await readFile(pw); if (!far && !create) return false;
+  pass = pw; try { (remember ? localStorage : sessionStorage).setItem(WK, pw); } catch {}
+  if (far) useFile(far); else state.file = "none";
+  tell(true); return true;
+}
+export async function checkFile() {
+  if (!pass) return; let changed = false;
+  try { const far = await readFile(pass); if (far) changed = useFile(far); else state.file = "none"; } catch (e) { state.file = e.kind === "pass" ? "wrong" : "err"; }
+  tell(changed);
+}
+export const fileText = () => encrypt(P, pass);
 
 /* ── Đồng bộ: progress.json trong repo private, qua GitHub API ── */
 async function gh(path, { method = "GET", body, keepalive, v = vault } = {}) {

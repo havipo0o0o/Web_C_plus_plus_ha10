@@ -138,7 +138,7 @@ def secrets():
     local = ROOT / "tools/deny.local.txt"
     deny = [r"\bsk-[A-Za-z0-9]{16,}", r"[\w.+-]+@[\w-]+\.(?:com|vn|net)\b"] + (local.read_text(encoding="utf-8").split() if local.exists() else [])
     for p in ROOT.rglob("*"):
-        if p.is_file() and ".git" not in p.parts and p.name not in ("check.py", "deny.local.txt"):
+        if p.is_file() and ".git" not in p.parts and p.name not in ("check.py", "deny.local.txt", "vault.json", "progress.json"):
             s = p.read_text(encoding="utf-8", errors="ignore")
             for rx in deny:
                 m = re.search(rx, s)

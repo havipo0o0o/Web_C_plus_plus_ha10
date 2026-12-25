@@ -267,4 +267,4 @@ addEventListener("hashchange", render);
 render();
 // Đồng bộ lúc mở trang; có gì mới từ máy khác thì vẽ lại, trừ khi đang làm dở
 St.onChange(changed => { const p = location.hash.split("/")[2] || "", src = P.ex[location.hash.split("/")[4]]?.src; if (changed && (!p || (p === "code" && (!ed || (src !== undefined && ed.value !== src))))) render(); });
-St.sync();
+St.sync(); St.checkFile();

@@ -56,6 +56,14 @@ Nếu lộ mã code: xóa key ở DeepSeek, xóa token ở GitHub, rồi làm l�
 
 *The site is a static frontend with no server. The owner's DeepSeek key and a GitHub token are encrypted into `vault.json`, which only a random 125-bit access code can open. Progress syncs to `progress.json` in a separate private repository. Visitors can use their own DeepSeek key, or no AI at all. If you fork this, run the setup on the Progress page and change the upload link in `config.js`.*
 
+### Lưu tiến độ bằng mật khẩu (không cần token)
+
+Ở trang Tiến độ, nhập một mật khẩu từ 8 ký tự, bấm **Tải progress.json** rồi đưa file lên thư mục gốc của repo web. Máy khác nhập đúng mật khẩu là đọc được và tự gộp. Có tiến độ mới thì tải file và đưa lên lại.
+
+File được mã hóa nhưng nằm công khai, nên mật khẩu ngắn có thể bị dò ra. Vì vậy file chỉ chứa tiến độ học, không có key hay token, và đừng dùng mật khẩu bạn đang dùng ở nơi khác.
+
+*A password of 8+ characters locks `progress.json`, which you download and upload to the site repository by hand. The file is public and a short password can be guessed, so it holds only study progress, never keys. Do not reuse a password from elsewhere.*
+
 ## Dữ liệu và dịch vụ bên ngoài
 
 - Tiến độ học và code đang viết lưu trong trình duyệt của bạn. Nếu mở khóa bằng mã code có đồng bộ, chúng được lưu thêm vào repo GitHub private của chủ mã.
