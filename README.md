@@ -4,7 +4,7 @@ Trang ôn phỏng vấn C++ song ngữ Việt - Anh. Mỗi chủ đề đi từ 
 
 *A bilingual (Vietnamese and English) C++ interview prep site: how things work down to the CPU and memory, interview questions with detailed answers, and coding exercises graded by tests.*
 
-Trang đang được viết dần: hiện có 2 trong 32 chủ đề. *Work in progress: 2 of 32 topics are ready.*
+Trang đang được viết dần; chủ đề chưa có hiện "Đang viết". *Work in progress; unfinished topics are marked "In progress".*
 
 ## Chạy trên máy
 

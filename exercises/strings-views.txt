@@ -1,0 +1,238 @@
+=== sv-fill-trim
+level: 2
+time: 8
+title.vi: Cắt khoảng trắng hai đầu
+title.en: Trim both ends
+--- desc.vi
+Điền vào các chỗ `____` để `trim` bỏ khoảng trắng ở hai đầu mà **không cấp phát bộ nhớ**.
+
+Chuỗi toàn khoảng trắng phải cho kết quả rỗng.
+--- desc.en
+Fill in each `____` so that `trim` removes spaces from both ends **without allocating memory**.
+
+A string of only spaces must give an empty result.
+--- starter
+#include <iostream>
+#include <string_view>
+
+std::string_view trim(std::string_view s) {
+    while (!s.empty() && s.____() == ' ') s.remove_prefix(1);
+    while (!s.empty() && s.back() == ' ') s.____(1);
+    return s;
+}
+
+int main() {
+    std::cout << "[" << trim("  hello world ") << "]\n";
+}
+--- solution
+#include <iostream>
+#include <string_view>
+
+std::string_view trim(std::string_view s) {
+    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
+    while (!s.empty() && s.back() == ' ') s.remove_suffix(1);
+    return s;
+}
+
+int main() {
+    std::cout << "[" << trim("  hello world ") << "]\n";
+}
+--- wrong
+#include <string_view>
+std::string_view trim(std::string_view s) {
+    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
+    return s;
+}
+--- tests
+TEST("Cắt cả hai đầu|Both ends") { CHECK_EQ(trim("  hello world "), "hello world"); }
+TEST("Không có gì để cắt|Nothing to trim") { CHECK_EQ(trim("abc"), "abc"); }
+HIDDEN("Toàn khoảng trắng và rỗng|Only spaces, and empty") { CHECK_EQ(trim("    "), ""); CHECK_EQ(trim(""), ""); }
+HIDDEN("Kết quả trỏ vào chuỗi gốc|The result points into the original") { std::string_view s = "  ab"; CHECK(trim(s).data() == s.data() + 2); }
+--- hints.vi
+- `string_view` có `front()` và `back()` để xem ký tự đầu và cuối.
+- Hai hàm thu hẹp view là `remove_prefix(n)` và `remove_suffix(n)`.
+- Phải kiểm tra `empty()` trước, vì `front()` trên view rỗng là UB.
+--- hints.en
+- `string_view` has `front()` and `back()` to look at the first and last characters.
+- The two functions that shrink a view are `remove_prefix(n)` and `remove_suffix(n)`.
+- Check `empty()` first, because calling `front()` on an empty view is UB.
+--- explain.vi
+`remove_prefix` và `remove_suffix` chỉ đổi con trỏ và độ dài trong view, không đụng tới chuỗi gốc. Cả hàm không cấp phát gì.
+
+Kết quả chỉ dùng được khi chuỗi gốc còn sống. `auto v = trim(std::string("  a "));` cho một view dangling.
+--- explain.en
+`remove_prefix` and `remove_suffix` only change the pointer and length inside the view; the original string is untouched. Nothing is allocated.
+
+The result is valid only while the original string is alive. `auto v = trim(std::string("  a "));` gives a dangling view.
+
+=== sv-fix-dangling
+level: 3
+time: 8
+title.vi: Tên bị biến thành ký tự lạ
+title.en: The name turns into garbage
+--- desc.vi
+`User` giữ tên bằng `string_view`. Khi tên đến từ một chuỗi tạm, chương trình đọc vùng nhớ đã giải phóng.
+
+Sửa `User` để nó an toàn với mọi nguồn chuỗi. Giữ nguyên tên các hàm.
+--- desc.en
+`User` keeps its name in a `string_view`. When the name comes from a temporary string, the program reads freed memory.
+
+Fix `User` so it is safe whatever the source of the string. Keep the function names.
+--- starter
+#include <iostream>
+#include <string>
+#include <string_view>
+
+class User {
+    std::string_view name_;
+public:
+    explicit User(std::string_view name) : name_(name) {}
+    std::string_view name() const { return name_; }
+};
+
+std::string fullName(int id) {
+    return "user with a rather long name #" + std::to_string(id);
+}
+
+int main() {
+    User u(fullName(7));
+    std::cout << u.name() << "\n";
+}
+--- solution
+#include <iostream>
+#include <string>
+#include <string_view>
+
+class User {
+    std::string name_;
+public:
+    explicit User(std::string name) : name_(std::move(name)) {}
+    std::string_view name() const { return name_; }
+};
+
+std::string fullName(int id) {
+    return "user with a rather long name #" + std::to_string(id);
+}
+
+int main() {
+    User u(fullName(7));
+    std::cout << u.name() << "\n";
+}
+--- wrong
+#include <string>
+#include <string_view>
+class User {
+    const std::string& name_;
+public:
+    explicit User(const std::string& name) : name_(name) {}
+    std::string_view name() const { return name_; }
+};
+std::string fullName(int id) {
+    return "user with a rather long name #" + std::to_string(id);
+}
+--- tests
+TEST("Tên từ chuỗi tạm|Name from a temporary") { User u(fullName(7)); CHECK_EQ(u.name(), "user with a rather long name #7"); }
+TEST("Chuỗi gốc bị đổi sau đó|The source changes later") { std::string s = "another fairly long name for the heap"; User u(s); s.assign(100, 'x'); CHECK_EQ(u.name(), "another fairly long name for the heap"); }
+HIDDEN("Copy của User vẫn đúng|A copy of User still works") { auto* a = new User(fullName(1)); User b = *a; delete a; CHECK_EQ(b.name(), "user with a rather long name #1"); }
+--- hints.vi
+- `fullName(7)` trả về một `string` tạm. Nó bị hủy khi nào?
+- Object cần **sở hữu** tên của nó. Kiểu nào sở hữu ký tự?
+- Đổi thành viên sang `std::string`. Nhận tham số theo giá trị rồi `std::move` vào thành viên để đỡ một lần copy.
+--- hints.en
+- `fullName(7)` returns a temporary `string`. When is it destroyed?
+- The object needs to **own** its name. Which type owns its characters?
+- Change the member to `std::string`. Take the parameter by value and `std::move` it into the member to save a copy.
+--- explain.vi
+Chuỗi tạm chết ở cuối câu `User u(fullName(7));`, nên view bên trong `u` dangling ngay dòng sau.
+
+Đổi sang `const std::string&` không cứu được: tham chiếu thành viên không kéo dài đời của chuỗi tạm.
+
+`name()` trả về `string_view` vẫn ổn, vì `u` còn sống trong lúc người gọi dùng. Đó là hợp đồng nên ghi rõ trong tài liệu của hàm.
+--- explain.en
+The temporary dies at the end of `User u(fullName(7));`, so the view inside `u` dangles from the next line on.
+
+Switching to `const std::string&` does not help: a reference member does not extend the temporary's lifetime.
+
+Returning a `string_view` from `name()` is still fine as long as `u` is alive while the caller uses it. That contract is worth documenting.
+
+=== sv-write-reverse-words
+level: 4
+time: 15
+title.vi: Đảo thứ tự các từ tại chỗ
+title.en: Reverse the words in place
+--- desc.vi
+Viết `reverseWords(s)` đảo thứ tự các từ trong chuỗi, **sửa trực tiếp** trên `s`. Các từ cách nhau đúng một khoảng trắng, không có khoảng trắng ở hai đầu.
+
+`"i love c++"` thành `"c++ love i"`. Đừng tạo thêm chuỗi hay vector nào.
+--- desc.en
+Write `reverseWords(s)`, which reverses the order of the words **in place**. Words are separated by exactly one space, with none at the ends.
+
+`"i love c++"` becomes `"c++ love i"`. Do not create any other string or vector.
+--- starter
+#include <iostream>
+#include <string>
+
+void reverseWords(std::string& s) {
+    // viết ở đây / write here
+}
+
+int main() {
+    std::string s = "i love c++";
+    reverseWords(s);
+    std::cout << s << "\n";
+}
+--- solution
+#include <algorithm>
+#include <iostream>
+#include <string>
+
+void reverseWords(std::string& s) {
+    std::reverse(s.begin(), s.end());
+    auto start = s.begin();
+    while (true) {
+        auto end = std::find(start, s.end(), ' ');
+        std::reverse(start, end);
+        if (end == s.end()) break;
+        start = end + 1;
+    }
+}
+
+int main() {
+    std::string s = "i love c++";
+    reverseWords(s);
+    std::cout << s << "\n";
+}
+--- wrong
+#include <algorithm>
+#include <string>
+void reverseWords(std::string& s) {
+    std::reverse(s.begin(), s.end());
+    auto start = s.begin();
+    for (auto it = s.begin(); it != s.end(); ++it)
+        if (*it == ' ') { std::reverse(start, it); start = it + 1; }
+}
+--- tests
+TEST("Ba từ|Three words") { std::string s = "i love c++"; reverseWords(s); CHECK_EQ(s, "c++ love i"); }
+TEST("Một từ|One word") { std::string s = "hello"; reverseWords(s); CHECK_EQ(s, "hello"); }
+HIDDEN("Chuỗi rỗng|Empty string") { std::string s; reverseWords(s); CHECK_EQ(s, ""); }
+HIDDEN("Từ dài ngắn khác nhau|Words of different lengths") { std::string s = "a bcd ef ghijk"; reverseWords(s); CHECK_EQ(s, "ghijk ef bcd a"); }
+--- hints.vi
+- Đảo ngược cả chuỗi trước. Các từ đã đúng thứ tự, nhưng từng từ bị viết ngược.
+- Sau đó đảo lại từng từ. Dùng `std::find` để tìm khoảng trắng kế tiếp.
+- Nhớ từ **cuối cùng**: sau nó không có khoảng trắng.
+--- hints.en
+- Reverse the whole string first. The words are now in the right order, but each one is spelled backwards.
+- Then reverse each word again. Use `std::find` to locate the next space.
+- Remember the **last** word: no space follows it.
+--- explain.vi
+Đảo hai lần: `"i love c++"` → `"++c evol i"` → `"c++ love i"`.
+
+Mỗi ký tự được đổi chỗ tối đa hai lần nên O(n) thời gian, O(1) bộ nhớ thêm.
+
+Lỗi hay gặp nhất là quên từ cuối, vì vòng lặp chỉ xử lý khi gặp khoảng trắng.
+--- explain.en
+Reverse twice: `"i love c++"` → `"++c evol i"` → `"c++ love i"`.
+
+Each character is swapped at most twice, so it takes O(n) time and O(1) extra memory.
+
+The most common bug is forgetting the last word, because the loop only acts when it meets a space.

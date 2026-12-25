@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 310">
+<g class="stack"><text x="14" y="22" class="h tc" data-en="short string (32 bytes)">chuỗi ngắn (32 byte)</text>
+<rect class="box" x="14" y="32" width="90" height="34"/><rect class="box" x="104" y="32" width="70" height="34"/><rect class="box" x="174" y="32" width="200" height="34"/>
+<text x="59" y="54" class="m mid">ptr</text><text x="139" y="54" class="m mid">size 3</text><text x="274" y="54" class="m mid">c a t \0 …</text>
+<path class="arr" d="M59 66v18h215v-8"/><path class="tip" d="M274 67l-6 10h12z"/></g>
+<g data-from="2"><g class="stack"><text x="14" y="122" class="h tc" data-en="long string (32 bytes)">chuỗi dài (32 byte)</text>
+<rect class="box" x="14" y="132" width="90" height="34"/><rect class="box" x="104" y="132" width="70" height="34"/><rect class="box" x="174" y="132" width="200" height="34"/>
+<text x="59" y="154" class="m mid">ptr</text><text x="139" y="154" class="m mid">size 26</text><text x="274" y="154" class="m mid">capacity</text></g>
+<g class="heap"><rect class="box" x="14" y="200" width="360" height="34"/><text x="194" y="222" class="m mid">a b c d e f g h … x y z \0</text><path class="arr" d="M59 166v24"/><path class="tip" d="M59 199l-6-10h12z"/><text x="374" y="192" class="d end">heap</text></g></g>
+<g data-from="3" class="ro"><text x="14" y="264" class="h tc">string_view</text><rect class="box" x="120" y="250" width="70" height="34"/><rect class="box" x="190" y="250" width="70" height="34"/><text x="155" y="272" class="m mid">ptr</text><text x="225" y="272" class="m mid">size 5</text><path class="arr hot" d="M155 250v-6"/><path class="tip" d="M155 235l-6 10h12z"/><text x="272" y="272" class="d" data-en="owns nothing">không sở hữu</text></g>
+</svg>

@@ -17,6 +17,8 @@ JOBS = 4  # dịch vụ miễn phí dùng chung, đừng tăng
 problems = []
 bad = lambda *a: problems.append(" ".join(map(str, a)))
 
+def lines(s): return [x.rstrip() for x in s.strip().split("\n")]   # giống cách web so sánh
+
 def run(src, flags):
     body = {"source": src, "lang": "c++", "allowStoreCodeDebug": False, "options": {"userArguments": flags, "executeParameters": {"args": [], "stdin": ""},
             "compilerOptions": {"executorRequest": True}, "filters": {"execute": True}}}
@@ -111,7 +113,7 @@ def one(j):
         if not r["built"]: return f"{name}: không biên dịch được\n{r['log'][:600]}"
         if exp: return None if exp in r["err"] and r["code"] != 0 else f"{name}: không thấy lỗi {exp}. mã {r['code']}, stderr: {r['err'][:300]}"
         if r["code"] != 0: return f"{name}: mã thoát {r['code']}\n{r['err'][:400]}"
-        if b is not None and r["out"].strip() != b.strip(): return f"{name}: kết quả khác\n cần {b.strip()!r}\n có  {r['out'].strip()!r}"
+        if b is not None and lines(r["out"]) != lines(b): return f"{name}: kết quả khác\n cần {b.strip()!r}\n có  {r['out'].strip()!r}"
         return None
     r = run(code, a)
     ends = re.findall(r"^@@K\x1fend\x1f\d+\x1f(-?\d+)\x1f(\d+)$", r["out"], re.M)

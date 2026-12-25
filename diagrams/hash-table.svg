@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+<g class="gray"><text x="14" y="22" class="h tc" data-en="buckets">bucket</text><rect class="box" x="14" y="32" width="70" height="34"/><rect class="box" x="14" y="66" width="70" height="34"/><rect class="box" x="14" y="100" width="70" height="34"/><rect class="box" x="14" y="134" width="70" height="34"/><rect class="box" x="14" y="168" width="70" height="34"/></g>
+<g class="m"><text x="30" y="54" class="m">[0]</text><text x="30" y="88" class="m">[1]</text><text x="30" y="122" class="m">[2]</text><text x="30" y="156" class="m">[3]</text><text x="30" y="190" class="m">[4]</text></g>
+<g class="heap"><rect class="box" x="130" y="68" width="100" height="30" rx="3"/><text x="180" y="88" class="m mid">"an": 7</text><path class="arr" d="M84 83h36"/><path class="tip" d="M129 83l-10-6v12z"/>
+<rect class="box" x="130" y="136" width="100" height="30" rx="3"/><text x="180" y="156" class="m mid">"bo": 3</text><path class="arr" d="M84 151h36"/><path class="tip" d="M129 151l-10-6v12z"/></g>
+<g data-from="2" class="red"><text x="14" y="240" class="m">hash("cu") = 18</text><text x="14" y="262" class="m">18 % 5 = 3</text></g>
+<g data-from="2" data-to="3" class="red"><rect class="arr hot" x="14" y="134" width="70" height="34"/></g>
+<g data-from="3"><g class="heap"><rect class="box hot" x="276" y="136" width="100" height="30" rx="3"/><text x="326" y="156" class="m mid">"cu": 9</text><path class="arr" d="M230 151h36"/><path class="tip" d="M275 151l-10-6v12z"/></g><text x="196" y="240" class="d" data-en="same bucket: compare with ==">cùng bucket: so khóa bằng ==</text></g>
+<g data-from="4" class="stack"><text x="196" y="264" class="tc" data-en="size / buckets &gt; 1 → rehash">size / số bucket &gt; 1 → rehash</text></g>
+</svg>

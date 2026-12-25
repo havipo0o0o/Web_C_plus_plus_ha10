@@ -1,0 +1,353 @@
+=== sc-predict-size
+level: 1
+time: 5
+title.vi: size hay capacity?
+title.en: Size or capacity?
+--- desc.vi
+Viết ra những gì chương trình in. Chú ý khác biệt giữa `reserve`, `resize` và `clear`.
+--- desc.en
+Write down what the program prints. Watch the difference between `reserve`, `resize` and `clear`.
+--- code
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v;
+    v.reserve(8);
+    std::cout << v.size() << " " << v.capacity() << "\n";
+    v.resize(3);
+    v.push_back(9);
+    std::cout << v.size() << " " << v.capacity() << "\n";
+    std::cout << v[2] << v[3] << "\n";
+    v.clear();
+    std::cout << v.size() << " " << v.capacity() << "\n";
+}
+--- expected
+0 8
+4 8
+09
+0 8
+--- hints.vi
+- `reserve` chỉ tạo chỗ, không tạo phần tử.
+- `resize(3)` tạo ba phần tử bằng 0, rồi `push_back` thêm vào sau chúng.
+- `clear` xóa phần tử nhưng giữ lại vùng nhớ.
+--- hints.en
+- `reserve` only makes room; it creates no elements.
+- `resize(3)` creates three zeros, and `push_back` adds after them.
+- `clear` removes the elements but keeps the memory.
+--- explain.vi
+- `reserve(8)`: 0 phần tử, 8 chỗ.
+- `resize(3)` cho `{0, 0, 0}`, thêm 9 thành `{0, 0, 0, 9}`. Vẫn đủ chỗ nên capacity không đổi.
+- `v[2]` là 0, `v[3]` là 9, in liền nhau thành `09`.
+- `clear` đưa size về 0, capacity vẫn 8.
+--- explain.en
+- `reserve(8)`: 0 elements, 8 slots.
+- `resize(3)` gives `{0, 0, 0}`, and adding 9 gives `{0, 0, 0, 9}`. There is still room, so the capacity does not change.
+- `v[2]` is 0 and `v[3]` is 9, printed together as `09`.
+- `clear` sets the size to 0; the capacity is still 8.
+
+=== sc-fix-dangling-ref
+level: 3
+time: 8
+title.vi: Tham chiếu hỏng khi vector lớn lên
+title.en: The reference that breaks when the vector grows
+--- desc.vi
+`appendDoubled(v)` phải thêm vào cuối `v` giá trị gấp đôi của từng phần tử ban đầu. Ví dụ `{1, 2, 3}` thành `{1, 2, 3, 2, 4, 6}`.
+
+Code hiện tại duyệt bằng range-for trong lúc `push_back`, nên đọc vào vùng nhớ đã giải phóng. Hãy sửa, giữ nguyên tên hàm và tham số.
+--- desc.en
+`appendDoubled(v)` must append twice the value of each original element. For example `{1, 2, 3}` becomes `{1, 2, 3, 2, 4, 6}`.
+
+The current code uses a range-for while calling `push_back`, so it reads freed memory. Fix it and keep the function name and parameter.
+--- starter
+#include <iostream>
+#include <vector>
+
+void appendDoubled(std::vector<int>& v) {
+    for (int& x : v)
+        v.push_back(x * 2);
+}
+
+int main() {
+    std::vector<int> v{1, 2, 3};
+    appendDoubled(v);
+    for (int x : v) std::cout << x << " ";
+    std::cout << "\n";
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+void appendDoubled(std::vector<int>& v) {
+    const std::size_t n = v.size();
+    v.reserve(n * 2);
+    for (std::size_t i = 0; i < n; ++i)
+        v.push_back(v[i] * 2);
+}
+
+int main() {
+    std::vector<int> v{1, 2, 3};
+    appendDoubled(v);
+    for (int x : v) std::cout << x << " ";
+    std::cout << "\n";
+}
+--- wrong
+#include <vector>
+void appendDoubled(std::vector<int>& v) {
+    v.reserve(v.size() + 1);
+    const int* p = v.data();
+    const std::size_t n = v.size();
+    for (std::size_t i = 0; i < n; ++i)
+        v.push_back(p[i] * 2);
+}
+--- tests
+TEST("{1, 2, 3}") { std::vector<int> v{1, 2, 3}; appendDoubled(v); CHECK_EQ(v, (std::vector<int>{1, 2, 3, 2, 4, 6})); }
+TEST("Một phần tử|One element") { std::vector<int> v{-5}; appendDoubled(v); CHECK_EQ(v, (std::vector<int>{-5, -10})); }
+HIDDEN("Vector rỗng|Empty vector") { std::vector<int> v; appendDoubled(v); CHECK_EQ(v.size(), 0u); }
+HIDDEN("1000 phần tử|1000 elements") { std::vector<int> v(1000, 3); appendDoubled(v); CHECK_EQ(v.size(), 2000u); CHECK_EQ(v[1999], 6); }
+--- hints.vi
+- Range-for lấy `begin()` và `end()` một lần lúc đầu. Khi vector cấp lại, cả hai đều hỏng.
+- Lưu `size()` ban đầu vào một biến, vì `size()` tăng dần khi bạn thêm.
+- Duyệt bằng chỉ số `i < n`. Chỉ số vẫn đúng sau khi vector chuyển sang khối mới.
+--- hints.en
+- A range-for takes `begin()` and `end()` once at the start. When the vector reallocates, both are invalid.
+- Save the original `size()` in a variable, because it grows as you add.
+- Loop with an index `i < n`. An index is still right after the vector moves to a new block.
+--- explain.vi
+Chỉ số không phụ thuộc địa chỉ nên sống sót qua việc cấp lại. Phải chốt `n` từ đầu, nếu dùng `i < v.size()` thì vòng lặp không bao giờ dừng.
+
+`reserve` ở đây để nhanh hơn: chỉ cấp phát một lần. Chương trình vẫn đúng nếu bỏ dòng đó.
+--- explain.en
+An index does not depend on the address, so it survives reallocation. You must fix `n` at the start; with `i < v.size()` the loop would never end.
+
+The `reserve` is there for speed: one allocation instead of several. The program is still correct without it.
+
+=== sc-write-merge
+level: 4
+time: 15
+title.vi: Trộn hai vector đã sắp xếp
+title.en: Merge two sorted vectors
+--- desc.vi
+Viết `mergeSorted(a, b)` trả về một vector đã sắp tăng dần, gồm mọi phần tử của `a` và `b`. Cả hai đầu vào đã được sắp tăng dần.
+
+Yêu cầu chạy O(n + m). Không dùng `std::sort` hay `std::merge`.
+--- desc.en
+Write `mergeSorted(a, b)`, which returns one ascending vector with all the elements of `a` and `b`. Both inputs are already sorted in ascending order.
+
+It must run in O(n + m). Do not use `std::sort` or `std::merge`.
+--- starter
+#include <iostream>
+#include <vector>
+
+std::vector<int> mergeSorted(const std::vector<int>& a, const std::vector<int>& b) {
+    std::vector<int> out;
+    // viết ở đây / write here
+    return out;
+}
+
+int main() {
+    for (int x : mergeSorted({1, 4, 9}, {2, 3, 10})) std::cout << x << " ";
+    std::cout << "\n";
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+std::vector<int> mergeSorted(const std::vector<int>& a, const std::vector<int>& b) {
+    std::vector<int> out;
+    out.reserve(a.size() + b.size());
+    std::size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        if (a[i] <= b[j]) out.push_back(a[i++]);
+        else out.push_back(b[j++]);
+    }
+    while (i < a.size()) out.push_back(a[i++]);
+    while (j < b.size()) out.push_back(b[j++]);
+    return out;
+}
+
+int main() {
+    for (int x : mergeSorted({1, 4, 9}, {2, 3, 10})) std::cout << x << " ";
+    std::cout << "\n";
+}
+--- wrong
+#include <vector>
+std::vector<int> mergeSorted(const std::vector<int>& a, const std::vector<int>& b) {
+    std::vector<int> out;
+    std::size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        if (a[i] <= b[j]) out.push_back(a[i++]);
+        else out.push_back(b[j++]);
+    }
+    return out;
+}
+--- tests
+TEST("Xen kẽ nhau|Interleaved") { CHECK_EQ(mergeSorted({1, 4, 9}, {2, 3, 10}), (std::vector<int>{1, 2, 3, 4, 9, 10})); }
+TEST("Khác độ dài|Different lengths") { CHECK_EQ(mergeSorted({5}, {1, 2, 3}), (std::vector<int>{1, 2, 3, 5})); }
+HIDDEN("Một vector rỗng|One empty vector") { CHECK_EQ(mergeSorted({}, {1, 2}), (std::vector<int>{1, 2})); CHECK_EQ(mergeSorted({7}, {}), (std::vector<int>{7})); CHECK_EQ(mergeSorted({}, {}).size(), 0u); }
+HIDDEN("Có giá trị trùng và số âm|Duplicates and negatives") { CHECK_EQ(mergeSorted({-3, 0, 0}, {-3, 0, 5}), (std::vector<int>{-3, -3, 0, 0, 0, 5})); }
+--- hints.vi
+- Dùng hai chỉ số `i` và `j`, mỗi chỉ số chạy trên một vector.
+- Mỗi bước so sánh `a[i]` với `b[j]`, lấy số nhỏ hơn và chỉ tăng chỉ số của vector đó.
+- Khi một vector hết, vector kia vẫn còn phần tử. Đừng quên chép nốt phần còn lại.
+--- hints.en
+- Use two indices, `i` and `j`, one for each vector.
+- At each step compare `a[i]` with `b[j]`, take the smaller one, and advance only that vector's index.
+- When one vector runs out, the other still has elements. Do not forget to copy the rest.
+--- explain.vi
+Mỗi bước đưa đúng một phần tử vào kết quả nên tổng là O(n + m). Đây chính là bước trộn của merge sort.
+
+Dùng `<=` chứ không phải `<` để khi bằng nhau thì lấy của `a` trước, giữ tính **ổn định**. Interviewer hay hỏi điểm này.
+--- explain.en
+Every step puts exactly one element in the result, so the total is O(n + m). This is the merge step of merge sort.
+
+Using `<=` rather than `<` takes from `a` first when values are equal, which keeps the merge **stable**. Interviewers like to ask about this.
+
+=== sc-build-vector
+level: 5
+time: 30
+title.vi: Tự viết IntVector
+title.en: Write your own IntVector
+--- desc.vi
+Viết class `IntVector` giống `std::vector<int>` thu gọn, quản lý bộ nhớ bằng `new[]` và `delete[]`:
+
+- `push_back(int)`: khi đầy thì tăng capacity gấp đôi, lần đầu là 1
+- `size()`, `capacity()`, `operator[]` (cả bản const)
+- destructor, copy constructor, copy assignment (chịu được tự gán)
+
+Đây là bài kinh điển để kiểm tra bộ nhớ, Rule of 3 và khấu hao cùng lúc.
+--- desc.en
+Write a class `IntVector`, a small version of `std::vector<int>` that manages memory with `new[]` and `delete[]`:
+
+- `push_back(int)`: doubles the capacity when full, starting at 1
+- `size()`, `capacity()`, `operator[]` (including a const version)
+- destructor, copy constructor, copy assignment (safe for self-assignment)
+
+This classic exercise tests memory, the rule of three and amortization all at once.
+--- starter
+#include <cstddef>
+#include <iostream>
+
+class IntVector {
+public:
+    IntVector() = default;
+    // viết ở đây / write here
+
+    void push_back(int value) {}
+    std::size_t size() const { return size_; }
+    std::size_t capacity() const { return cap_; }
+    int& operator[](std::size_t i) { return data_[i]; }
+    const int& operator[](std::size_t i) const { return data_[i]; }
+
+private:
+    int* data_ = nullptr;
+    std::size_t size_ = 0;
+    std::size_t cap_ = 0;
+};
+
+int main() {
+    IntVector v;
+    for (int i = 0; i < 5; ++i) v.push_back(i);
+    std::cout << v.size() << " " << v.capacity() << "\n";   // 5 8
+}
+--- solution
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <utility>
+
+class IntVector {
+public:
+    IntVector() = default;
+    ~IntVector() { delete[] data_; }
+    IntVector(const IntVector& o)
+        : data_(o.cap_ ? new int[o.cap_] : nullptr), size_(o.size_), cap_(o.cap_) {
+        std::copy(o.data_, o.data_ + o.size_, data_);
+    }
+    IntVector& operator=(IntVector o) {
+        std::swap(data_, o.data_);
+        std::swap(size_, o.size_);
+        std::swap(cap_, o.cap_);
+        return *this;
+    }
+
+    void push_back(int value) {
+        if (size_ == cap_) {
+            std::size_t newCap = cap_ ? cap_ * 2 : 1;
+            int* bigger = new int[newCap];
+            std::copy(data_, data_ + size_, bigger);
+            delete[] data_;
+            data_ = bigger;
+            cap_ = newCap;
+        }
+        data_[size_++] = value;
+    }
+    std::size_t size() const { return size_; }
+    std::size_t capacity() const { return cap_; }
+    int& operator[](std::size_t i) { return data_[i]; }
+    const int& operator[](std::size_t i) const { return data_[i]; }
+
+private:
+    int* data_ = nullptr;
+    std::size_t size_ = 0;
+    std::size_t cap_ = 0;
+};
+
+int main() {
+    IntVector v;
+    for (int i = 0; i < 5; ++i) v.push_back(i);
+    std::cout << v.size() << " " << v.capacity() << "\n";   // 5 8
+}
+--- wrong
+#include <algorithm>
+#include <cstddef>
+class IntVector {
+public:
+    IntVector() = default;
+    ~IntVector() { delete[] data_; }
+    void push_back(int value) {
+        if (size_ == cap_) {
+            std::size_t newCap = cap_ ? cap_ * 2 : 1;
+            int* bigger = new int[newCap];
+            std::copy(data_, data_ + size_, bigger);
+            delete[] data_;
+            data_ = bigger;
+            cap_ = newCap;
+        }
+        data_[size_++] = value;
+    }
+    std::size_t size() const { return size_; }
+    std::size_t capacity() const { return cap_; }
+    int& operator[](std::size_t i) { return data_[i]; }
+    const int& operator[](std::size_t i) const { return data_[i]; }
+private:
+    int* data_ = nullptr;
+    std::size_t size_ = 0;
+    std::size_t cap_ = 0;
+};
+--- tests
+TEST("push_back và đọc lại|push_back and read back") { IntVector v; for (int i = 0; i < 100; ++i) v.push_back(i * i); CHECK_EQ(v.size(), 100u); if (v.size() < 100) return; CHECK_EQ(v[0], 0); CHECK_EQ(v[99], 9801); }
+TEST("Capacity tăng gấp đôi|Capacity doubles") { IntVector v; std::vector<int> caps; for (int i = 0; i < 5; ++i) { v.push_back(i); caps.push_back((int)v.capacity()); } CHECK_EQ(caps, (std::vector<int>{1, 2, 4, 4, 8})); }
+TEST("Bản copy độc lập|The copy is independent") { IntVector a; a.push_back(1); a.push_back(2); CHECK_EQ(a.size(), 2u); if (a.size() < 2) return; IntVector b = a; b[0] = 50; b.push_back(3); CHECK_EQ(a[0], 1); CHECK_EQ(a.size(), 2u); CHECK_EQ(b[0], 50); }
+HIDDEN("Phép gán và tự gán|Assignment and self-assignment") { IntVector a, b; a.push_back(7); b.push_back(1); b.push_back(2); b = a; CHECK_EQ(b.size(), 1u); if (b.size() < 1) return; CHECK_EQ(b[0], 7); const IntVector& r = a; a = r; CHECK_EQ(a[0], 7); }
+HIDDEN("Copy vector rỗng|Copying an empty vector") { IntVector a; IntVector b = a; b.push_back(4); CHECK_EQ(b.size(), 1u); CHECK_EQ(a.size(), 0u); }
+--- hints.vi
+- `push_back` khi đầy: cấp khối mới, chép phần tử cũ sang, `delete[]` khối cũ, rồi mới đổi con trỏ và capacity.
+- Không viết copy constructor thì hai object cùng giữ một con trỏ và cùng `delete[]` nó: double free.
+- Copy assignment ngắn gọn nhất là copy-and-swap: nhận tham số **theo giá trị** rồi `std::swap` từng thành viên.
+--- hints.en
+- When full, `push_back` allocates a new block, copies the old elements, calls `delete[]` on the old block, and only then updates the pointer and capacity.
+- Without a copy constructor, two objects hold the same pointer and both `delete[]` it: a double free.
+- The shortest copy assignment is copy-and-swap: take the parameter **by value** and `std::swap` each member.
+--- explain.vi
+- **Rule of 3:** class tự quản lý tài nguyên thì cần đủ destructor, copy constructor và copy assignment.
+- **Copy-and-swap:** tham số `o` là bản copy. Tráo ruột với nó, và khi `o` hết đời thì nó dọn dữ liệu cũ. Tự gán vẫn đúng, và nếu `new` ném lỗi thì object chưa bị đổi gì.
+- Cấp khối mới **trước** khi xóa khối cũ, để nếu cấp phát thất bại thì dữ liệu còn nguyên.
+
+**Interviewer hay hỏi tiếp:** thêm move constructor. Chỉ cần lấy con trỏ của `o`, đặt `o` về rỗng, và nhớ ghi `noexcept`.
+--- explain.en
+- **Rule of three:** a class that manages a resource needs a destructor, a copy constructor and a copy assignment.
+- **Copy-and-swap:** the parameter `o` is a copy. Swap contents with it, and when `o` dies it cleans up the old data. Self-assignment still works, and if `new` throws, the object has not changed.
+- Allocate the new block **before** deleting the old one, so the data survives a failed allocation.
+
+**A likely follow-up:** add a move constructor. Take the pointer from `o`, leave `o` empty, and remember `noexcept`.

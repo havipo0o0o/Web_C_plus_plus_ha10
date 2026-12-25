@@ -1,0 +1,338 @@
+=== mh-predict-bracket
+level: 1
+time: 5
+title.vi: Map to lên từ lúc nào?
+title.en: When did the map grow?
+--- desc.vi
+Viết ra những gì chương trình in. Đếm kỹ số phần tử sau mỗi thao tác.
+--- desc.en
+Write down what the program prints. Count the elements carefully after each operation.
+--- code
+#include <iostream>
+#include <map>
+#include <string>
+
+int main() {
+    std::map<std::string, int> m;
+    m["b"] = 2;
+    m.insert({"b", 9});
+    std::cout << m["b"] << " " << m.size() << "\n";
+    std::cout << m["a"] << " " << m.size() << "\n";
+    ++m["c"];
+    if (m.find("d") == m.end()) std::cout << "no d\n";
+    for (const auto& [k, v] : m) std::cout << k << v << " ";
+    std::cout << "\n";
+}
+--- expected
+2 1
+0 2
+no d
+a0 b2 c1
+--- hints.vi
+- `insert` không ghi đè khi khóa đã có.
+- `m["a"]` với khóa chưa có sẽ thêm phần tử có giá trị 0.
+- `map` duyệt theo thứ tự khóa, không theo thứ tự thêm vào.
+--- hints.en
+- `insert` does not overwrite an existing key.
+- `m["a"]` on a missing key inserts an element with value 0.
+- A `map` iterates in key order, not insertion order.
+--- explain.vi
+- `insert({"b", 9})` không làm gì vì đã có `b`, nên in `2 1`.
+- `m["a"]` thêm `a` bằng 0. Từ C++17, các vế của `<<` được tính từ trái sang phải, nên `size()` đã là 2.
+- `++m["c"]` thêm `c` bằng 0 rồi tăng lên 1. `find` không thêm gì.
+--- explain.en
+- `insert({"b", 9})` does nothing because `b` exists, so it prints `2 1`.
+- `m["a"]` inserts `a` with 0. Since C++17 the operands of `<<` are evaluated left to right, so `size()` is already 2.
+- `++m["c"]` inserts `c` with 0 and increments it to 1. `find` inserts nothing.
+
+=== mh-write-wordcount
+level: 4
+time: 12
+title.vi: Từ xuất hiện nhiều nhất
+title.en: The most frequent word
+--- desc.vi
+Viết `topWord(text)` trả về từ xuất hiện nhiều nhất trong chuỗi. Các từ cách nhau bằng một hoặc nhiều khoảng trắng.
+
+Nếu nhiều từ có cùng số lần, trả về từ đứng trước theo thứ tự từ điển. Chuỗi không có từ nào thì trả về chuỗi rỗng.
+--- desc.en
+Write `topWord(text)`, which returns the word that appears most often. Words are separated by one or more spaces.
+
+If several words tie, return the one that comes first alphabetically. If there are no words, return an empty string.
+--- starter
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+
+std::string topWord(const std::string& text) {
+    // viết ở đây / write here
+    return "";
+}
+
+int main() {
+    std::cout << topWord("b a b c a b") << "\n";   // b
+}
+--- solution
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+
+std::string topWord(const std::string& text) {
+    std::map<std::string, int> count;
+    std::istringstream in(text);
+    for (std::string w; in >> w;) ++count[w];
+
+    std::string best;
+    int most = 0;
+    for (const auto& [word, n] : count) {
+        if (n > most) {
+            most = n;
+            best = word;
+        }
+    }
+    return best;
+}
+
+int main() {
+    std::cout << topWord("b a b c a b") << "\n";   // b
+}
+--- wrong
+#include <map>
+#include <sstream>
+#include <string>
+std::string topWord(const std::string& text) {
+    std::map<std::string, int> count;
+    std::istringstream in(text);
+    for (std::string w; in >> w;) ++count[w];
+    std::string best;
+    int most = 0;
+    for (const auto& [word, n] : count)
+        if (n >= most) { most = n; best = word; }
+    return best;
+}
+--- tests
+TEST("Có một từ nhiều nhất|One clear winner") { CHECK_EQ(topWord("b a b c a b"), "b"); }
+TEST("Bằng nhau thì lấy từ đứng trước|Ties go to the first alphabetically") { CHECK_EQ(topWord("pear apple pear apple fig"), "apple"); }
+HIDDEN("Chuỗi rỗng và toàn khoảng trắng|Empty and blank strings") { CHECK_EQ(topWord(""), ""); CHECK_EQ(topWord("   "), ""); }
+HIDDEN("Nhiều khoảng trắng liền nhau|Several spaces in a row") { CHECK_EQ(topWord("  x   y  x "), "x"); }
+--- hints.vi
+- `std::istringstream in(text); std::string w; while (in >> w)` đọc từng từ và tự bỏ khoảng trắng thừa.
+- `++count[w];` là đủ để đếm, vì giá trị mới bắt đầu bằng 0.
+- Dùng `std::map` thì duyệt đã theo thứ tự từ điển. Chỉ cập nhật khi **lớn hơn hẳn** sẽ giữ được từ đứng trước.
+--- hints.en
+- `std::istringstream in(text); std::string w; while (in >> w)` reads word by word and skips extra spaces.
+- `++count[w];` is all you need for counting, because new values start at 0.
+- With `std::map` the iteration is already alphabetical. Updating only when **strictly greater** keeps the earlier word.
+--- explain.vi
+Dùng `map` để có sẵn thứ tự, nên phần xử lý bằng nhau chỉ là chọn `>` thay vì `>=`.
+
+Với n từ, k từ khác nhau: O(n log k). Đổi sang `unordered_map` thì đếm nhanh hơn, nhưng phải tự so từ khi bằng nhau: `n > most || (n == most && word < best)`.
+--- explain.en
+Using a `map` gives you the order for free, so handling ties is just a matter of choosing `>` over `>=`.
+
+With n words and k distinct ones it is O(n log k). An `unordered_map` counts faster, but then you must compare words on ties yourself: `n > most || (n == most && word < best)`.
+
+=== mh-fix-hash
+level: 3
+time: 10
+title.vi: Thêm rồi mà tìm không thấy
+title.en: Inserted but not found
+--- desc.vi
+Khóa `Name` so sánh không phân biệt hoa thường: `"An"` và `"AN"` là cùng một người. Nhưng tra `"AN"` sau khi thêm `"An"` lại không thấy.
+
+Tìm ra quy tắc bị vi phạm và sửa `NameHash`. Giữ nguyên `operator==`.
+--- desc.en
+The key `Name` compares case-insensitively: `"An"` and `"AN"` are the same person. But looking up `"AN"` after inserting `"An"` finds nothing.
+
+Find the rule being broken and fix `NameHash`. Keep `operator==` as it is.
+--- starter
+#include <cctype>
+#include <iostream>
+#include <string>
+#include <unordered_map>
+
+std::string lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+struct Name {
+    std::string text;
+    bool operator==(const Name& o) const { return lower(text) == lower(o.text); }
+};
+
+struct NameHash {
+    std::size_t operator()(const Name& n) const {
+        return std::hash<std::string>{}(n.text);
+    }
+};
+
+int main() {
+    std::unordered_map<Name, int, NameHash> age;
+    age[{"An"}] = 20;
+    std::cout << age.count({"AN"}) << "\n";   // phải là 1 / should be 1
+}
+--- solution
+#include <cctype>
+#include <iostream>
+#include <string>
+#include <unordered_map>
+
+std::string lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+struct Name {
+    std::string text;
+    bool operator==(const Name& o) const { return lower(text) == lower(o.text); }
+};
+
+struct NameHash {
+    std::size_t operator()(const Name& n) const {
+        return std::hash<std::string>{}(lower(n.text));
+    }
+};
+
+int main() {
+    std::unordered_map<Name, int, NameHash> age;
+    age[{"An"}] = 20;
+    std::cout << age.count({"AN"}) << "\n";   // phải là 1 / should be 1
+}
+--- wrong
+#include <cctype>
+#include <string>
+#include <unordered_map>
+std::string lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+struct Name {
+    std::string text;
+    bool operator==(const Name& o) const { return lower(text) == lower(o.text); }
+};
+struct NameHash {
+    std::size_t operator()(const Name&) const { return 1; }
+};
+--- tests
+#include <set>
+TEST("Bằng nhau thì hash bằng nhau|Equal keys have equal hashes") { NameHash h; CHECK_EQ(h({"An"}), h({"AN"})); CHECK_EQ(h({"binh"}), h({"BiNh"})); }
+TEST("Tìm không phân biệt hoa thường|Case-insensitive lookup") { std::unordered_map<Name, int, NameHash> m; m[{"An"}] = 20; CHECK_EQ(m.count({"AN"}), 1u); m[{"aN"}] = 21; CHECK_EQ(m.size(), 1u); }
+HIDDEN("Hash phải phân tán, không được là hằng số|The hash must spread, not be constant") { NameHash h; std::set<std::size_t> s; for (int i = 0; i < 100; ++i) s.insert(h({"name" + std::to_string(i)})); CHECK(s.size() > 90); }
+--- hints.vi
+- `unordered_map` tính hash trước để chọn bucket, sau đó mới dùng `==` trong bucket đó.
+- `"An"` và `"AN"` bằng nhau theo `==`, nhưng hash hiện tại của chúng khác nhau nên rơi vào hai bucket.
+- Băm trên đúng dạng mà `==` dùng để so sánh: chuỗi đã đổi sang chữ thường.
+--- hints.en
+- `unordered_map` computes the hash first to choose a bucket, and only then uses `==` inside that bucket.
+- `"An"` and `"AN"` are equal according to `==`, but their hashes currently differ, so they land in two buckets.
+- Hash the same form that `==` compares: the lowercased string.
+--- explain.vi
+Quy tắc: nếu `a == b` thì `hash(a) == hash(b)`. Chiều ngược lại không cần, vì đụng độ được phép.
+
+Trả về hằng số cũng đúng quy tắc nhưng dồn mọi khóa vào một bucket, làm mỗi lần tra thành O(n).
+--- explain.en
+The rule: if `a == b`, then `hash(a) == hash(b)`. The reverse is not needed, since collisions are allowed.
+
+Returning a constant also obeys the rule, but it puts every key in one bucket and makes each lookup O(n).
+
+=== mh-write-group-anagrams
+level: 4
+time: 18
+title.vi: Gom nhóm từ đảo chữ
+title.en: Group anagrams
+--- desc.vi
+Hai từ là *anagram* nếu gồm đúng những chữ cái như nhau, ví dụ `"eat"` và `"tea"`.
+
+Viết `groupAnagrams(words)` trả về các nhóm. Trong mỗi nhóm giữ thứ tự xuất hiện ban đầu; các nhóm xếp theo từ đầu tiên xuất hiện.
+
+`{"eat", "tan", "tea", "nat", "bat"}` cho `{{"eat", "tea"}, {"tan", "nat"}, {"bat"}}`.
+--- desc.en
+Two words are *anagrams* if they use exactly the same letters, such as `"eat"` and `"tea"`.
+
+Write `groupAnagrams(words)`, which returns the groups. Keep the original order inside each group, and order the groups by their first word's appearance.
+
+`{"eat", "tan", "tea", "nat", "bat"}` gives `{{"eat", "tea"}, {"tan", "nat"}, {"bat"}}`.
+--- starter
+#include <iostream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+std::vector<std::vector<std::string>> groupAnagrams(const std::vector<std::string>& words) {
+    // viết ở đây / write here
+    return {};
+}
+
+int main() {
+    for (const auto& g : groupAnagrams({"eat", "tan", "tea", "nat", "bat"})) {
+        for (const auto& w : g) std::cout << w << " ";
+        std::cout << "\n";
+    }
+}
+--- solution
+#include <algorithm>
+#include <iostream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+std::vector<std::vector<std::string>> groupAnagrams(const std::vector<std::string>& words) {
+    std::vector<std::vector<std::string>> groups;
+    std::unordered_map<std::string, std::size_t> where;
+    for (const std::string& w : words) {
+        std::string key = w;
+        std::sort(key.begin(), key.end());
+        auto [it, isNew] = where.try_emplace(key, groups.size());
+        if (isNew) groups.emplace_back();
+        groups[it->second].push_back(w);
+    }
+    return groups;
+}
+
+int main() {
+    for (const auto& g : groupAnagrams({"eat", "tan", "tea", "nat", "bat"})) {
+        for (const auto& w : g) std::cout << w << " ";
+        std::cout << "\n";
+    }
+}
+--- wrong
+#include <algorithm>
+#include <map>
+#include <string>
+#include <vector>
+std::vector<std::vector<std::string>> groupAnagrams(const std::vector<std::string>& words) {
+    std::map<int, std::vector<std::string>> m;
+    for (const auto& w : words) { int s = 0; for (char c : w) s += c; m[s].push_back(w); }
+    std::vector<std::vector<std::string>> out;
+    for (auto& [k, v] : m) out.push_back(v);
+    return out;
+}
+--- tests
+using G = std::vector<std::vector<std::string>>;
+TEST("Ví dụ trong đề|The example") { CHECK_EQ(groupAnagrams({"eat", "tan", "tea", "nat", "bat"}), (G{{"eat", "tea"}, {"tan", "nat"}, {"bat"}})); }
+TEST("Từ lặp lại|Repeated words") { CHECK_EQ(groupAnagrams({"ab", "ba", "ab"}), (G{{"ab", "ba", "ab"}})); }
+HIDDEN("Rỗng|Empty input") { CHECK_EQ(groupAnagrams({}).size(), 0u); CHECK_EQ(groupAnagrams({""}), (G{{""}})); }
+HIDDEN("Cùng tổng mã chữ nhưng khác chữ|Same letter sum, different letters") { CHECK_EQ(groupAnagrams({"ad", "bc"}), (G{{"ad"}, {"bc"}})); }
+HIDDEN("Khác số lần lặp chữ|Different letter counts") { CHECK_EQ(groupAnagrams({"aab", "abb"}), (G{{"aab"}, {"abb"}})); }
+--- hints.vi
+- Tìm một "chữ ký" giống nhau cho mọi anagram. Sắp xếp các chữ cái: `"eat"` và `"tea"` đều thành `"aet"`.
+- Dùng `unordered_map` từ chữ ký tới **vị trí nhóm** trong kết quả, để giữ thứ tự xuất hiện.
+- Khi chữ ký mới, thêm một nhóm rỗng rồi mới `push_back` từ vào.
+--- hints.en
+- Find a "signature" that all anagrams share. Sort the letters: `"eat"` and `"tea"` both become `"aet"`.
+- Use an `unordered_map` from the signature to the **index of the group** in the result, which keeps the order of appearance.
+- For a new signature, add an empty group before you `push_back` the word.
+--- explain.vi
+Với n từ dài tối đa k: O(n · k log k) vì phải sắp từng từ.
+
+**Interviewer hay hỏi tiếp:** làm nhanh hơn được không? Nếu chỉ có 26 chữ cái thường, đếm số lần mỗi chữ rồi dùng mảng 26 số làm chữ ký: O(n · k).
+
+Cộng mã các chữ cái làm chữ ký là sai, vì `"ad"` và `"bc"` có cùng tổng.
+--- explain.en
+With n words of at most k letters it is O(n · k log k), because each word is sorted.
+
+**A likely follow-up:** can you do better? If there are only 26 lowercase letters, count each letter and use the 26 counts as the signature: O(n · k).
+
+Adding up the letter codes does not work as a signature, because `"ad"` and `"bc"` have the same sum.

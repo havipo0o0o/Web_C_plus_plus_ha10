@@ -1,0 +1,205 @@
+=== ia-predict-remove
+level: 1
+time: 5
+title.vi: remove và unique để lại gì?
+title.en: What do remove and unique leave behind?
+--- desc.vi
+Viết ra những gì chương trình in. Chú ý khi nào kích thước thật sự thay đổi.
+--- desc.en
+Write down what the program prints. Watch when the size really changes.
+--- code
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v{4, 1, 4, 2, 2, 4};
+    auto it = std::remove(v.begin(), v.end(), 4);
+    std::cout << v.size() << " " << it - v.begin() << "\n";
+    v.erase(it, v.end());
+    v.push_back(1);
+    v.erase(std::unique(v.begin(), v.end()), v.end());
+    for (int x : v) std::cout << x << " ";
+    std::cout << "\n";
+    std::sort(v.begin(), v.end());
+    std::cout << std::upper_bound(v.begin(), v.end(), 1) - v.begin() << "\n";
+}
+--- expected
+6 3
+1 2 1
+2
+--- hints.vi
+- `remove` không đổi kích thước, chỉ trả về vị trí kết thúc mới.
+- `unique` chỉ bỏ các phần tử trùng **đứng liền nhau**.
+- Sau khi sắp, `v` là `1 1 2`. `upper_bound(1)` là vị trí đầu tiên lớn hơn 1.
+--- hints.en
+- `remove` does not change the size; it only returns the new end.
+- `unique` only drops duplicates that are **next to each other**.
+- After sorting, `v` is `1 1 2`. `upper_bound(1)` is the first position greater than 1.
+--- explain.vi
+- Sau `remove`: 6 phần tử, 3 phần tử được giữ là `1 2 2`.
+- Cắt đuôi rồi thêm 1: `1 2 2 1`. `unique` cho `1 2 1`; hai số 1 không liền nhau nên còn cả hai.
+- Muốn bỏ hết phần tử trùng thì phải `sort` trước.
+--- explain.en
+- After `remove`: still 6 elements, of which 3 are kept, `1 2 2`.
+- Cut the tail and add 1: `1 2 2 1`. `unique` gives `1 2 1`; the two 1s are not adjacent, so both stay.
+- To drop every duplicate, `sort` first.
+
+=== ia-fix-erase
+level: 3
+time: 8
+title.vi: Xóa thiếu phần tử
+title.en: Some elements survive
+--- desc.vi
+`removeNegatives` phải bỏ mọi số âm khỏi vector nhưng đang bỏ sót, có khi còn đọc ra ngoài mảng. Sửa hàm, chỉ duyệt vector **một lượt** và giữ nguyên thứ tự.
+--- desc.en
+`removeNegatives` should drop every negative number, but it misses some and may even read out of bounds. Fix it, going over the vector in **a single pass** and keeping the order.
+--- starter
+#include <iostream>
+#include <vector>
+
+void removeNegatives(std::vector<int>& v) {
+    for (auto it = v.begin(); it != v.end(); ++it)
+        if (*it < 0) v.erase(it);
+}
+
+int main() {
+    std::vector<int> v{1, -2, -3, 4};
+    removeNegatives(v);
+    for (int x : v) std::cout << x << " ";   // 1 4
+    std::cout << "\n";
+}
+--- solution
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+void removeNegatives(std::vector<int>& v) {
+    v.erase(std::remove_if(v.begin(), v.end(), [](int x) { return x < 0; }), v.end());
+}
+
+int main() {
+    std::vector<int> v{1, -2, -3, 4};
+    removeNegatives(v);
+    for (int x : v) std::cout << x << " ";   // 1 4
+    std::cout << "\n";
+}
+--- wrong
+#include <algorithm>
+#include <vector>
+void removeNegatives(std::vector<int>& v) {
+    (void)std::remove_if(v.begin(), v.end(), [](int x) { return x < 0; });
+}
+--- tests
+using V = std::vector<int>;
+TEST("Hai số âm liền nhau|Two negatives in a row") { V v{1, -2, -3, 4}; removeNegatives(v); CHECK_EQ(v, (V{1, 4})); }
+TEST("Số âm ở cuối|A negative at the end") { V v{5, -1}; removeNegatives(v); CHECK_EQ(v, (V{5})); }
+HIDDEN("Toàn số âm và rỗng|All negative, and empty") { V v{-1, -2, -3}; removeNegatives(v); CHECK_EQ(v.size(), 0u); removeNegatives(v); CHECK_EQ(v.size(), 0u); }
+HIDDEN("Dữ liệu lớn vẫn nhanh|Large input stays fast") { V v(2000000); for (int i = 0; i < 2000000; ++i) v[i] = i % 2 ? -1 : i; removeNegatives(v); CHECK_EQ(v.size(), 1000000u); }
+--- hints.vi
+- Sau `v.erase(it)`, phần tử kế tiếp đã dồn vào đúng chỗ của `it`. `++it` bỏ qua nó.
+- `it = v.erase(it)` sửa được lỗi, nhưng xóa từng phần tử vẫn là O(n²).
+- `std::remove_if` dồn các phần tử giữ lại trong một lượt, rồi `erase` cắt đuôi. Hoặc dùng `std::erase_if` của C++20.
+--- hints.en
+- After `v.erase(it)`, the next element has moved into `it`'s place. `++it` skips it.
+- `it = v.erase(it)` fixes the bug, but erasing one at a time is still O(n²).
+- `std::remove_if` moves the elements to keep in one pass, then `erase` cuts the tail. Or use C++20's `std::erase_if`.
+--- explain.vi
+Cách một lượt là O(n): mỗi phần tử giữ lại được dời đúng một lần.
+
+C++20: `std::erase_if(v, [](int x) { return x < 0; });` làm đúng việc này.
+
+Nếu được yêu cầu tự viết, dùng hai chỉ số: `write` là chỗ ghi tiếp theo, `read` đi hết mảng, rồi `v.resize(write)`.
+--- explain.en
+The single-pass version is O(n): each kept element moves exactly once.
+
+In C++20, `std::erase_if(v, [](int x) { return x < 0; });` does exactly this.
+
+If asked to write it by hand, use two indexes: `write` is the next slot to fill, `read` goes over the array, then `v.resize(write)`.
+
+=== ia-write-sort-people
+level: 4
+time: 10
+title.vi: Sắp xếp theo nhiều tiêu chí
+title.en: Sort by several fields
+--- desc.vi
+Viết `rank(people)` sắp danh sách theo điểm **giảm dần**. Trùng điểm thì theo tuổi **tăng dần**. Trùng cả hai thì giữ thứ tự ban đầu.
+--- desc.en
+Write `rank(people)`, which sorts the list by score **descending**. On equal scores, sort by age **ascending**. If both are equal, keep the original order.
+--- starter
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Person {
+    std::string name;
+    int score;
+    int age;
+};
+
+void rank(std::vector<Person>& people) {
+    // viết ở đây / write here
+}
+
+int main() {
+    std::vector<Person> p{{"An", 8, 30}, {"Binh", 9, 25}, {"Chi", 8, 22}};
+    rank(p);
+    for (const auto& x : p) std::cout << x.name << " ";   // Binh Chi An
+    std::cout << "\n";
+}
+--- solution
+#include <algorithm>
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Person {
+    std::string name;
+    int score;
+    int age;
+};
+
+void rank(std::vector<Person>& people) {
+    std::stable_sort(people.begin(), people.end(), [](const Person& a, const Person& b) {
+        if (a.score != b.score) return a.score > b.score;
+        return a.age < b.age;
+    });
+}
+
+int main() {
+    std::vector<Person> p{{"An", 8, 30}, {"Binh", 9, 25}, {"Chi", 8, 22}};
+    rank(p);
+    for (const auto& x : p) std::cout << x.name << " ";   // Binh Chi An
+    std::cout << "\n";
+}
+--- wrong
+#include <algorithm>
+#include <string>
+#include <vector>
+struct Person { std::string name; int score; int age; };
+void rank(std::vector<Person>& people) {
+    std::stable_sort(people.begin(), people.end(), [](const Person& a, const Person& b) {
+        return a.score > b.score || a.age < b.age;
+    });
+}
+--- tests
+static std::string names(const std::vector<Person>& p) { std::string s; for (auto& x : p) s += x.name + " "; return s; }
+TEST("Điểm giảm, tuổi tăng|Score down, age up") { std::vector<Person> p{{"An", 8, 30}, {"Binh", 9, 25}, {"Chi", 8, 22}}; ::rank(p); CHECK_EQ(names(p), "Binh Chi An "); }
+TEST("Người trẻ điểm thấp không được lên trước|A young low scorer stays behind") { std::vector<Person> p{{"A", 5, 10}, {"B", 9, 50}, {"C", 7, 30}}; ::rank(p); CHECK_EQ(names(p), "B C A "); }
+HIDDEN("Trùng hết thì giữ thứ tự|Full ties keep the order") { std::vector<Person> p; for (int i = 0; i < 100; ++i) p.push_back({std::to_string(i), 5, 20}); std::string want = names(p); ::rank(p); CHECK_EQ(names(p), want); }
+--- hints.vi
+- Cần giữ thứ tự ban đầu khi bằng nhau, nên dùng `std::stable_sort`, không phải `std::sort`.
+- Trong hàm so sánh, xét điểm trước. Chỉ khi điểm bằng nhau mới xét tuổi.
+- Giảm dần thì dùng `>`, tăng dần dùng `<`. Không dùng `>=` hay `<=`.
+--- hints.en
+- Equal elements must keep their order, so use `std::stable_sort`, not `std::sort`.
+- In the comparator, look at the score first. Only compare ages when the scores are equal.
+- Use `>` for descending and `<` for ascending. Never `>=` or `<=`.
+--- explain.vi
+Lỗi rất hay gặp là `a.score > b.score || a.age < b.age`: người điểm thấp hơn nhưng trẻ hơn cũng được coi là đứng trước. Nó còn vi phạm strict weak ordering, vì cả `comp(a, b)` và `comp(b, a)` có thể cùng đúng.
+
+Cách viết gọn: `std::tie(b.score, a.age) < std::tie(a.score, b.age)`.
+--- explain.en
+A very common bug is `a.score > b.score || a.age < b.age`: someone younger with a lower score also counts as coming first. It breaks strict weak ordering too, because `comp(a, b)` and `comp(b, a)` can both be true.
+
+A compact form: `std::tie(b.score, a.age) < std::tie(a.score, b.age)`.

@@ -165,25 +165,72 @@
      "id": "sequence-containers",
      "vi": "vector, array, deque, list",
      "en": "vector, array, deque, list",
-     "tags": "reserve capacity"
+     "tags": "reserve capacity",
+     "ready": true
     },
     {
      "id": "maps-hash",
      "vi": "map và unordered_map",
      "en": "map and unordered_map",
-     "tags": "set hash red black tree rehash"
+     "tags": "set hash red black tree rehash",
+     "ready": true
     },
     {
      "id": "strings-views",
      "vi": "string, string_view, span",
      "en": "string, string_view, span",
-     "tags": "sso"
+     "tags": "sso",
+     "ready": true
     },
     {
      "id": "iterators-algorithms",
      "vi": "Iterator và thuật toán",
      "en": "Iterators and algorithms",
-     "tags": "invalidation erase remove sort"
+     "tags": "invalidation erase remove sort",
+     "ready": true
+    }
+   ]
+  },
+  {
+   "color": "algo",
+   "vi": "Thuật toán",
+   "en": "Algorithms",
+   "topics": [
+    {
+     "id": "big-o",
+     "vi": "Big-O và phân tích độ phức tạp",
+     "en": "Big-O and complexity analysis",
+     "tags": "time space amortized algorithm thuật toán"
+    },
+    {
+     "id": "arrays-two-pointers",
+     "vi": "Mảng và chuỗi: hai con trỏ, cửa sổ trượt",
+     "en": "Arrays and strings: two pointers, sliding window",
+     "tags": "two sum kadane substring prefix sum"
+    },
+    {
+     "id": "sorting-searching",
+     "vi": "Sắp xếp và tìm kiếm nhị phân",
+     "en": "Sorting and binary search",
+     "tags": "quicksort mergesort heapsort"
+    },
+    {
+     "id": "linked-stack-queue",
+     "vi": "Linked list, stack, queue",
+     "en": "Linked lists, stacks, queues",
+     "tags": "reverse cycle brackets lru danh sách liên kết"
+    },
+    {
+     "id": "trees-graphs",
+     "vi": "Cây, heap và đồ thị",
+     "en": "Trees, heaps and graphs",
+     "tags": "bst bfs dfs dijkstra priority_queue"
+    },
+    {
+     "id": "recursion-dp",
+     "vi": "Đệ quy và quy hoạch động",
+     "en": "Recursion and dynamic programming",
+     "tags": "memoization knapsack backtracking"
     }
    ]
   },
