@@ -1,19 +1,40 @@
 # Virtual, vtable và object slicing
 @hook Hàm `virtual` cho phép gọi qua con trỏ lớp cha mà chạy đúng code của lớp con. Compiler làm việc đó bằng một bảng địa chỉ hàm cho mỗi class và một con trỏ ẩn trong mỗi object.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-**Hàm ảo** (virtual function) là hàm thành viên được chọn theo **kiểu thật của object lúc chạy**, không theo kiểu của con trỏ lúc biên dịch. Đây là nền tảng của đa hình động (dynamic polymorphism).
+Bạn có `Shape* s` và gọi `s->draw()`. Lúc biên dịch, compiler chỉ biết `s` trỏ tới một loại `Shape` nào đó. Nó có thể là `Circle`, `Square`, hay một class mà năm sau mới có người viết. Vậy phải nhảy tới hàm `draw` nào?
 
-- **Static binding:** hàm thường. Compiler biết chính xác hàm nào nên sinh lệnh gọi thẳng.
-- **Dynamic binding:** hàm ảo gọi qua con trỏ hoặc tham chiếu. Địa chỉ hàm được tra lúc chạy.
+Compiler không trả lời được, nên nó để lại câu hỏi cho **lúc chạy**: mỗi object mang theo một tấm danh thiếp ghi "tôi là loại gì, hàm của tôi ở đâu". Từ khóa `virtual` bật cơ chế đó lên.
+
+```map
+Hàm ảo :: Chọn hàm theo object thật, không theo kiểu con trỏ.
+vtable và vptr :: Cách máy tìm ra hàm đúng lúc chạy.
+override và final :: Nhờ compiler kiểm tra giúp.
+Destructor ảo :: Vì sao lớp cha đa hình phải có.
+Hàm thuần ảo và lớp trừu tượng :: Khai báo mà không có cách làm.
+Object slicing :: Copy nhầm làm mất phần lớp con.
+```
+
+Ba phần đầu là cơ chế. Ba phần sau là những chỗ dùng sai hay gặp nhất, cũng là những câu phỏng vấn hỏi nhiều nhất.
+
+## 1. Hàm ảo
+
+### Là gì
+
+**Hàm ảo** (virtual function) là hàm thành viên được chọn theo **kiểu thật của object lúc chạy**, không theo kiểu của con trỏ lúc biên dịch. Hai cách chọn có tên riêng:
+
+- **Static binding**: hàm thường. Compiler nhìn kiểu con trỏ và chọn ngay lúc biên dịch.
+- **Dynamic binding**: hàm ảo gọi qua con trỏ hoặc tham chiếu. Chọn lúc chạy.
+
+### Cách dùng
 
 ```cpp run
 #include <iostream>
 
 struct Shape {
-    void kind() const { std::cout << "Shape\n"; }          // hàm thường
-    virtual void draw() const { std::cout << "Shape::draw\n"; }
+    void kind() const { std::cout << "Shape\n"; }                   // hàm thường
+    virtual void draw() const { std::cout << "Shape::draw\n"; }     // hàm ảo
     virtual ~Shape() = default;
 };
 struct Circle : Shape {
@@ -23,9 +44,9 @@ struct Circle : Shape {
 
 int main() {
     Circle c;
-    Shape* s = &c;
-    s->kind();   // chọn theo kiểu con trỏ: Shape
-    s->draw();   // chọn theo object thật: Circle
+    Shape* s = &c;      // kiểu con trỏ: Shape. Kiểu object thật: Circle
+    s->kind();          // chọn theo con trỏ
+    s->draw();          // chọn theo object
 }
 ```
 ```output
@@ -33,12 +54,71 @@ Shape
 Circle::draw
 ```
 
-### Bên dưới: vptr và vtable
+Cùng một con trỏ `s`, hai kết quả khác nhau. Dòng thứ nhất compiler quyết định, dòng thứ hai object quyết định.
 
-Chuẩn C++ chỉ quy định *kết quả*, không quy định cách làm. Trên thực tế GCC, Clang và MSVC đều dùng:
+### Khi nào dùng
 
-- **vtable:** một bảng cho mỗi **class** có hàm ảo, chứa địa chỉ các hàm ảo của class đó. Bảng được tạo lúc biên dịch và nằm trong vùng chỉ đọc.
-- **vptr:** một con trỏ ẩn trong mỗi **object**, thường ở đầu object, trỏ tới vtable của class. Constructor gán giá trị cho nó.
+Khi phải xử lý nhiều loại qua một kiểu chung, mà loại cụ thể tới lúc chạy mới biết: plugin, driver, đối tượng giả để test.
+
+Không cần khi kiểu đã biết lúc biên dịch (dùng template), hoặc khi tập kiểu nhỏ và cố định (dùng `std::variant`).
+
+### Lỗi hay gặp
+
+**Gọi hàm ảo trong constructor hoặc destructor.** Nhiều người đoán sai kết quả này:
+
+```cpp run
+#include <iostream>
+
+struct Base {
+    Base() { init(); }                       // gọi Base::init, không phải Derived::init
+    virtual void init() { std::cout << "Base::init\n"; }
+    virtual ~Base() = default;
+};
+struct Derived : Base {
+    void init() override { std::cout << "Derived::init\n"; }
+};
+
+int main() { Derived d; }
+```
+```output
+Base::init
+```
+
+Khi constructor của `Base` chạy, phần `Derived` **chưa được dựng**. Nếu `Derived::init` chạy lúc này, nó sẽ dùng những thành viên còn là rác. Vì vậy C++ coi object đang là một `Base`. Cách sửa: tạo xong object rồi mới gọi `init()`, thường gói trong một hàm tạo.
+
+**Hàm nào không thể là `virtual`?** Constructor (object chưa tồn tại thì chưa có gì để tra), hàm `static` (không có `this`), template hàm thành viên (không biết trước có bao nhiêu bản để xếp vào bảng), và hàm tự do.
+
+## 2. vtable và vptr
+
+### Là gì
+
+Chuẩn C++ chỉ quy định *kết quả*, không quy định cách làm. Trên thực tế, GCC, Clang và MSVC đều dùng cùng một cách:
+
+- **vtable** (bảng hàm ảo): mỗi **class** có hàm ảo có một bảng, chứa địa chỉ các hàm ảo của nó. Bảng được tạo lúc biên dịch và nằm trong vùng chỉ đọc.
+- **vptr** (con trỏ tới bảng): mỗi **object** có một con trỏ ẩn, thường ở ngay đầu, trỏ tới bảng của class mình. Constructor gán giá trị cho nó.
+
+### Cách dùng
+
+Không cần viết gì, nhưng nhìn thấy được qua kích thước:
+
+```cpp run
+#include <iostream>
+
+struct Plain   { int x; void f() {} };
+struct Virtual { int x; virtual void f() {} };
+struct Two     { int x; virtual void f() {} virtual void g() {} };
+
+int main() {
+    std::cout << sizeof(Plain) << " ";      // chỉ có int
+    std::cout << sizeof(Virtual) << " ";    // vptr 8 + int 4 + đệm 4
+    std::cout << sizeof(Two) << "\n";       // thêm hàm ảo: bảng dài ra, object không to thêm
+}
+```
+```output
+4 16 16
+```
+
+### Bên dưới
 
 ```diagram vtable-call
 1. Hai object `Circle` dùng chung một vtable. Mỗi object chỉ tốn thêm một con trỏ `vptr`.
@@ -59,66 +139,32 @@ double call(const Shape* s) {
 }
 ```
 
-### Tốn bao nhiêu?
+**Tốn bao nhiêu?**
 
-**Bộ nhớ:** thêm 8 byte mỗi object trên máy 64 bit, có thể kèm padding.
+- **Bộ nhớ**: 8 byte mỗi object, có thể kèm byte đệm.
+- **Thời gian**: hai lần đọc bộ nhớ và một lệnh nhảy gián tiếp. Khi mọi thứ có sẵn trong cache và CPU đoán đúng đích nhảy, chỉ thêm khoảng vài chu kỳ. Đoán sai hoặc cache miss thì mất hàng chục tới hàng trăm chu kỳ.
+- **Mất cơ hội tối ưu**: compiler khó **inline** hàm ảo. Với hàm rất nhỏ gọi trong vòng lặp nóng, đây mới là cái giá lớn nhất.
 
-```cpp run
-#include <iostream>
+Khi compiler biết chắc kiểu thật, nó gọi thẳng mà không tra bảng (**devirtualization**), ví dụ khi gọi trên chính object chứ không qua con trỏ.
 
-struct Plain   { int x; void f() {} };
-struct Virtual { int x; virtual void f() {} };
+### Lỗi hay gặp
 
-int main() {
-    std::cout << sizeof(Plain) << "\n";     // chỉ có int
-    std::cout << sizeof(Virtual) << "\n";   // vptr 8 + int 4 + padding 4
-}
-```
-```output
-4
-16
-```
+**`memset(this, 0, sizeof *this)` để xóa object.** Xóa luôn vptr, lời gọi hàm ảo sau đó là crash. Tương tự với `memcpy` hai object có hàm ảo.
 
-**Thời gian:** hai lần đọc bộ nhớ và một lệnh nhảy gián tiếp. Thường thì:
+**Thêm hàm ảo vào giữa class của một thư viện `.so`.** Thứ tự các ô trong bảng thay đổi. Chương trình cũ, chưa biên dịch lại, vẫn gọi "ô số 2" và nhảy vào hàm khác. Thêm hàm ảo mới ở **cuối** ít hại hơn, nhưng chỉ an toàn khi không ai kế thừa class đó.
 
-- vptr và vtable có sẵn trong cache, CPU đoán đúng đích nhảy, nên mỗi lời gọi chỉ thêm khoảng vài chu kỳ;
-- nếu cache miss hoặc đoán sai đích thì mất thêm hàng chục tới hàng trăm chu kỳ;
-- mất mát lớn nhất là compiler **khó inline**, nên bỏ lỡ các tối ưu tiếp theo. Điều này đáng kể với hàm nhỏ trong vòng lặp nóng.
+**Đa kế thừa.** Class kế thừa hai lớp cha có hàm ảo thì object có hai vptr. Đổi con trỏ sang lớp cha thứ hai làm **địa chỉ thay đổi**, compiler tự cộng độ lệch. Vì vậy đừng ép kiểu qua `void*` hay `reinterpret_cast`.
 
-Khi biết chắc kiểu thật, compiler gọi thẳng hàm mà không tra bảng (**devirtualization**). Từ khóa `final` giúp compiler biết điều đó.
+## 3. override và final
 
-## 2. Cách dùng và lưu ý
+### Là gì
 
-**Dùng khi** cần xử lý nhiều kiểu qua một giao diện chung và kiểu cụ thể chỉ biết lúc chạy: plugin, driver, đối tượng giả để test.
+- `override` ghi sau hàm lớp con, nghĩa là: "tôi **cố ý** ghi đè một hàm ảo của lớp cha". Nếu không có hàm nào khớp, compiler báo lỗi.
+- `final` nghĩa là "dừng ở đây": hàm này không ai được ghi đè nữa, hoặc class này không ai được kế thừa.
 
-**Không cần khi** kiểu đã biết lúc biên dịch (dùng template), hoặc tập kiểu cố định và nhỏ (cân nhắc `std::variant`).
+### Cách dùng
 
-**Bốn thói quen tốt**
-
-- Lớp cha đa hình phải có destructor `virtual`, hoặc destructor `protected` không virtual nếu không cho xóa qua lớp cha.
-- Luôn ghi `override` ở lớp con.
-- Truyền object đa hình bằng con trỏ hoặc tham chiếu, không truyền theo giá trị.
-- Không gọi hàm ảo trong constructor và destructor.
-
-### Lỗi 1: thiếu virtual destructor
-
-```cpp bad run asan expect=AddressSanitizer
-#include <string>
-
-struct Base { };                       // không có virtual ~Base()
-struct Derived : Base {
-    std::string name = std::string(100, 'x');
-};
-
-int main() {
-    Base* b = new Derived;
-    delete b;     // UB: destructor của Derived không được gọi
-}
-```
-
-Compiler chọn destructor theo kiểu con trỏ là `Base`, nên phần `name` không được dọn. Theo chuẩn, đây là **undefined behavior**, không chỉ là leak. Sửa bằng cách thêm `virtual ~Base() = default;`.
-
-### Lỗi 2: tưởng là override nhưng lại tạo hàm mới
+Đây là lỗi mà `override` sinh ra để chặn:
 
 ```cpp bad run
 #include <iostream>
@@ -128,7 +174,7 @@ struct Base {
     virtual ~Base() = default;
 };
 struct Derived : Base {
-    void log(int) { std::cout << "Derived\n"; }   // thiếu const: hàm khác
+    void log(int) { std::cout << "Derived\n"; }   // thiếu const: đây là một hàm khác
 };
 
 int main() {
@@ -141,15 +187,154 @@ int main() {
 Base
 ```
 
-Chữ ký khác nhau ở `const`, nên `Derived::log` không ghi đè hàm nào. Nếu viết `void log(int) override`, compiler báo lỗi ngay. Đó là lý do nên luôn ghi `override`.
+Nhìn lướt thì tưởng `Derived::log` đã ghi đè. Nhưng chữ ký khác nhau ở `const`, nên nó là một hàm mới, chẳng liên quan. Chương trình biên dịch được, chạy được, chỉ là chạy sai hàm. Viết thêm chữ `override` thì compiler chỉ ra lỗi ngay:
 
-### Lỗi 3: object slicing
+```cpp
+struct Derived : Base {
+    void log(int) const override { std::cout << "Derived\n"; }     // sai một chữ là không biên dịch
+};
+```
+
+### Bên dưới
+
+`override` chỉ là phép kiểm tra lúc biên dịch, không đổi lệnh máy. `final` thì có thể: biết không còn lớp con nào, compiler được phép gọi thẳng thay vì tra bảng.
+
+### Khi nào dùng
+
+`override`: **luôn luôn**, ở mọi hàm ghi đè. Bật `-Wsuggest-override` để không sót. `final`: khi class không được thiết kế để kế thừa.
+
+### Lỗi hay gặp
+
+**Tham số mặc định ở hàm ảo.** Thân hàm chọn theo object, nhưng giá trị mặc định lại lấy theo **kiểu con trỏ**, vì compiler điền nó lúc biên dịch. Lớp cha ghi `f(int x = 1)`, lớp con ghi `f(int x = 2)` thì gọi qua con trỏ cha sẽ chạy hàm con với `x = 1`. Đừng đổi giá trị mặc định khi override.
+
+## 4. Destructor ảo
+
+### Là gì
+
+Xóa một object lớp con qua con trỏ lớp cha thì phải chạy đúng destructor của lớp con. Destructor cũng là hàm, nên cũng cần `virtual` để được chọn theo object thật.
+
+### Cách dùng
+
+Thiếu nó thì:
+
+```cpp bad run asan expect=AddressSanitizer
+#include <string>
+
+struct Base { };                       // không có virtual ~Base()
+struct Derived : Base {
+    std::string name = std::string(100, 'x');
+};
+
+int main() {
+    Base* b = new Derived;
+    delete b;                          // UB: destructor của Derived không được gọi
+}
+```
+
+Compiler nhìn kiểu `Base*` nên chỉ gọi `~Base()`. Chuỗi `name` không ai dọn. Theo chuẩn, đây là **undefined behavior**, không chỉ là rò rỉ.
+
+Sửa bằng một dòng:
+
+```cpp run good
+#include <iostream>
+#include <memory>
+
+struct Base { virtual ~Base() = default; };         // một dòng này là đủ
+struct Derived : Base {
+    ~Derived() override { std::cout << "~Derived\n"; }
+};
+
+int main() {
+    std::unique_ptr<Base> b = std::make_unique<Derived>();
+}
+```
+```output
+~Derived
+```
+
+### Khi nào dùng
+
+- Class có ít nhất một hàm ảo: destructor `public virtual`.
+- Class làm cha nhưng không cho xóa qua con trỏ cha: destructor `protected`, không cần ảo.
+- Class không dành để kế thừa: không cần. Thêm `virtual` chỉ làm object to ra. Vì vậy đừng kế thừa `std::vector` hay `std::string`, chúng không có destructor ảo.
+
+### Lỗi hay gặp
+
+**Nghĩ rằng lớp con không có gì để dọn thì không sao.** Vẫn là UB. Trường hợp `shared_ptr<Base>(new Derived)` chạy đúng nhờ `shared_ptr` nhớ cách xóa từ lúc tạo, nhưng `unique_ptr<Base>` thì không.
+
+## 5. Hàm thuần ảo và lớp trừu tượng
+
+### Là gì
+
+Viết `= 0` sau một hàm ảo nghĩa là: "lớp này **không có câu trả lời**, lớp con phải trả lời". Đó là **hàm thuần ảo** (pure virtual). Class có ít nhất một hàm như vậy gọi là **lớp trừu tượng** (abstract class), và **không tạo được object** từ nó.
+
+Hợp lý thôi: "một hình nào đó" thì diện tích là bao nhiêu? Chỉ có hình tròn, hình vuông cụ thể mới tính được.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <vector>
+
+struct Shape {                                      // lớp trừu tượng
+    virtual double area() const = 0;                // không có cách làm chung
+    virtual ~Shape() = default;
+    void describe() const { std::cout << "area " << area() << "\n"; }   // vẫn có thể có hàm thường
+};
+struct Square : Shape {
+    double a;
+    explicit Square(double x) : a(x) {}
+    double area() const override { return a * a; }
+};
+struct Rect : Shape {
+    double w, h;
+    Rect(double x, double y) : w(x), h(y) {}
+    double area() const override { return w * h; }
+};
+
+int main() {
+    // Shape s;                                     // lỗi biên dịch
+    std::vector<std::unique_ptr<Shape>> v;
+    v.push_back(std::make_unique<Square>(3));
+    v.push_back(std::make_unique<Rect>(2, 5));
+    for (const auto& s : v) s->describe();
+}
+```
+```output
+area 9
+area 10
+```
+
+Class chỉ gồm toàn hàm thuần ảo và destructor ảo thường được gọi là **giao diện** (interface). C++ không có từ khóa riêng cho nó.
+
+### Bên dưới
+
+Trong vtable, ô của hàm thuần ảo trỏ tới một hàm đặc biệt của thư viện, gọi vào là chương trình dừng với dòng `pure virtual method called`. Bạn chỉ gặp nó khi hàm ảo bị gọi trong lúc constructor hoặc destructor của lớp cha đang chạy.
+
+### Khi nào dùng
+
+Khi muốn định nghĩa "phải làm được những gì" và bắt lớp con thực hiện đủ. Đây là cách nối các phần của chương trình mà không để chúng phụ thuộc vào nhau. Xem bài [SOLID](#/vi/l/solid-patterns).
+
+### Lỗi hay gặp
+
+**Lớp con quên một hàm.** Nó cũng thành lớp trừu tượng, và lỗi chỉ hiện ra ở chỗ tạo object: `cannot declare variable to be of abstract type`. Compiler liệt kê hàm còn thiếu ngay bên dưới.
+
+**Destructor thuần ảo mà không có thân.** `virtual ~Shape() = 0;` vẫn cần định nghĩa `Shape::~Shape() {}`, vì destructor lớp con luôn gọi tới nó.
+
+## 6. Object slicing
+
+### Là gì
+
+**Object slicing**: copy một object lớp con vào một biến kiểu lớp cha. Biến đó chỉ có chỗ cho phần cha, nên phần riêng của lớp con **bị cắt mất**.
 
 ```diagram slicing
 1. `Circle` gồm phần `Shape` và phần riêng là `r`.
 2. Copy vào biến kiểu `Shape`: chỉ phần `Shape` được copy, và vptr được đặt thành bảng của `Shape`.
 3. Dùng tham chiếu hoặc con trỏ thì không có bản copy nào, object còn nguyên.
 ```
+
+### Cách dùng
 
 ```cpp run
 #include <iostream>
@@ -162,13 +347,13 @@ struct Circle : Shape {
     const char* name() const override { return "Circle"; }
 };
 
-void byValue(Shape s)      { std::cout << s.name() << "\n"; }
-void byRef(const Shape& s) { std::cout << s.name() << "\n"; }
+void byValue(Shape s)      { std::cout << s.name() << "\n"; }       // tham số là một Shape mới
+void byRef(const Shape& s) { std::cout << s.name() << "\n"; }       // nhìn thẳng object gốc
 
 int main() {
     Circle c;
-    byValue(c);   // bị cắt
-    byRef(c);     // còn nguyên
+    byValue(c);
+    byRef(c);
 }
 ```
 ```output
@@ -176,55 +361,77 @@ Shape
 Circle
 ```
 
-`std::vector<Shape>` cũng gây slicing. Hãy dùng `std::vector<std::unique_ptr<Shape>>`.
+Compiler không cảnh báo gì, vì "copy phần cha" là việc hợp lệ.
 
-### Lỗi 4: gọi hàm ảo trong constructor
+### Lỗi hay gặp
 
-```cpp run
-#include <iostream>
+**`std::vector<Shape>`.** Đưa `Circle` vào là bị cắt. Dùng `std::vector<std::unique_ptr<Shape>>`.
 
-struct Base {
-    Base() { init(); }                       // gọi Base::init
-    virtual void init() { std::cout << "Base::init\n"; }
-    virtual ~Base() = default;
-};
-struct Derived : Base {
-    void init() override { std::cout << "Derived::init\n"; }
-};
+**`catch (std::exception e)`.** Bắt theo giá trị cũng cắt mất loại lỗi thật. Luôn viết `catch (const std::exception& e)`.
 
-int main() { Derived d; }
-```
-```output
-Base::init
-```
+**Cách chặn từ gốc:** cho lớp cha là lớp trừu tượng (không tạo được biến kiểu đó), hoặc cấm copy bằng `Shape(const Shape&) = delete;`.
 
-Khi constructor của `Base` chạy, phần `Derived` chưa được tạo. Vptr lúc đó trỏ tới vtable của `Base`, và chỉ được đổi sang `Derived` khi tới lượt constructor của `Derived`.
+## 7. Kết hợp và so sánh
 
-## 3. So sánh
+**Ba loại hàm thành viên:**
 
 | | Hàm thường | Hàm ảo | Hàm thuần ảo (`= 0`) |
 |---|---|---|---|
-| Chọn hàm lúc nào | Biên dịch | Chạy | Chạy |
-| Lớp cha có phần thân | Có | Có | Không bắt buộc, nhưng vẫn được phép |
-| Lớp con phải override | Không | Không | Có, nếu muốn tạo object |
-| Tạo object của lớp cha | Được | Được | Không, vì là lớp trừu tượng |
+| Chọn hàm lúc nào | biên dịch | chạy | chạy |
+| Lớp cha có phần thân | có | có | không bắt buộc |
+| Lớp con phải override | không | không | có, nếu muốn tạo object |
+| Tạo object của lớp cha | được | được | không |
 
-| | Overload | Override | Name hiding (che tên) |
+**Một ví dụ dùng đủ bốn thói quen tốt.** Lớp cha có destructor ảo, lớp con ghi `override`, truyền bằng tham chiếu, không gọi hàm ảo trong constructor:
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+class Notifier {                                                    // giao diện
+public:
+    virtual ~Notifier() = default;                                  // 1. destructor ảo
+    virtual void send(const std::string& msg) = 0;
+};
+class Email final : public Notifier {
+public:
+    void send(const std::string& msg) override { std::cout << "email: " << msg << "\n"; }   // 2. override
+};
+class Sms final : public Notifier {
+public:
+    void send(const std::string& msg) override { std::cout << "sms: " << msg.substr(0, 5) << "\n"; }
+};
+
+void alert(Notifier& n, const std::string& msg) { n.send(msg); }    // 3. tham chiếu, không bị cắt
+
+int main() {
+    std::vector<std::unique_ptr<Notifier>> all;
+    all.push_back(std::make_unique<Email>());
+    all.push_back(std::make_unique<Sms>());
+    for (auto& n : all) alert(*n, "disk is full");
+}
+```
+```output
+email: disk is full
+sms: disk 
+```
+
+**Đi theo một lời gọi `n.send(msg)` từ đầu tới cuối:** compiler thấy `send` là hàm ảo nên sinh lệnh tra bảng → lúc chạy đọc vptr ở đầu object → đọc ô của `send` trong vtable của `Email` → nhảy tới `Email::send`. Object thứ hai đi cùng đường, chỉ khác bảng.
+
+**Có nên dùng hàm ảo không?**
+
+| | Virtual | Template hoặc CRTP | `std::variant` và `visit` |
 |---|---|---|---|
-| Ở đâu | Cùng scope | Lớp con, với hàm ảo của lớp cha | Lớp con, trùng tên |
-| Chữ ký | Khác tham số | Phải khớp | Bất kỳ |
-| Quyết định lúc | Biên dịch | Chạy | Biên dịch |
+| Kiểu biết lúc | chạy | biên dịch | chạy, trong tập cố định |
+| Thêm kiểu mới | dễ, không sửa code cũ | dễ, biên dịch lại nơi dùng | phải sửa danh sách kiểu |
+| Inline | khó | dễ | thường được |
+| Cấp phát heap | thường cần | không | không |
 
-| | Virtual | Template hoặc CRTP | `std::variant` + `visit` |
-|---|---|---|---|
-| Kiểu biết lúc | Chạy | Biên dịch | Chạy, trong tập cố định |
-| Thêm kiểu mới | Dễ, không sửa code cũ | Dễ, cần biên dịch lại nơi dùng | Phải sửa danh sách kiểu |
-| Inline | Khó | Dễ | Thường được |
-| Cấp phát heap | Thường cần | Không | Không |
+Cần thêm loại mới mà không sửa code cũ thì dùng virtual. Kiểu biết trước lúc biên dịch và cần tốc độ thì dùng template. Tập kiểu nhỏ, cố định thì dùng variant. Bài [Đa hình tĩnh và động](#/vi/l/static-dynamic-poly) so sánh kỹ hơn.
 
-**Quy tắc chọn:** cần thêm kiểu mới mà không sửa code cũ thì dùng virtual; kiểu biết trước lúc biên dịch và cần tốc độ thì dùng template; tập kiểu nhỏ, cố định thì dùng variant.
-
-## 4. Câu hỏi phỏng vấn
+## 8. Câu hỏi phỏng vấn
 
 ### [vt-what] [fresher] Virtual function là gì? Dùng để làm gì?
 @short
@@ -431,7 +638,7 @@ Cách phòng:
 - phá vỡ ABI, gọi nhầm hàm mà không có cảnh báo
 - phải biên dịch lại, hoặc dùng pimpl hay interface mới
 
-## 5. Trước khi vào phòng phỏng vấn
+## 9. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

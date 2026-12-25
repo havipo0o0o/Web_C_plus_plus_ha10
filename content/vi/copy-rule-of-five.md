@@ -1,20 +1,31 @@
 # Copy và Rule of 3/5/0
 @hook Class nào giữ con trỏ thô mà quên viết hàm copy thì sớm muộn cũng double free. Đây là bài code tay hay gặp nhất: "hãy viết class String".
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-Compiler có thể tự sinh 5 hàm đặc biệt:
+Copy một `int` thì ai cũng hiểu: có thêm một số giống hệt. Còn copy một object đang giữ **con trỏ** thì sao? Chép con trỏ, hay chép cả thứ nó trỏ tới? Hai cách cho hai kết quả khác hẳn nhau, và compiler không hỏi bạn. Nó tự chọn cách chép con trỏ.
 
-| Hàm | Khi nào chạy |
-|---|---|
-| destructor `~T()` | object hết đời |
-| copy constructor `T(const T&)` | tạo object mới từ object có sẵn |
-| copy assignment `operator=(const T&)` | gán vào object **đã tồn tại** |
-| move constructor `T(T&&)` | tạo object mới từ object sắp bỏ đi |
-| move assignment `operator=(T&&)` | gán từ object sắp bỏ đi |
+Với `std::string` hay `std::vector`, người viết thư viện đã lo việc này. Nhưng khi **bạn** viết một class tự quản lý bộ nhớ, bạn là người phải lo. Có năm hàm liên quan tới chuyện đó, và ba "quy tắc" giúp nhớ khi nào phải viết hàm nào.
 
-- **Copy nông** (shallow): chép từng thành viên. Với con trỏ thì chỉ chép địa chỉ. Đây là việc bản tự sinh làm.
-- **Copy sâu** (deep): cấp phát vùng mới rồi chép nội dung.
+```map
+Copy nông và copy sâu :: Chép địa chỉ, hay chép cả nội dung.
+Copy constructor :: Tạo object mới từ object có sẵn.
+Phép gán copy :: Ghi đè lên một object đã có, và copy-and-swap.
+Rule of 3 :: Viết một trong ba hàm thì phải viết cả ba.
+Rule of 5 :: Thêm hai hàm move để khỏi copy thừa.
+Rule of 0 :: Cách tốt nhất: không viết hàm nào.
+```
+
+Đi theo đúng thứ tự này: bạn sẽ tự tay viết một class `Str`, thấy nó hỏng, sửa từng bước, rồi cuối cùng thấy vì sao nên tránh làm tất cả những việc đó.
+
+## 1. Copy nông và copy sâu
+
+### Là gì
+
+- **Copy nông** (shallow copy): chép từng thành viên y nguyên. Thành viên là con trỏ thì chép **địa chỉ**. Kết quả: hai object cùng trỏ tới một vùng nhớ.
+- **Copy sâu** (deep copy): cấp phát vùng nhớ mới rồi chép **nội dung** sang. Hai object hoàn toàn độc lập.
+
+Bản copy mà compiler tự sinh luôn là copy nông.
 
 ```diagram copy-depth
 1. `a` giữ con trỏ tới một vùng trên heap.
@@ -23,65 +34,38 @@ Compiler có thể tự sinh 5 hàm đặc biệt:
 4. Copy sâu: mỗi object một vùng riêng, hủy độc lập.
 ```
 
-### Ba quy tắc
-
-- **Rule of 3**: cần tự viết destructor, copy constructor hoặc copy assignment thì thường phải viết **cả ba**.
-- **Rule of 5**: thêm hai hàm move.
-- **Rule of 0**: tốt nhất là không viết hàm nào. Để thành viên tự quản lý (`std::string`, `std::vector`, `std::unique_ptr`).
+### Cách dùng
 
 ```cpp run
-#include <cstring>
 #include <iostream>
-#include <utility>
+#include <vector>
 
-class Str {
-    char* p_;
-public:
-    Str(const char* s) : p_(new char[std::strlen(s) + 1]) { std::strcpy(p_, s); }
-    ~Str() { delete[] p_; }
-
-    Str(const Str& o) : Str(o.p_) { std::cout << "copy "; }
-    Str(Str&& o) noexcept : p_(std::exchange(o.p_, nullptr)) { std::cout << "move "; }
-    Str& operator=(Str o) noexcept {            // nhận theo giá trị
-        std::swap(p_, o.p_);                    // tráo ruột, o tự dọn phần cũ
-        return *this;
-    }
-    const char* c_str() const { return p_; }
-};
+struct Shallow { int* p; };                 // copy chép địa chỉ
+struct Deep    { std::vector<int> v; };     // vector tự copy sâu
 
 int main() {
-    Str a("one"), b("two");
-    b = a;                          // copy vào tham số, rồi swap
-    b = std::move(a);               // move vào tham số, rồi swap
-    std::cout << b.c_str() << "\n";
+    int x = 1;
+    Shallow a{&x}, b = a;
+    *b.p = 99;                              // sửa qua b, a cũng thấy
+    std::cout << *a.p << "\n";
+
+    Deep c{{1, 2}}, d = c;
+    d.v[0] = 99;                            // chỉ d đổi
+    std::cout << c.v[0] << "\n";
 }
 ```
 ```output
-copy move one
+99
+1
 ```
 
-Đây là **copy-and-swap**: một toán tử gán lo cả copy lẫn move, tự gán vẫn đúng, và nếu cấp phát thất bại thì object cũ còn nguyên.
+### Khi nào dùng
 
-### Bên dưới: khi nào compiler không sinh hàm move
+Copy nông không phải lúc nào cũng sai. Nếu object chỉ **nhìn nhờ** dữ liệu của người khác, như `std::string_view`, thì chép địa chỉ là đúng ý. Nó chỉ sai khi object **sở hữu** vùng nhớ, tức là khi destructor có `delete`.
 
-| Bạn tự viết | Copy | Move |
-|---|---|---|
-| không gì cả | có | có |
-| destructor | có (đã lỗi thời) | **không** |
-| hàm copy bất kỳ | tự viết một, hàm kia vẫn sinh | **không** |
-| hàm move bất kỳ | **bị xóa** | tự viết |
+### Lỗi hay gặp
 
-"Không" nghĩa là `std::move(x)` vẫn biên dịch được, nhưng lặng lẽ thành **copy**.
-
-## 2. Cách dùng và lưu ý
-
-Theo thứ tự ưu tiên:
-
-1. Rule of 0.
-2. Không nên copy (khóa, socket, file): `T(const T&) = delete;`.
-3. Mới tới tự viết cả 5.
-
-### Lỗi 1: quên hàm copy
+**Class có destructor `delete` nhưng quên hàm copy:**
 
 ```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
@@ -95,44 +79,359 @@ int main() {
     Buffer a;
     Buffer b = a;                   // cùng một con trỏ
     std::cout << b.data[0] << "\n";
+}                                   // delete[] hai lần
+```
+
+Lỗi không nằm ở dòng nào có chữ sai cả. Nó nằm ở hàm **không được viết ra**.
+
+## 2. Copy constructor
+
+### Là gì
+
+Hàm chạy khi **tạo object mới** từ một object cùng kiểu có sẵn. Chữ ký: `T(const T& other)`.
+
+Nó chạy ở những chỗ này, có chỗ không dễ nhận ra:
+
+- `Str b(a);` và `Str b = a;` (đang tạo `b`, nên là constructor, dù có dấu `=`).
+- Truyền object theo giá trị vào hàm.
+- Đưa object vào container: `v.push_back(a)`.
+
+### Cách dùng
+
+```cpp run
+#include <cstring>
+#include <iostream>
+
+class Str {
+    char* p;
+public:
+    Str(const char* s) : p(new char[std::strlen(s) + 1]) { std::strcpy(p, s); }
+    Str(const Str& o) : p(new char[std::strlen(o.p) + 1]) {     // xin vùng mới, đủ chỗ cho \0
+        std::strcpy(p, o.p);                                    // chép nội dung
+        std::cout << "copy\n";
+    }
+    Str& operator=(const Str&) = delete;                        // chưa viết thì cấm, đỡ dùng nhầm
+    ~Str() { delete[] p; }
+    const char* c_str() const { return p; }
+};
+
+void show(Str s) { std::cout << s.c_str() << "\n"; }            // nhận theo giá trị: có copy
+
+int main() {
+    Str a("hi");
+    Str b = a;                      // copy lần 1
+    show(b);                        // copy lần 2
+}
+```
+```output
+copy
+copy
+hi
+```
+
+Đi từng bước trong copy constructor: đo độ dài chuỗi nguồn, xin vùng nhớ mới cho **object này**, chép nội dung sang. Hai object giờ có hai vùng riêng, mỗi destructor trả vùng của mình.
+
+### Bên dưới
+
+Tham số phải là **tham chiếu**. Viết `Str(Str o)` thì để truyền `o` vào phải copy nó, tức là lại gọi copy constructor, và cứ thế mãi. Compiler không cho phép viết như vậy.
+
+`const` để copy được cả object hằng và object tạm.
+
+### Lỗi hay gặp
+
+**Quên một thành viên.** Đã tự viết thì phải lo **mọi** thành viên và cả lớp cha (`: Base(o)`). Sau này thêm thành viên mới mà quên sửa hàm copy là lỗi rất khó thấy.
+
+**Tưởng `Str b = a;` là phép gán.** Không. Có tên kiểu đứng trước nghĩa là đang tạo object, nên copy constructor chạy.
+
+## 3. Phép gán copy
+
+### Là gì
+
+Chạy khi gán vào một object **đã tồn tại**: `b = a;`. Chữ ký: `T& operator=(const T& other)`. Khó hơn copy constructor ở chỗ `b` đang giữ đồ cũ, phải dọn trước.
+
+### Cách dùng
+
+Cách viết theo phản xạ có hai lỗi:
+
+```cpp bad
+Str& operator=(const Str& o) {
+    delete[] p;                                 // tự gán a = a: vừa xóa mất nguồn
+    p = new char[std::strlen(o.p) + 1];         // new ném exception: object đã hỏng
+    std::strcpy(p, o.p);
+    return *this;
 }
 ```
 
-### Lỗi 2: tự gán
+Tự gán xảy ra thật, thường ẩn trong chỉ số: `v[i] = v[j]` khi `i == j`. Thêm `if (this != &o)` chữa được lỗi thứ nhất nhưng không chữa được lỗi thứ hai.
 
-```cpp
-Str& operator=(const Str& o) {
-    delete[] p_;                                // nếu &o == this thì vừa xóa nguồn
-    p_ = new char[std::strlen(o.p_) + 1];       // đọc vùng đã trả
-    ...
+**Copy-and-swap** chữa cả hai bằng một ý đơn giản: làm bản copy **trước**, xong xuôi rồi mới tráo.
+
+```diagram copy-swap
+1. `b = a`. Tham số `o` nhận theo giá trị, nên nó đã là một bản copy hoàn chỉnh của `a`. Nếu copy thất bại thì `b` chưa bị đụng tới.
+2. Tráo con trỏ của `b` và `o`. Không cấp phát gì, không thể thất bại.
+3. Hàm kết thúc, `o` hết đời và dọn giúp vùng nhớ **cũ** của `b`.
 ```
 
-Tự gán xảy ra thật: `v[i] = v[j]` khi `i == j`. Kiểm tra `if (this != &o)`, hoặc dùng copy-and-swap. Kiểm tra thôi vẫn chưa đủ: nếu `new` ném exception sau `delete[]` thì object đã hỏng.
+```cpp run
+#include <cstring>
+#include <iostream>
+#include <utility>
 
-### Lỗi 3: thêm destructor rỗng làm mất move
+class Str {
+    char* p;
+public:
+    Str(const char* s) : p(new char[std::strlen(s) + 1]) { std::strcpy(p, s); }
+    Str(const Str& o) : Str(o.p) {}
+    Str& operator=(Str o) noexcept {            // nhận theo giá trị: bản copy đã có sẵn
+        std::swap(p, o.p);                      // tráo ruột
+        return *this;
+    }                                           // o hết đời, dọn vùng cũ
+    ~Str() { delete[] p; }
+    const char* c_str() const { return p; }
+};
 
-`~Widget() {}` hay `virtual ~Widget() = default;` trong class đều làm move tự sinh biến mất, nên `vector` phải copy khi lớn lên. Nếu cần destructor thì khai báo luôn 4 hàm kia `= default`.
+int main() {
+    Str a("one"), b("two");
+    b = a;
+    Str& same = a;
+    a = same;                                   // tự gán vẫn đúng
+    std::cout << a.c_str() << " " << b.c_str() << "\n";
+}
+```
+```output
+one one
+```
 
-### Lỗi 4: quên lớp cha hoặc một thành viên
+### Bên dưới
 
-Tự viết copy constructor thì phải tự lo **mọi** thành viên và gọi `Base(o)`. Thành viên thêm sau rất dễ bị sót.
+Trả về `*this` để viết được `a = b = c`, giống như với `int`.
 
-## 3. So sánh
+Phép gán kiểu này đạt **mức an toàn mạnh** khi có exception: hoặc gán xong hoàn toàn, hoặc object giữ nguyên như chưa có gì. Xem bài [RAII và exception](#/vi/l/raii-exceptions).
 
-| | Copy constructor | Copy assignment |
+### Lỗi hay gặp
+
+**Lẫn hai hàm với nhau:**
+
+| | Copy constructor | Phép gán copy |
 |---|---|---|
-| Object đích | chưa tồn tại | đã có, có tài nguyên cũ phải dọn |
+| Object đích | chưa tồn tại | đã có, có đồ cũ phải dọn |
 | `T b = a;` | có | không |
 | `b = a;` | không | có |
 | Tự gán | không xảy ra | phải đúng |
 
+## 4. Rule of 3
+
+### Là gì
+
+Nếu bạn phải tự viết **một** trong ba hàm sau thì gần như chắc chắn phải viết **cả ba**: destructor, copy constructor, phép gán copy.
+
+Lý do: cần tự viết destructor nghĩa là class đang sở hữu thứ gì đó mà compiler không biết dọn. Compiler đã không biết dọn thì cũng không biết copy cho đúng.
+
+### Cách dùng
+
+Đây là danh sách phải kiểm khi thấy `delete` trong một destructor:
+
+```cpp
+class Str {
+public:
+    ~Str();                         // 1. trả tài nguyên
+    Str(const Str&);                // 2. copy sâu
+    Str& operator=(const Str&);     // 3. dọn cũ rồi copy sâu
+};
+```
+
+Có những thứ **không nên copy được**: một cái khóa, một kết nối mạng, một file đang mở. Khi đó nói thẳng ra bằng `= delete`, compiler sẽ chặn ngay lúc biên dịch:
+
+```cpp run
+#include <iostream>
+#include <type_traits>
+
+class Connection {
+    int id;
+public:
+    explicit Connection(int i) : id(i) {}
+    Connection(const Connection&) = delete;             // cấm copy
+    Connection& operator=(const Connection&) = delete;
+    int get() const { return id; }
+};
+
+int main() {
+    Connection c(7);
+    // Connection d = c;                                // lỗi: use of deleted function
+    std::cout << c.get() << " " << std::is_copy_constructible_v<Connection> << "\n";
+}
+```
+```output
+7 0
+```
+
+### Lỗi hay gặp
+
+**Chỉ viết hai trên ba.** Hay thiếu nhất là phép gán. Code vẫn biên dịch, vẫn chạy, cho tới ngày có người viết `a = b;`.
+
+## 5. Rule of 5
+
+### Là gì
+
+Từ C++11 có thêm hai hàm **move**. Tự viết ba hàm kia thì nên viết luôn cả năm, nếu không object của bạn sẽ bị copy ở những chỗ đáng ra chỉ cần chuyển giao.
+
+Move là gì? Khi nguồn sắp bị bỏ đi, thay vì chép nội dung thì **lấy luôn** con trỏ của nó rồi để nó rỗng. Xem bài [Move semantics](#/vi/l/move-semantics).
+
+| Hàm | Khi nào chạy |
+|---|---|
+| destructor `~T()` | object hết đời |
+| copy constructor `T(const T&)` | tạo mới từ object có sẵn |
+| phép gán copy `operator=(const T&)` | gán vào object đã có |
+| move constructor `T(T&&)` | tạo mới từ object sắp bỏ đi |
+| phép gán move `operator=(T&&)` | gán từ object sắp bỏ đi |
+
+### Cách dùng
+
+```cpp run
+#include <cstring>
+#include <iostream>
+#include <utility>
+
+class Str {
+    char* p;
+public:
+    Str(const char* s) : p(new char[std::strlen(s) + 1]) { std::strcpy(p, s); }
+    ~Str() { delete[] p; }                                                      // delete nullptr thì không sao
+
+    Str(const Str& o) : Str(o.p) { std::cout << "copy "; }
+    Str(Str&& o) noexcept : p(std::exchange(o.p, nullptr)) { std::cout << "move "; }    // lấy con trỏ, để nguồn rỗng
+    Str& operator=(Str o) noexcept {                                            // một hàm lo cả gán copy lẫn gán move
+        std::swap(p, o.p);
+        return *this;
+    }
+    const char* c_str() const { return p; }
+};
+
+int main() {
+    Str a("one"), b("two");
+    b = a;                          // copy vào tham số, rồi tráo
+    b = std::move(a);               // move vào tham số, rồi tráo
+    std::cout << b.c_str() << "\n";
+}
+```
+```output
+copy move one
+```
+
+`std::exchange(o.p, nullptr)` trả về giá trị cũ của `o.p` và gán `nullptr` cho nó, gọn trong một bước. Để nguồn rỗng là **bắt buộc**, nếu không cả hai destructor cùng trả một vùng.
+
+### Bên dưới
+
+Khi bạn tự viết một hàm, compiler thôi sinh vài hàm khác:
+
+| Bạn tự viết | Hàm copy | Hàm move |
+|---|---|---|
+| không gì cả | có | có |
+| destructor | có (nhưng đã lỗi thời) | **không** |
+| hàm copy bất kỳ | hàm copy còn lại vẫn sinh | **không** |
+| hàm move bất kỳ | **bị xóa** | tự viết |
+
+"Không" ở cột move rất dễ gây hiểu nhầm: `std::move(x)` vẫn biên dịch được, nhưng lặng lẽ thành **copy**.
+
+### Lỗi hay gặp
+
+**Thêm một destructor rỗng làm chương trình chậm đi.** `~Widget() {}` trông vô hại nhưng làm mất hai hàm move tự sinh. Từ đó mỗi lần `vector<Widget>` lớn lên, mọi phần tử bị copy thay vì move. Cần destructor (ví dụ để `virtual`) thì khai báo luôn bốn hàm kia bằng `= default`.
+
+**Quên `noexcept` ở move constructor.** `std::vector` sẽ không dám dùng nó khi dời chỗ, và quay về copy.
+
+## 6. Rule of 0
+
+### Là gì
+
+Cách tốt nhất: **không viết hàm nào trong năm hàm**. Để từng thành viên tự lo cho mình. Thành viên biết tự copy, tự move, tự dọn thì class chứa chúng cũng vậy.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Student {                            // không destructor, không copy, không move
+    std::string name;
+    std::vector<int> scores;
+};
+
+int main() {
+    Student a{"Ann", {8, 9}};
+    Student b = a;                          // copy sâu, tự động
+    b.scores.push_back(10);
+    Student c = std::move(b);               // move, tự động
+    std::cout << a.scores.size() << " " << c.scores.size() << " " << c.name << "\n";
+}
+```
+```output
+2 3 Ann
+```
+
+### Khi nào dùng
+
+Mặc định, cho mọi class. Chọn thành viên theo ý bạn muốn:
+
+| Muốn khi copy | Dùng thành viên |
+|---|---|
+| mỗi object một bản riêng | `std::vector`, `std::string`, giá trị thường |
+| không cho copy, chỉ move | `std::unique_ptr` |
+| dùng chung một bản | `std::shared_ptr` |
+
+Chỉ class làm đúng **một việc là quản lý một tài nguyên** mới cần viết năm hàm. Đừng để class nghiệp vụ vừa tính lương vừa `delete`.
+
+### Lỗi hay gặp
+
+**Đổi `T*` thành `shared_ptr<T>` cho khỏi double free.** Hết crash thật, nhưng giờ hai bản copy dùng chung dữ liệu: sửa bên này, bên kia đổi theo. Hãy chắc chắn đó là điều bạn muốn.
+
+## 7. Kết hợp và so sánh
+
 | | Copy nông | Copy sâu | Dùng chung (`shared_ptr`) |
 |---|---|---|---|
-| Chi phí | rẻ | cấp phát + chép | tăng bộ đếm |
+| Chi phí | rẻ | cấp phát và chép | tăng bộ đếm |
 | Sửa một bên | bên kia đổi theo | độc lập | bên kia đổi theo |
 | An toàn khi hủy | không | có | có |
 
-## 4. Câu hỏi phỏng vấn
+**Thứ tự lựa chọn khi viết một class:**
+
+1. **Rule of 0**: thành viên tự quản lý.
+2. Không nên copy thì `= delete` hai hàm copy.
+3. Bắt buộc tự quản lý tài nguyên: viết đủ năm hàm, dùng copy-and-swap, `noexcept` cho move.
+
+**Copy object đa hình thì sao?** Có `Shape*` trỏ tới một `Circle`, muốn copy. `Shape s = *p;` chỉ chép phần `Shape` (bị cắt). Copy constructor không thể là `virtual`, nên cần một hàm ảo tự viết, thường tên `clone`:
+
+```cpp run
+#include <iostream>
+#include <memory>
+
+struct Shape {
+    virtual ~Shape() = default;
+    virtual std::unique_ptr<Shape> clone() const = 0;                   // mỗi class tự biết copy mình
+    virtual const char* name() const = 0;
+};
+struct Circle : Shape {
+    int r = 5;
+    std::unique_ptr<Shape> clone() const override { return std::make_unique<Circle>(*this); }
+    const char* name() const override { return "Circle"; }
+};
+
+int main() {
+    std::unique_ptr<Shape> a = std::make_unique<Circle>();
+    auto b = a->clone();                                                // copy đủ cả object
+    std::cout << b->name() << " " << (a != b) << "\n";
+}
+```
+```output
+Circle 1
+```
+
+**Copy-on-write là gì?** Một mẹo lười: khi copy thì tạm dùng chung, tới lúc có người **ghi** mới tách bản riêng. `std::string` từng làm vậy, nhưng C++11 bỏ vì khi có nhiều thread, việc hỏi "có ai dùng chung không" ở mỗi lần truy cập tốn hơn phần tiết kiệm được. Hệ điều hành thì vẫn dùng ý tưởng này cho `fork`, xem bài [Virtual memory](#/vi/l/virtual-memory).
+
+**Trong phòng phỏng vấn, khi được yêu cầu "viết class String":** nói trước bạn sẽ viết năm hàm và vì sao, viết copy-and-swap, nhớ `+ 1` cho `\0`, để nguồn rỗng sau move, rồi kết bằng câu "trong dự án thật em dùng `std::string` theo Rule of 0".
+
+## 8. Câu hỏi phỏng vấn
 
 ### [cr-shallow-deep] [fresher] Shallow copy và deep copy khác nhau thế nào?
 @short
@@ -235,7 +534,7 @@ Nhược điểm: mỗi lớp con phải nhớ viết. Có thể dùng CRTP đ�
 - chặn slicing bằng protected hoặc delete
 - variant khi số kiểu cố định
 
-## 5. Trước khi vào phòng phỏng vấn
+## 9. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

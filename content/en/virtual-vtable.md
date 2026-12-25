@@ -1,19 +1,40 @@
-# Virtual functions, vtables and slicing
-@hook A `virtual` function lets you call through a base pointer and still run the derived class's code. The compiler does it with one table of function addresses per class and one hidden pointer in each object.
+# Virtual functions, vtables and object slicing
+@hook A `virtual` function lets you call through a base pointer and run the derived class's code. The compiler does this with one table of function addresses per class and one hidden pointer in every object.
 
-## 1. Definition and how it works
+## Overview
 
-A **virtual function** is a member function chosen by the **actual type of the object at run time**, not by the type of the pointer at compile time. It is the basis of dynamic polymorphism.
+You have a `Shape* s` and call `s->draw()`. At compile time the compiler only knows that `s` points to some kind of `Shape`. It could be a `Circle`, a `Square`, or a class that somebody writes next year. So which `draw` should it jump to?
 
-- **Static binding:** ordinary functions. The compiler knows exactly which function to call and emits a direct call.
-- **Dynamic binding:** virtual functions called through a pointer or reference. The address is looked up at run time.
+The compiler cannot answer, so it leaves the question for **run time**: every object carries a business card that says "this is what I am, and here are my functions". The keyword `virtual` switches this mechanism on.
+
+```map
+Virtual functions :: Chosen by the real object, not by the pointer type.
+The vtable and the vptr :: How the machine finds the right function at run time.
+override and final :: Let the compiler check for you.
+Virtual destructors :: Why a polymorphic base class must have one.
+Pure virtual functions and abstract classes :: Declared without an implementation.
+Object slicing :: A careless copy that loses the derived part.
+```
+
+The first three parts are the mechanism. The last three are the most common mistakes, and also the most common interview questions.
+
+## 1. Virtual functions
+
+### What it is
+
+A **virtual function** is a member function chosen by the **real type of the object at run time**, not by the type of the pointer at compile time. The two ways of choosing have names:
+
+- **Static binding**: ordinary functions. The compiler looks at the pointer type and decides at compile time.
+- **Dynamic binding**: virtual functions called through a pointer or reference. Decided at run time.
+
+### How to use it
 
 ```cpp run
 #include <iostream>
 
 struct Shape {
-    void kind() const { std::cout << "Shape\n"; }          // ordinary function
-    virtual void draw() const { std::cout << "Shape::draw\n"; }
+    void kind() const { std::cout << "Shape\n"; }                   // ordinary function
+    virtual void draw() const { std::cout << "Shape::draw\n"; }     // virtual function
     virtual ~Shape() = default;
 };
 struct Circle : Shape {
@@ -23,9 +44,9 @@ struct Circle : Shape {
 
 int main() {
     Circle c;
-    Shape* s = &c;
-    s->kind();   // chosen by the pointer type: Shape
-    s->draw();   // chosen by the actual object: Circle
+    Shape* s = &c;      // pointer type: Shape. Real object type: Circle
+    s->kind();          // chosen by the pointer
+    s->draw();          // chosen by the object
 }
 ```
 ```output
@@ -33,12 +54,71 @@ Shape
 Circle::draw
 ```
 
-### Under the hood: vptr and vtable
+One pointer `s`, two different results. The compiler decides the first line, the object decides the second.
 
-The C++ standard defines the *result*, not the mechanism. In practice GCC, Clang and MSVC all use:
+### When to use it
 
-- **vtable:** one table per **class** that has virtual functions, holding the addresses of that class's virtual functions. It is built at compile time and sits in read-only memory.
-- **vptr:** one hidden pointer in each **object**, usually at the start, pointing to the vtable of its class. The constructor sets it.
+When you must handle many kinds through one common type and the concrete kind is only known at run time: plugins, drivers, fake objects for tests.
+
+You do not need it when the type is known at compile time (use a template), or when the set of types is small and fixed (use `std::variant`).
+
+### Common mistakes
+
+**Calling a virtual function in a constructor or destructor.** Many people guess this one wrong:
+
+```cpp run
+#include <iostream>
+
+struct Base {
+    Base() { init(); }                       // calls Base::init, not Derived::init
+    virtual void init() { std::cout << "Base::init\n"; }
+    virtual ~Base() = default;
+};
+struct Derived : Base {
+    void init() override { std::cout << "Derived::init\n"; }
+};
+
+int main() { Derived d; }
+```
+```output
+Base::init
+```
+
+When the `Base` constructor runs, the `Derived` part **has not been built**. If `Derived::init` ran now, it would use members that are still garbage. So C++ treats the object as a `Base` for the time being. The fix: call `init()` after the object is complete, usually inside a factory function.
+
+**Which functions cannot be `virtual`?** Constructors (there is no object yet, so nothing to look up), `static` functions (no `this`), member function templates (nobody knows how many versions to put in the table), and free functions.
+
+## 2. The vtable and the vptr
+
+### What it is
+
+The C++ standard only defines the *result*, not the method. In practice GCC, Clang and MSVC all do the same:
+
+- **vtable** (virtual table): every **class** with virtual functions has one table with the addresses of its virtual functions. It is built at compile time and lives in read-only memory.
+- **vptr** (pointer to the table): every **object** has one hidden pointer, usually at the very beginning, that points to the table of its class. The constructor sets it.
+
+### How to use it
+
+There is nothing to write, but you can see it in the sizes:
+
+```cpp run
+#include <iostream>
+
+struct Plain   { int x; void f() {} };
+struct Virtual { int x; virtual void f() {} };
+struct Two     { int x; virtual void f() {} virtual void g() {} };
+
+int main() {
+    std::cout << sizeof(Plain) << " ";      // just the int
+    std::cout << sizeof(Virtual) << " ";    // vptr 8 + int 4 + padding 4
+    std::cout << sizeof(Two) << "\n";       // another virtual: the table grows, the object does not
+}
+```
+```output
+4 16 16
+```
+
+### Under the hood
 
 ```diagram vtable-call
 1. Two `Circle` objects share one vtable. Each object pays only for one extra pointer, the `vptr`.
@@ -59,66 +139,32 @@ double call(const Shape* s) {
 }
 ```
 
-### What does it cost?
+**What does it cost?**
 
-**Memory:** 8 extra bytes per object on a 64-bit machine, plus possible padding.
+- **Memory**: 8 bytes per object, possibly plus padding.
+- **Time**: two memory reads and one indirect jump. When everything is in the cache and the CPU predicts the target correctly, that adds only a few cycles. A wrong prediction or a cache miss costs tens to hundreds of cycles.
+- **Lost optimizations**: the compiler can hardly **inline** a virtual function. For very small functions in a hot loop this is the biggest price.
 
-```cpp run
-#include <iostream>
+When the compiler is certain of the real type, it calls directly without the table (**devirtualization**), for example when you call on the object itself and not through a pointer.
 
-struct Plain   { int x; void f() {} };
-struct Virtual { int x; virtual void f() {} };
+### Common mistakes
 
-int main() {
-    std::cout << sizeof(Plain) << "\n";     // just the int
-    std::cout << sizeof(Virtual) << "\n";   // vptr 8 + int 4 + padding 4
-}
-```
-```output
-4
-16
-```
+**`memset(this, 0, sizeof *this)` to clear an object.** It wipes the vptr too, and the next virtual call crashes. The same goes for `memcpy` between objects with virtual functions.
 
-**Time:** two memory reads and one indirect jump. Usually:
+**Adding a virtual function in the middle of a class in a `.so` library.** The order of the slots changes. An old program that was not recompiled still calls "slot 2" and lands in a different function. Adding the new virtual function at the **end** does less harm, but it is only safe when nobody derives from the class.
 
-- the vptr and vtable are already in cache and the CPU predicts the target, so a call costs only a few extra cycles;
-- a cache miss or a wrong prediction costs tens to hundreds of cycles more;
-- the biggest loss is that the compiler **can rarely inline**, so it misses the optimizations that follow. This matters for small functions in hot loops.
+**Multiple inheritance.** A class with two base classes that have virtual functions has two vptrs. Converting a pointer to the second base **changes the address**, and the compiler adds the offset for you. So do not cast through `void*` or `reinterpret_cast`.
 
-When the compiler knows the actual type for sure, it calls the function directly without the table (**devirtualization**). The `final` keyword helps it know.
+## 3. override and final
 
-## 2. Usage and pitfalls
+### What it is
 
-**Use it when** you handle several types through one interface and the concrete type is only known at run time: plugins, drivers, fakes for tests.
+- `override` after a function in a derived class means: "I **intend** to override a virtual function of the base class". If nothing matches, the compiler reports an error.
+- `final` means "stop here": nobody may override this function any more, or nobody may derive from this class.
 
-**You do not need it when** the type is known at compile time (use a template), or the set of types is small and fixed (consider `std::variant`).
+### How to use it
 
-**Four good habits**
-
-- A polymorphic base needs a `virtual` destructor, or a `protected` non-virtual one if you do not allow deletion through the base.
-- Always write `override` in the derived class.
-- Pass polymorphic objects by pointer or reference, never by value.
-- Do not call virtual functions from constructors and destructors.
-
-### Mistake 1: no virtual destructor
-
-```cpp bad run asan expect=AddressSanitizer
-#include <string>
-
-struct Base { };                       // no virtual ~Base()
-struct Derived : Base {
-    std::string name = std::string(100, 'x');
-};
-
-int main() {
-    Base* b = new Derived;
-    delete b;     // UB: Derived's destructor is not called
-}
-```
-
-The compiler picks the destructor from the pointer type, `Base`, so `name` is never cleaned up. By the standard this is **undefined behavior**, not just a leak. Fix it by adding `virtual ~Base() = default;`.
-
-### Mistake 2: you meant to override but declared a new function
+This is the bug that `override` was made to stop:
 
 ```cpp bad run
 #include <iostream>
@@ -128,7 +174,7 @@ struct Base {
     virtual ~Base() = default;
 };
 struct Derived : Base {
-    void log(int) { std::cout << "Derived\n"; }   // const is missing: another function
+    void log(int) { std::cout << "Derived\n"; }   // const is missing: this is a different function
 };
 
 int main() {
@@ -141,15 +187,154 @@ int main() {
 Base
 ```
 
-The signatures differ in `const`, so `Derived::log` overrides nothing. With `void log(int) override` the compiler would have reported the error. That is why you should always write `override`.
+At a glance `Derived::log` seems to override. But the signatures differ in `const`, so it is a new, unrelated function. The program compiles and runs, it just runs the wrong function. Add the word `override` and the compiler points at the mistake:
 
-### Mistake 3: object slicing
+```cpp
+struct Derived : Base {
+    void log(int) const override { std::cout << "Derived\n"; }     // one wrong word and it does not compile
+};
+```
+
+### Under the hood
+
+`override` is only a compile time check and does not change the machine code. `final` can: knowing there are no further derived classes, the compiler may call directly instead of using the table.
+
+### When to use it
+
+`override`: **always**, on every overriding function. Turn on `-Wsuggest-override` so that you miss none. `final`: when a class is not designed to be a base class.
+
+### Common mistakes
+
+**Default arguments on virtual functions.** The body is chosen by the object, but the default value comes from the **pointer type**, because the compiler fills it in at compile time. If the base says `f(int x = 1)` and the derived class says `f(int x = 2)`, a call through a base pointer runs the derived function with `x = 1`. Do not change default values when overriding.
+
+## 4. Virtual destructors
+
+### What it is
+
+Deleting a derived object through a base pointer must run the derived destructor. A destructor is a function too, so it also needs `virtual` to be chosen by the real object.
+
+### How to use it
+
+Without it:
+
+```cpp bad run asan expect=AddressSanitizer
+#include <string>
+
+struct Base { };                       // no virtual ~Base()
+struct Derived : Base {
+    std::string name = std::string(100, 'x');
+};
+
+int main() {
+    Base* b = new Derived;
+    delete b;                          // UB: Derived's destructor never runs
+}
+```
+
+The compiler looks at the type `Base*` and only calls `~Base()`. Nobody cleans up the string `name`. According to the standard this is **undefined behavior**, not merely a leak.
+
+One line fixes it:
+
+```cpp run good
+#include <iostream>
+#include <memory>
+
+struct Base { virtual ~Base() = default; };         // this one line is enough
+struct Derived : Base {
+    ~Derived() override { std::cout << "~Derived\n"; }
+};
+
+int main() {
+    std::unique_ptr<Base> b = std::make_unique<Derived>();
+}
+```
+```output
+~Derived
+```
+
+### When to use it
+
+- A class with at least one virtual function: a `public virtual` destructor.
+- A base class that must not be deleted through a base pointer: a `protected` destructor that need not be virtual.
+- A class not meant to be a base: you do not need it. `virtual` would only make objects larger. So do not derive from `std::vector` or `std::string`, they have no virtual destructor.
+
+### Common mistakes
+
+**Thinking it is fine when the derived class has nothing to clean up.** It is still UB. `shared_ptr<Base>(new Derived)` happens to work because `shared_ptr` remembers how to delete from the moment it was created, but `unique_ptr<Base>` does not.
+
+## 5. Pure virtual functions and abstract classes
+
+### What it is
+
+Writing `= 0` after a virtual function means: "this class **has no answer**, derived classes must give one". That is a **pure virtual function**. A class with at least one of them is an **abstract class**, and you **cannot create objects** of it.
+
+That makes sense: what is the area of "some shape"? Only a concrete circle or square can compute it.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <vector>
+
+struct Shape {                                      // an abstract class
+    virtual double area() const = 0;                // there is no common answer
+    virtual ~Shape() = default;
+    void describe() const { std::cout << "area " << area() << "\n"; }   // ordinary functions are still allowed
+};
+struct Square : Shape {
+    double a;
+    explicit Square(double x) : a(x) {}
+    double area() const override { return a * a; }
+};
+struct Rect : Shape {
+    double w, h;
+    Rect(double x, double y) : w(x), h(y) {}
+    double area() const override { return w * h; }
+};
+
+int main() {
+    // compile error
+    std::vector<std::unique_ptr<Shape>> v;
+    v.push_back(std::make_unique<Square>(3));
+    v.push_back(std::make_unique<Rect>(2, 5));
+    for (const auto& s : v) s->describe();
+}
+```
+```output
+area 9
+area 10
+```
+
+A class that consists only of pure virtual functions and a virtual destructor is usually called an **interface**. C++ has no keyword for it.
+
+### Under the hood
+
+In the vtable, the slot of a pure virtual function points to a special library function that stops the program with `pure virtual method called`. You only meet it when a virtual function is called while the base class's constructor or destructor is running.
+
+### When to use it
+
+When you want to define "what must be possible" and force derived classes to provide all of it. This is how parts of a program are connected without depending on each other. See [SOLID](#/en/l/solid-patterns).
+
+### Common mistakes
+
+**A derived class that forgets one function.** It becomes abstract as well, and the error only appears where you create an object: `cannot declare variable to be of abstract type`. The compiler lists the missing functions right below.
+
+**A pure virtual destructor without a body.** `virtual ~Shape() = 0;` still needs a definition `Shape::~Shape() {}`, because derived destructors always call it.
+
+## 6. Object slicing
+
+### What it is
+
+**Object slicing**: copying a derived object into a variable of the base type. That variable only has room for the base part, so the derived part is **cut off**.
 
 ```diagram slicing
 1. A `Circle` consists of the `Shape` part and its own `r`.
 2. Copy it into a `Shape` variable: only the `Shape` part is copied, and the vptr is set to the table of `Shape`.
 3. A reference or pointer makes no copy, so the object stays whole.
 ```
+
+### How to use it
 
 ```cpp run
 #include <iostream>
@@ -162,13 +347,13 @@ struct Circle : Shape {
     const char* name() const override { return "Circle"; }
 };
 
-void byValue(Shape s)      { std::cout << s.name() << "\n"; }
-void byRef(const Shape& s) { std::cout << s.name() << "\n"; }
+void byValue(Shape s)      { std::cout << s.name() << "\n"; }       // the parameter is a brand new Shape
+void byRef(const Shape& s) { std::cout << s.name() << "\n"; }       // looks at the original
 
 int main() {
     Circle c;
-    byValue(c);   // sliced
-    byRef(c);     // intact
+    byValue(c);
+    byRef(c);
 }
 ```
 ```output
@@ -176,55 +361,77 @@ Shape
 Circle
 ```
 
-`std::vector<Shape>` slices as well. Use `std::vector<std::unique_ptr<Shape>>`.
+The compiler does not warn, because "copy the base part" is a legal operation.
 
-### Mistake 4: calling a virtual function in a constructor
+### Common mistakes
+
+**`std::vector<Shape>`.** Every `Circle` you put in is sliced. Use `std::vector<std::unique_ptr<Shape>>`.
+
+**`catch (std::exception e)`.** Catching by value slices off the real error type too. Always write `catch (const std::exception& e)`.
+
+**How to block it at the root:** make the base class abstract (no variable of that type can exist), or forbid copying with `Shape(const Shape&) = delete;`.
+
+## 7. Putting it together
+
+**Three kinds of member functions:**
+
+| | Ordinary | Virtual | Pure virtual (`= 0`) |
+|---|---|---|---|
+| Chosen at | compile time | run time | run time |
+| The base class has a body | yes | yes | optional |
+| Derived classes must override | no | no | yes, to create objects |
+| Can create base objects | yes | yes | no |
+
+**An example with all four good habits.** The base has a virtual destructor, derived classes write `override`, objects are passed by reference, and no virtual function is called in a constructor:
 
 ```cpp run
 #include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
 
-struct Base {
-    Base() { init(); }                       // calls Base::init
-    virtual void init() { std::cout << "Base::init\n"; }
-    virtual ~Base() = default;
+class Notifier {                                                    // an interface
+public:
+    virtual ~Notifier() = default;                                  // 1. virtual destructor
+    virtual void send(const std::string& msg) = 0;
 };
-struct Derived : Base {
-    void init() override { std::cout << "Derived::init\n"; }
+class Email final : public Notifier {
+public:
+    void send(const std::string& msg) override { std::cout << "email: " << msg << "\n"; }   // 2. override
+};
+class Sms final : public Notifier {
+public:
+    void send(const std::string& msg) override { std::cout << "sms: " << msg.substr(0, 5) << "\n"; }
 };
 
-int main() { Derived d; }
+void alert(Notifier& n, const std::string& msg) { n.send(msg); }    // 3. a reference, no slicing
+
+int main() {
+    std::vector<std::unique_ptr<Notifier>> all;
+    all.push_back(std::make_unique<Email>());
+    all.push_back(std::make_unique<Sms>());
+    for (auto& n : all) alert(*n, "disk is full");
+}
 ```
 ```output
-Base::init
+email: disk is full
+sms: disk 
 ```
 
-While the `Base` constructor runs, the `Derived` part does not exist yet. The vptr points to the vtable of `Base` at that moment, and switches to `Derived` only when the `Derived` constructor takes its turn.
+**Follow the call `n.send(msg)` from start to end:** the compiler sees that `send` is virtual and generates a table lookup → at run time the vptr is read from the start of the object → the slot of `send` is read from the vtable of `Email` → jump to `Email::send`. The second object takes the same path with a different table.
 
-## 3. Comparison
+**Should you use virtual functions?**
 
-| | Ordinary function | Virtual function | Pure virtual (`= 0`) |
+| | Virtual | Template or CRTP | `std::variant` and `visit` |
 |---|---|---|---|
-| Chosen at | Compile time | Run time | Run time |
-| Base has a body | Yes | Yes | Not required, but allowed |
-| Derived must override | No | No | Yes, to be instantiable |
-| Base can be instantiated | Yes | Yes | No, it is abstract |
+| Type known at | run time | compile time | run time, from a fixed set |
+| Adding a type | easy, old code untouched | easy, recompile the users | the list of types must change |
+| Inlining | hard | easy | usually possible |
+| Heap allocation | usually needed | no | no |
 
-| | Overload | Override | Name hiding |
-|---|---|---|---|
-| Where | Same scope | Derived class, for a virtual base function | Derived class, same name |
-| Signature | Different parameters | Must match | Anything |
-| Decided at | Compile time | Run time | Compile time |
+Use virtual when new kinds must be added without changing old code. Use templates when the type is known at compile time and speed matters. Use variant for a small, fixed set of types. The lesson [Static and dynamic polymorphism](#/en/l/static-dynamic-poly) compares them in more detail.
 
-| | Virtual | Template or CRTP | `std::variant` + `visit` |
-|---|---|---|---|
-| Type known at | Run time | Compile time | Run time, from a fixed set |
-| Adding a type | Easy, old code unchanged | Easy, users are recompiled | The type list must change |
-| Inlining | Hard | Easy | Usually possible |
-| Heap allocation | Often needed | No | No |
-
-**How to choose:** use virtual when new types must be added without touching old code; use templates when the type is known at compile time and speed matters; use a variant for a small, fixed set of types.
-
-## 4. Interview questions
+## 8. Interview questions
 
 ### [vt-what] [fresher] What is a virtual function and what is it for?
 @short
@@ -431,7 +638,7 @@ How to avoid it:
 - breaks the ABI, wrong function called with no warning
 - recompile, or use pimpl or a new interface
 
-## 5. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 

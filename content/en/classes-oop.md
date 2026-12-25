@@ -1,49 +1,116 @@
-# Classes and the four pillars of OOP
-@hook The four pillars of OOP are a familiar opening question. Anyone can recite the definitions; you stand out when you can say what an object really contains, where `this` comes from, and when **not** to use inheritance.
+# Classes and the four OOP pillars
+@hook The four pillars of OOP are a familiar opening question. Anybody can recite definitions; you score when you can say what an object really contains, where `this` comes from and when **not** to inherit.
 
-## 1. Definition and how it works
+## Overview
 
-- **Class**: a blueprint made of data and the functions that work on it.
-- **Object**: one concrete instance that takes up real memory.
+Try writing banking software with loose variables and functions: there is a variable `balance`, dozens of functions, and every function can modify `balance`. One day the balance is negative. Who did it? You would have to read every function to find out.
 
-The four pillars, one sentence each:
+**Object-oriented programming** (OOP) solves this by grouping data with the functions that are allowed to touch it into one unit called a **class**. There is only one door through which the balance can change. From that idea grow the four pillars that every interview asks about:
 
-- **Encapsulation**: keep data and functions together, and allow changes only through public functions so the data stays valid.
-- **Abstraction**: users see *what* it can do without needing to know *how*.
-- **Inheritance**: a derived class takes on the interface and implementation of its base class.
-- **Polymorphism**: the same call behaves differently depending on the object's real type.
-
-### Under the hood: what an object contains, and what `this` is
-
-```diagram object-this
-1. Each object contains only its own data members.
-2. The code of member functions sits in the text segment, **one shared copy**. Adding functions never makes an object bigger.
-3. `a.add(5)` is really `add(&a, 5)`. The address of `a` is passed invisibly; that is `this`.
-4. A call on `b` runs the same code with a different `this`.
+```map
+Classes and objects :: The blueprint, and the thing built from it.
+Constructors and destructors :: What runs when an object is born and when it dies.
+The this pointer :: How a member function knows which object it works for.
+Encapsulation :: Keep data inside, let it change only through the front door.
+Inheritance :: Build a new class on top of an existing one.
+Polymorphism :: One call, many ways of doing it.
+Abstraction :: Show what can be done, hide how.
 ```
+
+The first three parts are the foundation. The other four are the pillars, and each builds on the previous one in this order.
+
+## 1. Classes and objects
+
+### What it is
+
+- A **class** is a blueprint: it says which data an object will have and what it can do. The class itself takes no memory at run time.
+- An **object** is what you build from the blueprint, and it occupies real memory. One class can produce any number of objects, each with its own data.
+
+The data in a class are its **data members**, the functions are its **member functions** (methods).
+
+### How to use it
 
 ```cpp run
 #include <iostream>
+#include <string>
 
-class Account {
-    int balance_ = 0;
-public:
-    void add(int n) { balance_ += n; }          // this->balance_ += n
-    int  balance() const { return balance_; }   // this points to const
-    static int fee() { return 2; }              // no this
+class Dog {
+public:                                     // everybody may use this part
+    explicit Dog(std::string n) : name(std::move(n)) {}
+    void bark() const { std::cout << name << ": woof\n"; }
+private:                                    // only Dog's own functions may
+    std::string name;
 };
 
 int main() {
-    Account a, b;
-    a.add(5);
-    std::cout << a.balance() << b.balance() << " " << sizeof(Account) << " " << Account::fee() << "\n";
+    Dog a("Rex"), b("Milo");                // two objects, each with its own name
+    a.bark();
+    b.bark();
 }
 ```
 ```output
-50 4 2
+Rex: woof
+Milo: woof
 ```
 
-### Under the hood: construction and destruction order
+### Under the hood
+
+An object contains only its **data members**, in declaration order, plus padding. Functions are not inside the object. So a `Dog` is exactly as large as one `std::string`, whether it has one function or a hundred.
+
+In C++ `struct` and `class` are the same thing with different defaults: `struct` is `public`, `class` is `private`.
+
+### Common mistakes
+
+**`Dog d();` does not create an object.** The compiler reads it as "declare a **function** named `d` that takes nothing and returns a `Dog`". Write `Dog d;` or `Dog d{};`.
+
+**Forgetting the `;` after the closing `}` of a class.** The error usually points to the next line and looks unrelated.
+
+## 2. Constructors and destructors
+
+### What it is
+
+- A **constructor** runs when an object is created. Its job: bring the object into a usable state.
+- A **destructor** (`~Dog`) runs when the object dies. Its job: give back what the object holds, such as memory, a file or a lock.
+
+### How to use it
+
+Initialize members in the **initializer list**, the part after the colon:
+
+```cpp run
+#include <iostream>
+#include <string>
+
+class User {
+    std::string name;
+    int level = 1;                              // a default right here
+public:
+    User(std::string n, int l) : name(std::move(n)), level(l) {}
+    explicit User(std::string n) : User(std::move(n), 1) {}     // delegates to the other constructor
+    void show() const { std::cout << name << " " << level << "\n"; }
+};
+
+int main() {
+    User("Ann", 5).show();
+    User("Bob").show();
+}
+```
+```output
+Ann 5
+Bob 1
+```
+
+**Why not assign inside the constructor body?** Because by the time you reach the `{`, every member **has already been created**. Assigning there does the work twice: create it empty, then overwrite it. Worse, some things cannot be assigned at all: `const` members, references, and types without a default constructor.
+
+**What is `explicit` for?** A constructor with one parameter is an implicit conversion. Without `explicit`, the function `void greet(User u)` also accepts `greet(std::string("Ann"))`, perhaps without you meaning it. Write `explicit` by default. Leave it out only when the conversion is obvious, such as `const char*` to `std::string`.
+
+### Under the hood
+
+```diagram ctor-order
+1. Creating a derived object: the **base class** part is built first.
+2. Then the **members**, in the order they are **declared**, not the order written in the initializer list.
+3. The **constructor body** runs last. By then everything is ready.
+4. Destruction goes **exactly backwards**: the destructor body, the members, then the base class.
+```
 
 ```cpp run
 #include <iostream>
@@ -57,8 +124,8 @@ struct Log {
 struct Base { Log b{"base"}; };
 
 struct Car : Base {
-    Log engine, wheels;                       // this order decides
-    Car() : wheels("wheels"), engine("engine") { std::cout << "car "; }
+    Log engine, wheels;                                         // this order decides
+    Car() : wheels("wheels"), engine("engine") { std::cout << "car "; }     // writing it the other way changes nothing
 };
 
 int main() { Car c; }
@@ -67,16 +134,11 @@ int main() { Car c; }
 +base +engine +wheels car -wheels -engine -base
 ```
 
-Construction: base class → members **in declaration order** → constructor body. Destruction is exactly the reverse. Writing the initializer list in another order only earns a warning (`-Wreorder`); it does not change the order.
+The order is reversed because something created later may depend on something created earlier.
 
-## 2. Usage and pitfalls
+### Common mistakes
 
-- Make data members `private`. For plain data with no rules to protect, just use a `struct`.
-- Initialize in the initializer list or right at the declaration, not by assigning in the constructor body.
-- Mark single-argument constructors `explicit`.
-- Prefer **containing** an object (composition) over inheriting from it.
-
-### Mistake 1: initializing a member from one that has no value yet
+**Initializing a member from one that has no value yet:**
 
 ```cpp run bad
 #include <iostream>
@@ -84,54 +146,362 @@ Construction: base class → members **in declaration order** → constructor bo
 struct Buffer {
     int bytes;                     // declared first, so initialized first
     int count;
-    Buffer(int n) : count(n), bytes(count * 4) {}      // count is still garbage
+    Buffer(int n) : count(n), bytes(count * 4) {}      // count is still garbage when bytes is computed
 };
 
 int main() {
     Buffer b(10);
-    std::cout << b.count << "\n";                      // do not trust b.bytes
+    std::cout << b.count << "\n";                      // count is right, b.bytes cannot be trusted
 }
 ```
 ```output
 10
 ```
 
-The fix: compute it from the parameter, `bytes(n * 4)`.
+Compute from the parameter to be safe: `bytes(n * 4)`. The compiler warns about this with `-Wall`.
 
-### Mistake 2: `Widget w();`
+**Calling a virtual function in a constructor.** The derived part does not exist yet, so the base version runs. See [Virtual functions and vtables](#/en/l/virtual-vtable).
 
-This declares a **function** called `w`; it does not create an object. Write `Widget w;` or `Widget w{};`.
+## 3. The this pointer
 
-### Mistake 3: missing `explicit`
+### What it is
 
-`class String { String(int capacity); };` allows `String s = 10;` and passing the number `10` to a function that takes a `String`. `explicit` blocks that silent conversion.
+The code of a member function exists **once**, shared by all objects. So when you call `a.add(5)`, how does the function know to change `a` and not `b`? The address of `a` is passed in invisibly. Inside the function that address is called `this`.
 
-### Mistake 4: a getter and a setter for every member
+```diagram object-this
+1. Each object contains only its own data members.
+2. The code of member functions sits in the text segment, **one shared copy**. Adding functions never makes an object bigger.
+3. `a.add(5)` is really `add(&a, 5)`. The address of `a` is passed invisibly; that is `this`.
+4. A call on `b` runs the same code with a different `this`.
+```
 
-That is not encapsulation, just a longer way to write `public`. Offer meaningful actions: `withdraw(50)`, which checks the balance, instead of `setBalance(getBalance() - 50)`.
+### How to use it
 
-## 3. Comparison
+```cpp run
+#include <iostream>
+
+class Account {
+    int balance = 0;
+public:
+    Account& add(int n) {
+        this->balance += n;                     // balance += n means the same
+        return *this;                           // returns this very object, so calls can be chained
+    }
+    int  get() const { return balance; }        // const: this points to a read only object
+    static int fee() { return 2; }              // static: there is no this
+};
+
+int main() {
+    Account a, b;
+    a.add(5).add(10);
+    std::cout << a.get() << " " << b.get() << " " << sizeof(Account) << " " << Account::fee() << "\n";
+}
+```
+```output
+15 0 4 2
+```
+
+### Under the hood
+
+`this` goes in as the first argument, in register `rdi` on Linux x86-64. Calling an ordinary member function costs no more than calling a free function that takes a pointer.
+
+In a `const` function, `this` has type `const Account*`. That is why the compiler rejects any line that modifies the data, and why a `const` object can only call `const` functions.
+
+### Common mistakes
+
+**A parameter with the same name as a member.** `void set(int balance) { balance = balance; }` assigns the parameter to itself. Write `this->balance = balance;`, or choose another name.
+
+**Keeping `this` longer than the object.** A `[this]` lambda that is put into a queue and runs after the object is destroyed uses a dangling pointer.
+
+## 4. Encapsulation
+
+### What it is
+
+**Encapsulation**: keep data `private` and let it change only through public functions. The goal is not secrecy but **keeping the data valid at all times**.
+
+A condition that must always hold for a class is its **invariant**, for example "the balance is never negative". The constructor establishes it and every public function preserves it.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+class Account {
+    int balance = 0;                                // invariant: always >= 0
+public:
+    void deposit(int n)  { if (n > 0) balance += n; }
+    bool withdraw(int n) {
+        if (n <= 0 || n > balance) return false;    // the only way out, so one check is enough
+        balance -= n;
+        return true;
+    }
+    int get() const { return balance; }
+};
+
+int main() {
+    Account a;
+    a.deposit(100);
+    std::cout << a.withdraw(30) << a.withdraw(500) << " " << a.get() << "\n";
+    // does not compile
+}
+```
+```output
+10 70
+```
+
+There are three levels of access:
+
+| | The class's own functions | Derived classes | Outside |
+|---|---|---|---|
+| `public` | yes | yes | yes |
+| `protected` | yes | yes | no |
+| `private` | yes | no | no |
+
+### Under the hood
+
+Access is checked **at compile time** and costs nothing at run time. In memory a `private` member sits right next to the `public` ones with no protection. Encapsulation guards against mistakes, not against attackers.
+
+### When to use it
+
+When members have **constraints** between them. If every value is valid, as in `struct Point { int x, y; };`, leave them `public`.
+
+### Common mistakes
+
+**Writing a getter and a setter for every member.** That is just `public` with more typing. Offer meaningful **actions**: `withdraw(50)` instead of `setBalance(getBalance() - 50)`.
+
+**Returning a reference to internal data.** `std::vector<int>& items()` opens the back door wide, and anybody can modify it without any check. Return a `const` reference.
+
+## 5. Inheritance
+
+### What it is
+
+**Inheritance**: a new class takes over the data and functions of an existing one, then adds or changes things. The old class is the base class, the new one the derived class. `public` inheritance says "the derived class **is a** kind of base class".
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <string>
+
+class Animal {
+    std::string name;
+public:
+    explicit Animal(std::string n) : name(std::move(n)) {}
+    const std::string& who() const { return name; }
+};
+
+class Bird : public Animal {                        // a Bird is an Animal
+    int wings = 2;
+public:
+    explicit Bird(std::string n) : Animal(std::move(n)) {}      // the base part must be built
+    int count() const { return wings; }
+};
+
+void greet(const Animal& a) { std::cout << "hi " << a.who() << "\n"; }
+
+int main() {
+    Bird b("Kiwi");
+    greet(b);                                       // a Bird works where an Animal is expected
+    std::cout << b.count() << "\n";
+}
+```
+```output
+hi Kiwi
+2
+```
+
+### Under the hood
+
+A derived object **contains a complete base object** at its beginning, followed by its own members. Because the base part comes first, a `Bird*` can be used as an `Animal*` without changing the address.
+
+### When to use it
+
+When there is a true "is a" relationship and you need to handle many kinds through one base type. If you only want to **reuse code**, **contain** it as a member (composition):
 
 | | Inheritance | Composition |
 |---|---|---|
-| Relationship | "is a" | "has a" |
-| Coupling | tight: base changes affect derived classes | loose |
-| Change at run time | no | yes, replace the member |
-| Use it when | you need polymorphism through a shared interface | you want to reuse functionality |
+| Relationship | "is a": a bird is an animal | "has a": a car has an engine |
+| Coupling | tight, changes in the base affect the derived class | loose |
+| Can change at run time | no | yes, swap the member |
+| Use it when | you need polymorphism | you want to reuse functionality |
 
-| | Encapsulation | Abstraction |
-|---|---|---|
-| Question | who may change the data? | what does the user need to know? |
-| Tools | `private`, public functions | interfaces, abstract classes |
-| Benefit | the data is always valid | change the implementation without affecting users |
+### Common mistakes
 
-| Inheritance | The base's `public` becomes | Meaning |
-|---|---|---|
-| `public` | `public` | is a |
-| `protected` | `protected` | rarely used |
-| `private` | `private` | is implemented with |
+**Inheriting because things "look similar".** If `Stack` inherits from `vector` to reuse `push_back`, it also exposes `insert` in the middle, which breaks the meaning of a stack. Contain a `vector` instead.
 
-## 4. Interview questions
+**Deep inheritance trees.** Change something at the top and you cannot tell what breaks below. Two levels are enough for most cases: an interface and the classes that implement it.
+
+## 6. Polymorphism
+
+### What it is
+
+**Polymorphism**: the same call, but what happens depends on the **real type** of the object. The calling code does not need to know how many kinds there are, and adding a new kind does not change it.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <vector>
+
+struct Shape {
+    virtual double area() const = 0;                // derived classes must answer
+    virtual ~Shape() = default;
+};
+struct Square : Shape {
+    double side;
+    explicit Square(double s) : side(s) {}
+    double area() const override { return side * side; }
+};
+struct Circle : Shape {
+    double r;
+    explicit Circle(double x) : r(x) {}
+    double area() const override { return 3 * r * r; }      // pi = 3 keeps the numbers simple
+};
+
+double total(const std::vector<std::unique_ptr<Shape>>& v) {
+    double s = 0;
+    for (const auto& p : v) s += p->area();         // no if that asks "which shape"
+    return s;
+}
+
+int main() {
+    std::vector<std::unique_ptr<Shape>> v;
+    v.push_back(std::make_unique<Square>(2));
+    v.push_back(std::make_unique<Circle>(1));
+    std::cout << total(v) << "\n";
+}
+```
+```output
+7
+```
+
+Add a `Triangle` tomorrow and the function `total` does not change by a single character.
+
+### Under the hood
+
+The keyword `virtual` gives every object an extra hidden pointer to the function table of its class. The call `p->area()` looks into that table at run time. Details in [Virtual functions and vtables](#/en/l/virtual-vtable).
+
+That is **dynamic** polymorphism. Overloading and templates are polymorphism as well, but the function is chosen at compile time, which is called **static** polymorphism. See [Static and dynamic polymorphism](#/en/l/static-dynamic-poly).
+
+### Common mistakes
+
+**Copying a derived object into a base variable.** `Shape s = circle;` cuts off the derived part (object slicing). Polymorphism only works through pointers and references.
+
+**A base class without a `virtual` destructor.** Deleting a derived object through a base pointer is then UB.
+
+## 7. Abstraction
+
+### What it is
+
+**Abstraction**: users of a class only see **what it can do** and need not know **how**. To drive a car you need the wheel and the pedals, not whether the engine burns gasoline or runs on electricity.
+
+### How to use it
+
+The clearest tool in C++ is an **interface**: a class that has only pure virtual functions.
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <string>
+
+struct Storage {                                        // says only what can be done
+    virtual void save(const std::string& k, int v) = 0;
+    virtual int  load(const std::string& k) const = 0;
+    virtual ~Storage() = default;
+};
+
+class MemoryStorage : public Storage {                  // one way of doing it
+    std::map<std::string, int> data;
+public:
+    void save(const std::string& k, int v) override { data[k] = v; }
+    int  load(const std::string& k) const override { auto it = data.find(k); return it == data.end() ? 0 : it->second; }
+};
+
+void play(Storage& s) { s.save("score", s.load("score") + 10); }    // does not know where the data lives
+
+int main() {
+    MemoryStorage m;
+    play(m);
+    play(m);
+    std::cout << m.load("score") << "\n";
+}
+```
+```output
+20
+```
+
+To store data in a file, write a `FileStorage` as well. The function `play` stays the same.
+
+### When to use it
+
+At the borders between parts of a program: where the implementation may change later, or where tests need to plug in a fake. A class with a single implementation that nobody needs to replace does not need an interface.
+
+### Common mistakes
+
+**Mixing up encapsulation and abstraction.** Encapsulation answers "**who may change** this data?". Abstraction answers "what do users **need to know**?". A class can be perfectly encapsulated and still reveal how it works, for example through a function called `getMysqlConnection()`.
+
+## 8. Putting it together
+
+**The four pillars in one table:**
+
+| Pillar | Answers the question | Tool in C++ | Benefit |
+|---|---|---|---|
+| Encapsulation | who may change the data? | `private`, public functions | the data is always valid |
+| Abstraction | what do users need to know? | interfaces, pure virtual functions | change the implementation without touching users |
+| Inheritance | how is the new kind like the old one? | `class B : public A` | a common base type |
+| Polymorphism | one type to call, many behaviors? | `virtual`, `override` | add new kinds without changing old code |
+
+**All four at once in a payroll system:**
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+class Employee {                                                    // abstraction: everybody can answer pay()
+    std::string name;                                               // encapsulation
+public:
+    explicit Employee(std::string n) : name(std::move(n)) {}
+    virtual ~Employee() = default;
+    const std::string& who() const { return name; }
+    virtual int pay() const = 0;
+};
+
+class Monthly : public Employee {                                   // inheritance
+    int salary;
+public:
+    Monthly(std::string n, int s) : Employee(std::move(n)), salary(s) {}
+    int pay() const override { return salary; }
+};
+
+class Hourly : public Employee {
+    int hours, rate;
+public:
+    Hourly(std::string n, int h, int r) : Employee(std::move(n)), hours(h), rate(r) {}
+    int pay() const override { return hours * rate; }
+};
+
+int main() {
+    std::vector<std::unique_ptr<Employee>> team;
+    team.push_back(std::make_unique<Monthly>("Ann", 1000));
+    team.push_back(std::make_unique<Hourly>("Bob", 40, 20));
+    for (const auto& e : team) std::cout << e->who() << " " << e->pay() << "\n";    // polymorphism
+}
+```
+```output
+Ann 1000
+Bob 800
+```
+
+**When do you not need OOP?** When there is no state to protect. A function that computes tax from income is a free function, it does not need a `TaxCalculator` class. For plain data use a `struct`.
+
+**Want to hide even the `private` members from the header?** There is a technique called Pimpl: the header only contains a pointer to the implementation, which lives in the `.cpp`. When the inside changes, the users need not be recompiled. See [Pimpl, type erasure, CRTP, policies](#/en/l/cpp-idioms).
+
+**Order of preference when designing:** a free function if it is enough, then a `struct`, then a class with an invariant, then composition, and inheritance last.
+
+## 9. Interview questions
 
 ### [co-four] [fresher] Explain the four pillars of OOP.
 @short
@@ -237,7 +607,7 @@ A detail people trip over: the destructor must be defined in the cpp file, becau
 - costs an allocation and a pointer hop
 - destructor in the cpp file
 
-## 5. Before you walk into the interview
+## 10. Before you walk into the interview
 
 **Five things to remember**
 
