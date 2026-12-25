@@ -138,31 +138,36 @@
      "id": "raii-exceptions",
      "vi": "RAII và exception",
      "en": "RAII and exceptions",
-     "tags": "noexcept unwinding exception safety"
+     "tags": "noexcept unwinding exception safety",
+     "ready": true
     },
     {
      "id": "smart-pointers",
      "vi": "Smart pointer",
      "en": "Smart pointers",
-     "tags": "unique_ptr shared_ptr weak_ptr control block"
+     "tags": "unique_ptr shared_ptr weak_ptr control block",
+     "ready": true
     },
     {
      "id": "move-semantics",
      "vi": "Move semantics",
      "en": "Move semantics",
-     "tags": "rvalue lvalue std::move forward"
+     "tags": "rvalue lvalue std::move forward",
+     "ready": true
     },
     {
      "id": "lambda-function",
      "vi": "Lambda, function pointer, std::function",
      "en": "Lambdas, function pointers, std::function",
-     "tags": "capture closure callback con trỏ hàm"
+     "tags": "capture closure callback con trỏ hàm",
+     "ready": true
     },
     {
      "id": "templates",
      "vi": "Template",
      "en": "Templates",
-     "tags": "concepts sfinae specialization instantiation"
+     "tags": "concepts sfinae specialization instantiation",
+     "ready": true
     }
    ]
   },

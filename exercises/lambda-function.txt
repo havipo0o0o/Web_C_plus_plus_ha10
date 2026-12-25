@@ -1,0 +1,252 @@
+=== lf-predict-capture
+level: 1
+time: 8
+title.vi: Lambda giữ giá trị nào?
+title.en: Which value does the lambda hold?
+--- desc.vi
+Viết ra những gì chương trình in.
+--- desc.en
+Write down what the program prints.
+--- code
+#include <functional>
+#include <iostream>
+#include <vector>
+
+int main() {
+    int x = 1;
+    auto a = [x] { return x; };
+    auto b = [&x] { return x; };
+    auto c = [x]() mutable { return ++x; };
+    x = 10;
+    std::cout << a() << " " << b() << " " << c() << c() << " " << x << "\n";
+
+    auto d = c;                       // copy cả trạng thái / copies the state too
+    std::cout << c() << d() << "\n";
+
+    std::vector<std::function<int()>> v;
+    for (int i = 0; i < 3; ++i) v.push_back([i] { return i * i; });
+    for (auto& f : v) std::cout << f();
+    std::cout << "\n";
+}
+--- expected
+1 10 23 10
+44
+014
+--- hints.vi
+- `a` và `c` copy `x` lúc nó còn là 1.
+- `c` sửa bản copy của riêng nó, và nhớ giữa các lần gọi.
+- `d` là bản copy của `c` tại lúc đó. Sau đó hai bên độc lập.
+--- hints.en
+- `a` and `c` copied `x` while it was still 1.
+- `c` modifies its own copy and remembers it between calls.
+- `d` is a copy of `c` at that moment. After that the two are independent.
+--- explain.vi
+Sau dòng đầu, `x` bên trong `c` là 3. `d` copy trạng thái đó, nên cả hai lần gọi tiếp đều ra 4.
+
+Capture `[i]` tạo ba bản copy khác nhau. Nếu viết `[&i]`, cả ba cùng trỏ tới biến `i` đã chết sau vòng lặp: UB.
+--- explain.en
+After the first line, the `x` inside `c` is 3. `d` copies that state, so both of the next calls give 4.
+
+Capturing `[i]` makes three separate copies. With `[&i]`, all three would refer to an `i` that is dead after the loop: UB.
+
+=== lf-fix-button
+level: 3
+time: 12
+title.vi: Callback gọi vào object đã chết
+title.en: The callback that calls a dead object
+--- desc.vi
+`Counter` đăng ký callback `[this]` vào `Button`, nhưng nút có thể sống lâu hơn `Counter`. Khi `Counter` đã bị hủy thì bấm nút không được làm gì. Sửa `attach`.
+
+`Counter` luôn được tạo bằng `std::make_shared`. Nút **không** được giữ cho `Counter` sống.
+--- desc.en
+`Counter` registers a `[this]` callback with a `Button`, but the button may outlive the `Counter`. Once the `Counter` is destroyed, a click must do nothing. Fix `attach`.
+
+A `Counter` is always created with `std::make_shared`. The button must **not** keep the `Counter` alive.
+--- starter
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <vector>
+
+class Button {
+    std::vector<std::function<void()>> handlers_;
+public:
+    void onClick(std::function<void()> f) { handlers_.push_back(std::move(f)); }
+    void click() { for (auto& f : handlers_) f(); }
+};
+
+class Counter {
+    int n_ = 0;
+public:
+    void attach(Button& b) {
+        b.onClick([this] { ++n_; });
+    }
+    int value() const { return n_; }
+};
+
+int main() {
+    Button b;
+    {
+        auto c = std::make_shared<Counter>();
+        c->attach(b);
+        b.click();
+        std::cout << c->value() << "\n";    // 1
+    }
+    b.click();                              // không được crash / must not crash
+}
+--- solution
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <vector>
+
+class Button {
+    std::vector<std::function<void()>> handlers_;
+public:
+    void onClick(std::function<void()> f) { handlers_.push_back(std::move(f)); }
+    void click() { for (auto& f : handlers_) f(); }
+};
+
+class Counter : public std::enable_shared_from_this<Counter> {
+    int n_ = 0;
+public:
+    void attach(Button& b) {
+        b.onClick([weak = weak_from_this()] {
+            if (auto self = weak.lock()) ++self->n_;     // còn sống mới làm / only if still alive
+        });
+    }
+    int value() const { return n_; }
+};
+
+int main() {
+    Button b;
+    {
+        auto c = std::make_shared<Counter>();
+        c->attach(b);
+        b.click();
+        std::cout << c->value() << "\n";    // 1
+    }
+    b.click();                              // không được crash / must not crash
+}
+--- wrong
+#include <functional>
+#include <memory>
+#include <vector>
+class Button {
+    std::vector<std::function<void()>> h;
+public:
+    void onClick(std::function<void()> f) { h.push_back(std::move(f)); }
+    void click() { for (auto& f : h) f(); }
+};
+class Counter : public std::enable_shared_from_this<Counter> {
+    int n_ = 0;
+public:
+    void attach(Button& b) { b.onClick([self = shared_from_this()] { ++self->n_; }); }
+    int value() const { return n_; }
+};
+--- tests
+TEST("Bấm thì đếm|Clicks are counted") { Button b; auto c = std::make_shared<Counter>(); c->attach(b); b.click(); b.click(); CHECK_EQ(c->value(), 2); }
+TEST("Object chết thì bỏ qua|Ignored after the object dies") { Button b; { auto c = std::make_shared<Counter>(); c->attach(b); } b.click(); CHECK(true); }
+HIDDEN("Nút không giữ object sống|The button does not keep it alive") { Button b; auto c = std::make_shared<Counter>(); std::weak_ptr<Counter> w = c; c->attach(b); c.reset(); CHECK(w.expired()); }
+HIDDEN("Hai bộ đếm|Two counters") { Button b; auto a = std::make_shared<Counter>(); auto c = std::make_shared<Counter>(); a->attach(b); c->attach(b); a.reset(); b.click(); CHECK_EQ(c->value(), 1); }
+--- hints.vi
+- Capture `shared_ptr` thì object không bao giờ chết. Capture `this` thì không biết nó đã chết.
+- Kế thừa `std::enable_shared_from_this<Counter>` để có `weak_from_this()`.
+- Trong lambda: `if (auto self = weak.lock())`.
+--- hints.en
+- Capturing a `shared_ptr` means the object never dies. Capturing `this` means you cannot tell that it did.
+- Inherit from `std::enable_shared_from_this<Counter>` to get `weak_from_this()`.
+- In the lambda: `if (auto self = weak.lock())`.
+--- explain.vi
+Vẫn còn một điểm chưa đẹp: callback chết vẫn nằm trong danh sách của nút. Thiết kế tốt hơn trả về một object kết nối, tự hủy đăng ký trong destructor.
+--- explain.en
+One thing is still not ideal: dead callbacks stay in the button's list. A better design returns a connection object that unregisters itself in its destructor.
+
+=== lf-write-compose
+level: 4
+time: 15
+title.vi: Bộ lọc ghép nối
+title.en: Composable filters
+--- desc.vi
+Viết ba hàm, mỗi hàm trả về một lambda:
+
+- `greaterThan(int n)`: đúng khi `x > n`.
+- `both(f, g)`: đúng khi cả `f(x)` và `g(x)` đều đúng. Không gọi `g` nếu `f` đã sai.
+- `countCalls(f, int& calls)`: gọi `f` và tăng `calls` mỗi lần gọi.
+
+`both` và `countCalls` nhận mọi thứ gọi được, kể cả lambda chỉ move được. Không dùng `std::function`.
+--- desc.en
+Write three functions, each returning a lambda:
+
+- `greaterThan(int n)`: true when `x > n`.
+- `both(f, g)`: true when both `f(x)` and `g(x)` are true. Do not call `g` if `f` is already false.
+- `countCalls(f, int& calls)`: calls `f` and increments `calls` each time.
+
+`both` and `countCalls` accept anything callable, including move-only lambdas. Do not use `std::function`.
+--- starter
+#include <iostream>
+#include <utility>
+
+auto greaterThan(int n) {
+    return [&](int x) { return x > n; };
+}
+
+template <class F, class G>
+auto both(F f, G g) {
+    return [=](int x) { return f(x) && g(x); };
+}
+
+template <class F>
+auto countCalls(F f, int& calls) {
+    return [=, &calls](int x) { ++calls; return f(x); };
+}
+
+int main() {
+    auto f = both(greaterThan(2), [](int x) { return x % 2 == 0; });
+    std::cout << f(4) << f(3) << f(2) << "\n";    // 100
+}
+--- solution
+#include <iostream>
+#include <utility>
+
+auto greaterThan(int n) {
+    return [n](int x) { return x > n; };
+}
+
+template <class F, class G>
+auto both(F f, G g) {
+    return [f = std::move(f), g = std::move(g)](int x) { return f(x) && g(x); };
+}
+
+template <class F>
+auto countCalls(F f, int& calls) {
+    return [f = std::move(f), &calls](int x) { ++calls; return f(x); };
+}
+
+int main() {
+    auto f = both(greaterThan(2), [](int x) { return x % 2 == 0; });
+    std::cout << f(4) << f(3) << f(2) << "\n";    // 100
+}
+--- wrong
+#include <utility>
+auto greaterThan(int n) { return [n](int x) { return x > n; }; }
+template <class F, class G> auto both(F f, G g) { return [f = std::move(f), g = std::move(g)](int x) { bool a = f(x), b = g(x); return a && b; }; }
+template <class F> auto countCalls(F f, int& calls) { return [f = std::move(f), &calls](int x) { ++calls; return f(x); }; }
+--- tests
+#include <memory>
+TEST("Ghép điều kiện|Combining conditions") { auto even = [](int x) { return x % 2 == 0; }; auto f = both(greaterThan(2), even); CHECK(f(4)); CHECK(!f(3)); CHECK(!f(2)); }
+TEST("Đếm lần gọi, dừng sớm|Counts calls, stops early") { int n = 0; auto f = both(greaterThan(5), countCalls(greaterThan(0), n)); f(1); f(9); f(3); CHECK_EQ(n, 1); }
+HIDDEN("Lambda chỉ move được|Move-only lambda") { auto p = std::make_unique<int>(3); auto f = both([p = std::move(p)](int x) { return x != *p; }, greaterThan(0)); CHECK(f(1)); CHECK(!f(3)); }
+HIDDEN("Ghép nhiều tầng|Nested") { auto f = both(both(greaterThan(1), greaterThan(2)), greaterThan(3)); CHECK(f(4)); CHECK(!f(3)); }
+--- hints.vi
+- `greaterThan` trả lambda ra ngoài, nên `n` phải được copy vào.
+- `[=]` copy `f`, không được với kiểu chỉ move được. Dùng init capture.
+- `calls` là tham chiếu do người gọi giữ sống, nên capture `&calls` là đúng.
+--- hints.en
+- `greaterThan` returns the lambda, so `n` must be copied into it.
+- `[=]` copies `f`, which fails for move-only types. Use an init capture.
+- `calls` refers to something the caller keeps alive, so `&calls` is right.
+--- explain.vi
+Vì mỗi lambda là một kiểu riêng, compiler thấy hết từ trên xuống dưới và thường gộp `both(greaterThan(2), even)` thành vài lệnh so sánh. Cùng bài này viết với `std::function` sẽ có một lời gọi gián tiếp ở mỗi tầng.
+--- explain.en
+Because each lambda has its own type, the compiler sees through the whole thing and usually turns `both(greaterThan(2), even)` into a few comparisons. The same code with `std::function` would have an indirect call at every level.

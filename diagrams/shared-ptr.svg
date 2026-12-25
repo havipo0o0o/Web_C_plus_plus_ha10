@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">
+<g data-to="3" class="stack"><rect class="box" x="14" y="36" width="104" height="44"/><text x="66" y="63" class="m mid">shared a</text></g>
+<g data-from="2" data-to="2" class="stack"><rect class="box" x="14" y="96" width="104" height="44"/><text x="66" y="123" class="m mid">shared b</text></g>
+<g data-from="3" class="data"><rect class="box" x="14" y="156" width="104" height="44"/><text x="66" y="183" class="m mid">weak w</text></g>
+<g data-to="3" class="heap"><rect class="box" x="230" y="36" width="156" height="44"/><text x="308" y="63" class="h tc mid">object</text></g>
+<g data-from="4" class="gray"><rect class="box dash" x="230" y="36" width="156" height="44"/><text x="308" y="63" class="d mid" data-en="destroyed">đã hủy</text></g>
+<g class="ro"><rect class="box" x="230" y="96" width="156" height="74"/><text x="308" y="116" class="tc mid">control block</text></g>
+<g data-to="1"><text x="240" y="138" class="m">strong = 1</text><text x="240" y="158" class="m">weak = 0</text></g>
+<g data-from="2" data-to="2"><text x="240" y="138" class="m">strong = 2</text><text x="240" y="158" class="m">weak = 0</text></g>
+<g data-from="3" data-to="3"><text x="240" y="138" class="m">strong = 1</text><text x="240" y="158" class="m">weak = 1</text></g>
+<g data-from="4"><text x="240" y="138" class="m">strong = 0</text><text x="240" y="158" class="m">weak = 1</text></g>
+<g data-to="3" class="gray"><path class="arr" d="M118 52h100"/><path class="tip" d="M230 52l-12-6v12z"/><path class="arr" d="M118 66L220 106"/><path class="tip" d="M230 110l-13 1 5-11z"/></g>
+<g data-from="2" data-to="2" class="gray"><path class="arr" d="M118 112L220 72"/><path class="tip" d="M230 68l-9 10-4-11z"/><path class="arr" d="M118 124h100"/><path class="tip" d="M230 124l-12-6v12z"/></g>
+<g data-from="3" class="data"><path class="arr dash" d="M118 178L220 152"/><path class="tip" d="M230 149l-10 9-3-12z"/></g>
+<g data-to="1"><text x="14" y="236" class="m">auto a = make_shared&lt;T&gt;();</text></g>
+<g data-from="2" data-to="2"><text x="14" y="236" class="m">auto b = a;</text></g>
+<g data-from="3" data-to="3"><text x="14" y="236" class="m">b.reset(); weak_ptr w = a;</text></g>
+<g data-from="4"><text x="14" y="236" class="m">a.reset(); w.lock() == nullptr</text></g>
+</svg>

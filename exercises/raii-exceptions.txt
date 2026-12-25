@@ -1,0 +1,258 @@
+=== re-predict-throw
+level: 1
+time: 8
+title.vi: Exception đi qua đâu?
+title.en: Where does the exception go?
+--- desc.vi
+Viết ra những gì chương trình in, trên một dòng.
+--- desc.en
+Write down what the program prints, on one line.
+--- code
+#include <iostream>
+#include <stdexcept>
+
+struct G {
+    char c;
+    G(char c) : c(c) { std::cout << c; }
+    ~G() { std::cout << char(c - 32); }     // chữ hoa / upper case
+};
+
+void inner() {
+    G a('a');
+    try {
+        G b('b');
+        throw std::runtime_error("x");
+    } catch (const std::logic_error&) {
+        std::cout << "1";
+    }
+    std::cout << "2";
+}
+
+int main() {
+    try {
+        G c('c');
+        inner();
+        std::cout << "3";
+    } catch (const std::exception&) {
+        std::cout << "4";
+    }
+    std::cout << "5";
+}
+--- expected
+cabBAC45
+--- hints.vi
+- `runtime_error` không phải là `logic_error`. Cả hai đều kế thừa `std::exception`.
+- `catch` không khớp thì exception đi tiếp lên hàm gọi.
+- Trước khi vào `catch` trong `main`, mọi biến cục bộ trên đường đi đã bị hủy.
+--- hints.en
+- `runtime_error` is not a `logic_error`. Both derive from `std::exception`.
+- If a `catch` does not match, the exception travels on to the caller.
+- Before the `catch` in `main` runs, every local on the way has been destroyed.
+--- explain.vi
+Tạo `c`, `a`, `b`. Ném: `b` hủy (`B`), `catch` không khớp, `a` hủy (`A`), ra khỏi `inner`, `c` hủy (`C`), rồi `4`. Số `1`, `2`, `3` không bao giờ được in.
+--- explain.en
+Create `c`, `a`, `b`. On the throw: `b` is destroyed (`B`), the `catch` does not match, `a` is destroyed (`A`), we leave `inner`, `c` is destroyed (`C`), then `4`. The numbers `1`, `2` and `3` are never printed.
+
+=== re-write-guard
+level: 5
+time: 20
+title.vi: Viết ScopeGuard
+title.en: Write a ScopeGuard
+--- desc.vi
+Viết `ScopeGuard` chạy một hàm khi ra khỏi phạm vi, dùng để hoàn tác khi có lỗi:
+
+- `explicit ScopeGuard(std::function<void()> f)`
+- Destructor gọi `f`, trừ khi đã `dismiss()`.
+- Không copy được. Move được: sau khi move, chỉ object mới gọi `f`.
+- Nếu `f` ném exception thì destructor nuốt lại, không để chương trình dừng.
+--- desc.en
+Write a `ScopeGuard` that runs a function when leaving the scope, used to undo work on errors:
+
+- `explicit ScopeGuard(std::function<void()> f)`
+- The destructor calls `f`, unless `dismiss()` was called.
+- Not copyable. Movable: after a move, only the new object calls `f`.
+- If `f` throws, the destructor swallows it so the program does not stop.
+--- starter
+#include <functional>
+#include <iostream>
+#include <utility>
+
+class ScopeGuard {
+public:
+    explicit ScopeGuard(std::function<void()> f) { (void)f; }
+    void dismiss() {}
+};
+
+int main() {
+    ScopeGuard g([] { std::cout << "undo\n"; });     // undo
+}
+--- solution
+#include <functional>
+#include <iostream>
+#include <utility>
+
+class ScopeGuard {
+    std::function<void()> f_;
+public:
+    explicit ScopeGuard(std::function<void()> f) : f_(std::move(f)) {}
+    ~ScopeGuard() {
+        if (!f_) return;
+        try { f_(); } catch (...) {}            // destructor không được ném / a destructor must not throw
+    }
+    ScopeGuard(ScopeGuard&& o) noexcept : f_(std::exchange(o.f_, nullptr)) {}
+    ScopeGuard(const ScopeGuard&) = delete;
+    ScopeGuard& operator=(const ScopeGuard&) = delete;
+
+    void dismiss() { f_ = nullptr; }
+};
+
+int main() {
+    ScopeGuard g([] { std::cout << "undo\n"; });     // undo
+}
+--- wrong
+#include <functional>
+#include <utility>
+class ScopeGuard {
+    std::function<void()> f_; bool on_ = true;
+public:
+    explicit ScopeGuard(std::function<void()> f) : f_(std::move(f)) {}
+    ScopeGuard(ScopeGuard&& o) noexcept : f_(o.f_) {}
+    ~ScopeGuard() { if (on_) try { f_(); } catch (...) {} }
+    void dismiss() { on_ = false; }
+};
+--- tests
+#include <stdexcept>
+#include <type_traits>
+TEST("Chạy khi ra khỏi phạm vi|Runs when leaving the scope") { int n = 0; { ScopeGuard g([&] { ++n; }); CHECK_EQ(n, 0); } CHECK_EQ(n, 1); }
+TEST("dismiss thì không chạy|dismiss prevents it") { int n = 0; { ScopeGuard g([&] { ++n; }); g.dismiss(); } CHECK_EQ(n, 0); }
+TEST("Chạy khi có exception|Runs on an exception") { int n = 0; try { ScopeGuard g([&] { ++n; }); throw 1; } catch (int) {} CHECK_EQ(n, 1); }
+HIDDEN("Move: chỉ chạy một lần|Move: runs only once") { int n = 0; { ScopeGuard a([&] { ++n; }); ScopeGuard b = std::move(a); } CHECK_EQ(n, 1); CHECK(!std::is_copy_constructible_v<ScopeGuard>); }
+HIDDEN("Hàm ném exception|The function throws") { bool after = false; { ScopeGuard g([] { throw std::runtime_error("x"); }); } after = true; CHECK(after); }
+--- hints.vi
+- Một `std::function` rỗng đổi sang `false` trong điều kiện. Dùng nó làm dấu "không có gì để chạy".
+- `std::move` từ một `std::function` để lại trạng thái không xác định rõ. Đặt rõ ràng về rỗng bằng `std::exchange(o.f_, nullptr)`.
+- Bọc lời gọi trong destructor bằng `try/catch (...)`.
+--- hints.en
+- An empty `std::function` converts to `false` in a condition. Use that as "nothing to run".
+- Moving from a `std::function` leaves it in an unspecified state. Set it to empty explicitly with `std::exchange(o.f_, nullptr)`.
+- Wrap the call in the destructor in `try/catch (...)`.
+--- explain.vi
+Cách dùng điển hình, để đạt mức bảo đảm mạnh:
+
+- `list.push_back(x);`
+- `ScopeGuard undo([&] { list.pop_back(); });`
+- `db.insert(x);` (có thể ném)
+- `undo.dismiss();`
+
+Nếu `insert` ném, danh sách trở lại như cũ.
+--- explain.en
+A typical use, to reach the strong guarantee:
+
+- `list.push_back(x);`
+- `ScopeGuard undo([&] { list.pop_back(); });`
+- `db.insert(x);` (may throw)
+- `undo.dismiss();`
+
+If `insert` throws, the list goes back to what it was.
+
+=== re-fix-strong
+level: 3
+time: 12
+title.vi: Thêm nhiều phần tử, được hết hoặc không gì cả
+title.en: Add many items, all or nothing
+--- desc.vi
+`addAll` thêm từng số vào `Stock`, và ném `std::invalid_argument` khi gặp số âm. Vấn đề: các số đứng trước đã được thêm rồi. Sửa để đạt mức bảo đảm **mạnh**: ném thì `Stock` không đổi gì.
+--- desc.en
+`addAll` adds each number to `Stock` and throws `std::invalid_argument` on a negative one. The problem: the numbers before it have already been added. Fix it to give the **strong** guarantee: if it throws, `Stock` is unchanged.
+--- starter
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+class Stock {
+    std::vector<int> items_;
+    long long total_ = 0;
+public:
+    void addAll(const std::vector<int>& v) {
+        for (int x : v) {
+            if (x < 0) throw std::invalid_argument("negative");
+            items_.push_back(x);
+            total_ += x;
+        }
+    }
+    std::size_t size() const { return items_.size(); }
+    long long total() const { return total_; }
+};
+
+int main() {
+    Stock s;
+    s.addAll({1, 2});
+    try { s.addAll({5, -1}); } catch (const std::exception&) {}
+    std::cout << s.size() << " " << s.total() << "\n";    // 2 3
+}
+--- solution
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+class Stock {
+    std::vector<int> items_;
+    long long total_ = 0;
+public:
+    void addAll(const std::vector<int>& v) {
+        auto items = items_;                    // làm mọi việc có thể ném trên bản tạm / do everything that may throw on a copy
+        long long total = total_;
+        for (int x : v) {
+            if (x < 0) throw std::invalid_argument("negative");
+            items.push_back(x);
+            total += x;
+        }
+        items_.swap(items);                     // từ đây không gì có thể ném / nothing below can throw
+        total_ = total;
+    }
+    std::size_t size() const { return items_.size(); }
+    long long total() const { return total_; }
+};
+
+int main() {
+    Stock s;
+    s.addAll({1, 2});
+    try { s.addAll({5, -1}); } catch (const std::exception&) {}
+    std::cout << s.size() << " " << s.total() << "\n";    // 2 3
+}
+--- wrong
+#include <stdexcept>
+#include <vector>
+class Stock {
+    std::vector<int> items_; long long total_ = 0;
+public:
+    void addAll(const std::vector<int>& v) {
+        std::size_t old = items_.size();
+        for (int x : v) {
+            if (x < 0) { items_.resize(old); throw std::invalid_argument(""); }
+            items_.push_back(x); total_ += x;
+        }
+    }
+    std::size_t size() const { return items_.size(); }
+    long long total() const { return total_; }
+};
+--- tests
+TEST("Thêm bình thường|Normal use") { Stock s; s.addAll({1, 2, 3}); s.addAll({}); CHECK_EQ(s.size(), 3u); CHECK_EQ(s.total(), 6); }
+TEST("Lỗi ở giữa thì không đổi gì|An error changes nothing") { Stock s; s.addAll({1, 2}); bool thrown = false; try { s.addAll({5, 6, -1, 7}); } catch (const std::invalid_argument&) { thrown = true; } CHECK(thrown); CHECK_EQ(s.size(), 2u); CHECK_EQ(s.total(), 3); }
+HIDDEN("Dùng tiếp được sau lỗi|Still usable after an error") { Stock s; try { s.addAll({-1}); } catch (const std::invalid_argument&) {} s.addAll({4}); CHECK_EQ(s.size(), 1u); CHECK_EQ(s.total(), 4); }
+--- hints.vi
+- Tách làm hai phần: việc có thể ném, và việc chắc chắn không ném.
+- Cách 1: kiểm tra hết trước, rồi mới thêm. Nhưng `push_back` cũng có thể ném `bad_alloc`.
+- Cách 2: làm trên bản copy rồi `swap`.
+--- hints.en
+- Split the work in two: what may throw, and what certainly cannot.
+- Option 1: validate everything first, then add. But `push_back` can throw `bad_alloc` too.
+- Option 2: work on a copy, then `swap`.
+--- explain.vi
+Copy cả danh sách tốn O(n) mỗi lần gọi. Nhanh hơn: kiểm tra trước, rồi `items_.reserve(items_.size() + v.size())` (chỗ duy nhất có thể ném), sau đó `push_back` không còn cấp phát nữa.
+
+Trong phỏng vấn, nêu cả hai cách và đánh đổi của chúng.
+--- explain.en
+Copying the whole list costs O(n) per call. A faster way: validate first, then call `items_.reserve(items_.size() + v.size())` (the only step that can throw); after that, `push_back` no longer allocates.
+
+In an interview, mention both approaches and their trade-off.

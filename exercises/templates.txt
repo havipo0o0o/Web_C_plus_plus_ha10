@@ -1,0 +1,257 @@
+=== tp-predict-deduce
+level: 1
+time: 8
+title.vi: T là kiểu gì?
+title.en: What type is T?
+--- desc.vi
+`name<T>()` trả về tên của `T`. Viết ra những gì chương trình in.
+--- desc.en
+`name<T>()` returns the name of `T`. Write down what the program prints.
+--- code
+#include <iostream>
+
+template <class T> struct Name { static constexpr const char* v = "?"; };
+template <> struct Name<int> { static constexpr const char* v = "int"; };
+template <> struct Name<const int> { static constexpr const char* v = "const-int"; };
+template <> struct Name<int&> { static constexpr const char* v = "int&"; };
+template <> struct Name<const int&> { static constexpr const char* v = "const-int&"; };
+
+template <class T> void byValue(T)  { std::cout << Name<T>::v << " "; }
+template <class T> void byRef(T&)   { std::cout << Name<T>::v << " "; }
+template <class T> void forward(T&&) { std::cout << Name<T>::v << " "; }
+
+int main() {
+    int x = 0;
+    const int c = 0;
+    byValue(x); byValue(c);
+    byRef(x);   byRef(c);
+    forward(x); forward(c); forward(5);
+    std::cout << "\n";
+}
+--- expected
+int int int const-int int& const-int& int
+--- hints.vi
+- Truyền theo giá trị là một bản copy, nên `const` ở ngoài cùng bị bỏ.
+- `T&` phải giữ `const`, nếu không sẽ sửa được biến hằng.
+- `T&&` với lvalue suy ra `T` là kiểu tham chiếu; với rvalue thì không.
+--- hints.en
+- Passing by value makes a copy, so the outermost `const` is dropped.
+- `T&` has to keep the `const`, otherwise you could modify a constant.
+- `T&&` with an lvalue deduces `T` as a reference type; with an rvalue it does not.
+--- explain.vi
+Đây là toàn bộ quy tắc suy kiểu cần nhớ, và `auto` cũng theo đúng như vậy: `auto` như `byValue`, `auto&` như `byRef`, `auto&&` như `forward`.
+--- explain.en
+These are all the deduction rules you need, and `auto` follows the same ones: `auto` like `byValue`, `auto&` like `byRef`, `auto&&` like `forward`.
+
+=== tp-write-clamp
+level: 4
+time: 12
+title.vi: Template có ràng buộc
+title.en: A constrained template
+--- desc.vi
+Viết:
+
+- `clampTo(x, lo, hi)` cho mọi kiểu có `operator<`: trả `lo` nếu `x` nhỏ hơn `lo`, `hi` nếu `x` lớn hơn `hi`, ngược lại trả `x`. Chỉ được dùng `<`.
+- `average(v)` nhận `std::vector` của kiểu **số** bất kỳ, trả `double`; rỗng thì trả 0. Với kiểu không phải số thì không biên dịch được (dùng concept hoặc `requires`).
+--- desc.en
+Write:
+
+- `clampTo(x, lo, hi)` for any type with `operator<`: returns `lo` if `x` is less than `lo`, `hi` if `x` is greater than `hi`, otherwise `x`. Use only `<`.
+- `average(v)`, which takes a `std::vector` of any **number** type and returns a `double`; 0 when empty. It must not compile for non-number types (use a concept or `requires`).
+--- starter
+#include <concepts>
+#include <iostream>
+#include <string>
+#include <vector>
+
+template <class T>
+T clampTo(T x, T lo, T hi) {
+    (void)lo; (void)hi;
+    return x;
+}
+
+template <class T>
+double average(const std::vector<T>& v) {
+    (void)v;
+    return 0;
+}
+
+int main() {
+    std::cout << clampTo(15, 0, 10) << " " << average(std::vector<int>{1, 2}) << "\n";   // 10 1.5
+}
+--- solution
+#include <concepts>
+#include <iostream>
+#include <string>
+#include <vector>
+
+template <class T>
+T clampTo(T x, T lo, T hi) {
+    if (x < lo) return lo;
+    if (hi < x) return hi;
+    return x;
+}
+
+template <class T>
+    requires std::integral<T> || std::floating_point<T>
+double average(const std::vector<T>& v) {
+    if (v.empty()) return 0;
+    double sum = 0;
+    for (T x : v) sum += static_cast<double>(x);
+    return sum / static_cast<double>(v.size());
+}
+
+int main() {
+    std::cout << clampTo(15, 0, 10) << " " << average(std::vector<int>{1, 2}) << "\n";   // 10 1.5
+}
+--- wrong
+#include <concepts>
+#include <vector>
+template <class T> T clampTo(T x, T lo, T hi) { return x < lo ? lo : hi < x ? hi : x; }
+template <class T> requires std::integral<T> || std::floating_point<T>
+double average(const std::vector<T>& v) { if (v.empty()) return 0; T s = 0; for (T x : v) s += x; return s / v.size(); }
+--- tests
+struct Ver { int major, minor; bool operator<(const Ver& o) const { return major != o.major ? major < o.major : minor < o.minor; } };
+template <class V> concept CanAverage = requires(V v) { average(v); };
+TEST("clampTo với số|clampTo with numbers") { CHECK_EQ(clampTo(15, 0, 10), 10); CHECK_EQ(clampTo(-1, 0, 10), 0); CHECK_EQ(clampTo(5, 0, 10), 5); CHECK_EQ(clampTo(2.5, 0.0, 1.5), 1.5); }
+TEST("average|average") { CHECK_EQ(average(std::vector<int>{1, 2}), 1.5); CHECK_EQ(average(std::vector<double>{1.5, 2.5}), 2.0); CHECK_EQ(average(std::vector<int>{}), 0.0); }
+HIDDEN("clampTo với kiểu riêng|clampTo with your own type") { CHECK_EQ(clampTo(Ver{3, 1}, Ver{1, 0}, Ver{2, 5}).minor, 5); CHECK_EQ(clampTo(std::string("m"), std::string("a"), std::string("f")), "f"); }
+HIDDEN("Tổng lớn, số âm|Large sums, negatives") { CHECK_EQ(average(std::vector<int>{2147483647, 2147483647}), 2147483647.0); CHECK_EQ(average(std::vector<int>{-3, -4}), -3.5); }
+HIDDEN("Từ chối kiểu không phải số|Rejects non-numbers") { CHECK((CanAverage<std::vector<int>>)); CHECK((!CanAverage<std::vector<std::string>>)); }
+--- hints.vi
+- Chỉ có `<`: "x lớn hơn hi" viết là `hi < x`.
+- Cộng dồn vào `double`, không cộng vào `T`: tổng hai `int` lớn sẽ tràn, và chia số nguyên mất phần lẻ.
+- Ràng buộc: `requires std::integral<T> || std::floating_point<T>` ngay sau dòng `template`.
+--- hints.en
+- With only `<`, "x is greater than hi" is `hi < x`.
+- Sum into a `double`, not a `T`: two large `int`s overflow, and integer division drops the fraction.
+- The constraint: `requires std::integral<T> || std::floating_point<T>` right after the `template` line.
+--- explain.vi
+Chỉ đòi hỏi `operator<` giúp hàm dùng được với nhiều kiểu hơn. Thư viện chuẩn cũng theo quy ước này.
+
+Không có `requires`, gọi `average` với `vector<string>` vẫn lỗi, nhưng lỗi nằm sâu trong thân hàm và dài cả trang.
+--- explain.en
+Requiring only `operator<` lets the function work with more types. The standard library follows the same convention.
+
+Without the `requires`, calling `average` with a `vector<string>` still fails, but the error is deep in the body and a page long.
+
+=== tp-write-ring
+level: 5
+time: 25
+title.vi: Hàng đợi vòng cỡ cố định
+title.en: A fixed-size ring buffer
+--- desc.vi
+Viết class template `Ring<T, N>`: hàng đợi vào trước ra trước, chứa tối đa `N` phần tử, **không cấp phát heap**.
+
+- `bool push(T v)`: trả `false` nếu đầy.
+- `std::optional<T> pop()`: rỗng thì trả `std::nullopt`.
+- `size_t size() const`, `bool empty() const`, `bool full() const`.
+- Phải dùng được với kiểu chỉ move được, như `std::unique_ptr<int>`. `N = 0` thì không biên dịch được.
+--- desc.en
+Write the class template `Ring<T, N>`: a first-in, first-out queue holding at most `N` elements, with **no heap allocation**.
+
+- `bool push(T v)`: returns `false` when full.
+- `std::optional<T> pop()`: returns `std::nullopt` when empty.
+- `size_t size() const`, `bool empty() const`, `bool full() const`.
+- It must work with move-only types such as `std::unique_ptr<int>`. `N = 0` must not compile.
+--- starter
+#include <array>
+#include <cstddef>
+#include <iostream>
+#include <optional>
+#include <utility>
+
+template <class T, std::size_t N>
+class Ring {
+public:
+    bool push(T v) { (void)v; return false; }
+    std::optional<T> pop() { return std::nullopt; }
+    std::size_t size() const { return 0; }
+    bool empty() const { return true; }
+    bool full() const { return false; }
+};
+
+int main() {
+    Ring<int, 2> r;
+    r.push(1);
+    r.push(2);
+    std::cout << r.push(3) << *r.pop() << r.size() << "\n";    // 011
+}
+--- solution
+#include <array>
+#include <cstddef>
+#include <iostream>
+#include <optional>
+#include <utility>
+
+template <class T, std::size_t N>
+    requires (N > 0)
+class Ring {
+    std::array<T, N> data_{};
+    std::size_t head_ = 0;                     // phần tử cũ nhất / the oldest element
+    std::size_t size_ = 0;
+public:
+    bool push(T v) {
+        if (full()) return false;
+        data_[(head_ + size_) % N] = std::move(v);
+        ++size_;
+        return true;
+    }
+    std::optional<T> pop() {
+        if (empty()) return std::nullopt;
+        std::optional<T> out(std::move(data_[head_]));
+        head_ = (head_ + 1) % N;
+        --size_;
+        return out;
+    }
+    std::size_t size() const { return size_; }
+    bool empty() const { return size_ == 0; }
+    bool full() const { return size_ == N; }
+};
+
+int main() {
+    Ring<int, 2> r;
+    r.push(1);
+    r.push(2);
+    std::cout << r.push(3) << *r.pop() << r.size() << "\n";    // 011
+}
+--- wrong
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <utility>
+template <class T, std::size_t N> requires (N > 0)
+class Ring {
+    std::array<T, N> d{}; std::size_t h = 0, t = 0;
+public:
+    bool push(T v) { if (full()) return false; d[t] = std::move(v); t = (t + 1) % N; return true; }
+    std::optional<T> pop() { if (empty()) return std::nullopt; std::optional<T> o(std::move(d[h])); h = (h + 1) % N; return o; }
+    std::size_t size() const { return (t + N - h) % N; }
+    bool empty() const { return h == t; }
+    bool full() const { return size() == N - 1; }
+};
+--- tests
+#include <memory>
+#include <string>
+template <std::size_t N> concept RingOk = requires { typename Ring<int, N>; };
+TEST("Vào trước ra trước|First in, first out") { Ring<int, 3> r; CHECK(r.push(1)); CHECK(r.push(2)); CHECK_EQ(r.pop().value_or(-1), 1); CHECK_EQ(r.pop().value_or(-1), 2); CHECK(!r.pop()); }
+TEST("Đầy thì từ chối|Rejects when full") { Ring<int, 2> r; CHECK(r.push(1)); CHECK(r.push(2)); CHECK(r.full()); CHECK(!r.push(3)); CHECK_EQ(r.size(), 2u); }
+HIDDEN("Quay vòng nhiều lần|Wraps around many times") { Ring<int, 3> r; bool ok = true; for (int i = 0; i < 100; ++i) { r.push(i); r.push(i + 1000); if (r.pop().value_or(-1) != i) ok = false; if (r.pop().value_or(-1) != i + 1000) ok = false; } CHECK(ok); CHECK(r.empty()); }
+HIDDEN("Kiểu chỉ move được|Move-only type") { Ring<std::unique_ptr<int>, 1> r; CHECK(r.push(std::make_unique<int>(5))); auto p = r.pop(); CHECK(p.has_value()); if (p && *p) CHECK_EQ(**p, 5); }
+HIDDEN("N = 0 không hợp lệ|N = 0 is invalid") { CHECK(RingOk<1>); CHECK(!RingOk<0>); }
+--- hints.vi
+- Giữ chỉ số phần tử cũ nhất và **số phần tử**. Vị trí ghi tiếp theo là `(head + size) % N`.
+- Chỉ giữ hai chỉ số đầu và cuối thì lúc đầy và lúc rỗng trông giống nhau.
+- Kiểu chỉ move được: dùng `std::move` cả khi ghi vào lẫn khi lấy ra.
+--- hints.en
+- Keep the index of the oldest element and the **number of elements**. The next write goes to `(head + size) % N`.
+- With only a head and a tail index, full and empty look the same.
+- For move-only types, use `std::move` both when storing and when taking out.
+--- explain.vi
+`N` là hằng lúc biên dịch: khi là lũy thừa của 2, compiler đổi `% N` thành một phép `&`, rất nhanh.
+
+Hạn chế: `T` phải có constructor mặc định, vì `std::array` tạo sẵn cả `N` phần tử. Muốn bỏ hạn chế này thì dùng bộ nhớ thô với placement new, như `std::inplace_vector` của C++26.
+--- explain.en
+`N` is a compile-time constant: when it is a power of 2, the compiler turns `% N` into a fast `&`.
+
+A limitation: `T` needs a default constructor, because `std::array` creates all `N` elements up front. To remove it, use raw storage with placement new, like C++26's `std::inplace_vector`.

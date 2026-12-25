@@ -1,0 +1,284 @@
+=== sm-predict-count
+level: 1
+time: 8
+title.vi: Đếm số chủ
+title.en: Count the owners
+--- desc.vi
+Viết ra những gì chương trình in.
+--- desc.en
+Write down what the program prints.
+--- code
+#include <iostream>
+#include <memory>
+
+struct T { ~T() { std::cout << "~ "; } };
+
+void byValue(std::shared_ptr<T> p) { std::cout << p.use_count() << " "; }
+void byRef(const std::shared_ptr<T>& p) { std::cout << p.use_count() << " "; }
+
+int main() {
+    auto a = std::make_shared<T>();
+    std::weak_ptr<T> w = a;
+    byValue(a);
+    byRef(a);
+    auto b = std::move(a);
+    std::cout << (a == nullptr) << b.use_count() << " ";
+    if (auto p = w.lock()) std::cout << p.use_count() << " ";
+    b = nullptr;
+    std::cout << w.expired() << "\n";
+}
+--- expected
+2 1 11 2 ~ 1
+--- hints.vi
+- Truyền theo giá trị là copy, nên có thêm một chủ trong lúc hàm chạy.
+- Move chuyển quyền, tổng số chủ không đổi.
+- `p` trong `if` là một chủ tạm, chỉ sống trong câu lệnh `if`.
+--- hints.en
+- Passing by value copies, so there is an extra owner while the function runs.
+- A move transfers ownership; the total number of owners does not change.
+- `p` in the `if` is a temporary owner that lives only during the `if` statement.
+--- explain.vi
+`weak_ptr` không tính vào `use_count`. Khi `b = nullptr`, chủ cuối cùng mất nên `~` in ra ngay, trước khi in `expired()`.
+--- explain.en
+A `weak_ptr` does not count toward `use_count`. At `b = nullptr` the last owner is gone, so `~` is printed right away, before `expired()`.
+
+=== sm-write-unique
+level: 5
+time: 25
+title.vi: Viết UniquePtr
+title.en: Write UniquePtr
+--- desc.vi
+Viết template `UniquePtr<T>`:
+
+- `explicit UniquePtr(T* p = nullptr)`, destructor `delete`.
+- Không copy được; move constructor và move assignment (`noexcept`, tự gán vẫn đúng).
+- `get()`, `operator*`, `operator->`, `explicit operator bool`.
+- `T* release()`: nhả con trỏ, không xóa.
+- `void reset(T* p = nullptr)`: xóa object cũ, giữ object mới.
+--- desc.en
+Write the template `UniquePtr<T>`:
+
+- `explicit UniquePtr(T* p = nullptr)`, a destructor that calls `delete`.
+- Not copyable; move constructor and move assignment (`noexcept`, self-assignment works).
+- `get()`, `operator*`, `operator->`, `explicit operator bool`.
+- `T* release()`: gives up the pointer without deleting.
+- `void reset(T* p = nullptr)`: deletes the old object and holds the new one.
+--- starter
+#include <iostream>
+#include <utility>
+
+template <class T>
+class UniquePtr {
+    T* p_ = nullptr;
+public:
+    explicit UniquePtr(T* p = nullptr) : p_(p) {}
+    // destructor, move, delete copy
+
+    T* get() const { return p_; }
+    T& operator*() const { return *p_; }
+    T* operator->() const { return p_; }
+    explicit operator bool() const { return p_ != nullptr; }
+    T* release() { return p_; }
+    void reset(T* p = nullptr) { p_ = p; }
+};
+
+int main() {
+    UniquePtr<int> a(new int(5));
+    std::cout << *a << "\n";     // 5
+}
+--- solution
+#include <iostream>
+#include <utility>
+
+template <class T>
+class UniquePtr {
+    T* p_ = nullptr;
+public:
+    explicit UniquePtr(T* p = nullptr) : p_(p) {}
+    ~UniquePtr() { delete p_; }
+
+    UniquePtr(const UniquePtr&) = delete;
+    UniquePtr& operator=(const UniquePtr&) = delete;
+
+    UniquePtr(UniquePtr&& o) noexcept : p_(o.release()) {}
+    UniquePtr& operator=(UniquePtr&& o) noexcept {
+        if (this != &o) reset(o.release());
+        return *this;
+    }
+
+    T* get() const { return p_; }
+    T& operator*() const { return *p_; }
+    T* operator->() const { return p_; }
+    explicit operator bool() const { return p_ != nullptr; }
+    T* release() { return std::exchange(p_, nullptr); }
+    void reset(T* p = nullptr) {
+        T* old = std::exchange(p_, p);      // đổi trước, xóa sau / replace first, delete after
+        delete old;
+    }
+};
+
+int main() {
+    UniquePtr<int> a(new int(5));
+    std::cout << *a << "\n";     // 5
+}
+--- wrong
+#include <utility>
+template <class T>
+class UniquePtr {
+    T* p_ = nullptr;
+public:
+    explicit UniquePtr(T* p = nullptr) : p_(p) {}
+    ~UniquePtr() { delete p_; }
+    UniquePtr(const UniquePtr&) = delete;
+    UniquePtr(UniquePtr&& o) noexcept : p_(o.release()) {}
+    UniquePtr& operator=(UniquePtr&& o) noexcept { p_ = o.release(); return *this; }
+    T* get() const { return p_; }
+    T& operator*() const { return *p_; }
+    T* operator->() const { return p_; }
+    explicit operator bool() const { return p_ != nullptr; }
+    T* release() { return std::exchange(p_, nullptr); }
+    void reset(T* p = nullptr) { delete p_; p_ = p; }
+};
+--- tests
+#include <type_traits>
+struct Probe { static inline int alive = 0; int v; Probe(int v = 0) : v(v) { ++alive; } ~Probe() { --alive; } };
+TEST("Tự xóa khi ra khỏi phạm vi|Deletes at the end of the scope") { { UniquePtr<Probe> p(new Probe(3)); CHECK_EQ(p->v, 3); CHECK_EQ((*p).v, 3); CHECK(static_cast<bool>(p)); } CHECK_EQ(Probe::alive, 0); }
+TEST("Move chuyển quyền|Move transfers ownership") { { UniquePtr<Probe> a(new Probe(1)); UniquePtr<Probe> b = std::move(a); CHECK(!a); CHECK_EQ(b->v, 1); UniquePtr<Probe> c(new Probe(2)); c = std::move(b); CHECK_EQ(c->v, 1); CHECK_EQ(Probe::alive, 1); } CHECK_EQ(Probe::alive, 0); }
+TEST("release và reset|release and reset") { UniquePtr<Probe> p(new Probe(1)); p.reset(new Probe(2)); CHECK_EQ(Probe::alive, 1); CHECK_EQ(p->v, 2); Probe* raw = p.release(); CHECK(p.get() == nullptr); CHECK_EQ(Probe::alive, 1); delete raw; p.reset(); }
+HIDDEN("Tự gán|Self-move-assignment") { UniquePtr<Probe> p(new Probe(7)); auto& r = p; p = std::move(r); CHECK(static_cast<bool>(p)); if (p) CHECK_EQ(p->v, 7); }
+HIDDEN("Không copy được, move noexcept|Not copyable, noexcept moves") { CHECK(!std::is_copy_constructible_v<UniquePtr<int>>); CHECK(!std::is_copy_assignable_v<UniquePtr<int>>); CHECK(std::is_nothrow_move_constructible_v<UniquePtr<int>>); CHECK(!(std::is_convertible_v<int*, UniquePtr<int>>)); }
+--- hints.vi
+- Viết `release` và `reset` trước. Hai hàm move chỉ cần gọi lại chúng.
+- `std::exchange(p_, nullptr)` trả giá trị cũ và đặt giá trị mới.
+- Move assignment: phải xóa object mà **mình** đang giữ.
+--- hints.en
+- Write `release` and `reset` first. The two move functions just call them.
+- `std::exchange(p_, nullptr)` returns the old value and stores the new one.
+- Move assignment: you must delete the object **you** are holding.
+--- explain.vi
+Trong `reset`, đổi `p_` trước rồi mới `delete`: nếu destructor của `T` lại đụng tới chính smart pointer này, nó không thấy con trỏ đã chết. Thư viện chuẩn cũng làm đúng thứ tự đó.
+
+Muốn mở rộng: thêm tham số `Deleter`, và cho phép đổi `UniquePtr<Derived>` sang `UniquePtr<Base>`.
+--- explain.en
+In `reset`, replace `p_` first and `delete` afterwards: if `T`'s destructor touches this same smart pointer, it does not see a dead pointer. The standard library uses the same order.
+
+To extend it: add a `Deleter` parameter, and allow `UniquePtr<Derived>` to convert to `UniquePtr<Base>`.
+
+=== sm-write-shared
+level: 5
+time: 30
+title.vi: Viết SharedPtr
+title.en: Write SharedPtr
+--- desc.vi
+Viết template `SharedPtr<T>` đếm tham chiếu (một thread, chưa cần `weak_ptr`):
+
+- `explicit SharedPtr(T* p = nullptr)`, destructor.
+- Copy và move (constructor và gán), tự gán vẫn đúng.
+- `get()`, `*`, `->`, `int use_count() const` (con trỏ rỗng trả 0), `void reset()`.
+--- desc.en
+Write the reference-counted template `SharedPtr<T>` (single-threaded, no `weak_ptr` needed):
+
+- `explicit SharedPtr(T* p = nullptr)`, a destructor.
+- Copy and move (constructors and assignment); self-assignment works.
+- `get()`, `*`, `->`, `int use_count() const` (0 when empty), `void reset()`.
+--- starter
+#include <iostream>
+#include <utility>
+
+template <class T>
+class SharedPtr {
+    T* p_ = nullptr;
+    int* count_ = nullptr;
+public:
+    explicit SharedPtr(T* p = nullptr) : p_(p) {}
+    // viết tiếp / continue here
+
+    T* get() const { return p_; }
+    T& operator*() const { return *p_; }
+    T* operator->() const { return p_; }
+    int use_count() const { return 0; }
+    void reset() {}
+};
+
+int main() {
+    SharedPtr<int> a(new int(1));
+    SharedPtr<int> b = a;
+    std::cout << b.use_count() << "\n";     // 2
+}
+--- solution
+#include <iostream>
+#include <utility>
+
+template <class T>
+class SharedPtr {
+    T* p_ = nullptr;
+    int* count_ = nullptr;                       // dùng chung giữa các bản copy / shared by all copies
+public:
+    explicit SharedPtr(T* p = nullptr) : p_(p), count_(p ? new int(1) : nullptr) {}
+    ~SharedPtr() {
+        if (count_ && --*count_ == 0) {
+            delete p_;
+            delete count_;
+        }
+    }
+    SharedPtr(const SharedPtr& o) : p_(o.p_), count_(o.count_) {
+        if (count_) ++*count_;
+    }
+    SharedPtr(SharedPtr&& o) noexcept
+        : p_(std::exchange(o.p_, nullptr)), count_(std::exchange(o.count_, nullptr)) {}
+    SharedPtr& operator=(SharedPtr o) noexcept {  // copy hoặc move vào o rồi tráo / copied or moved into o, then swapped
+        std::swap(p_, o.p_);
+        std::swap(count_, o.count_);
+        return *this;
+    }
+
+    T* get() const { return p_; }
+    T& operator*() const { return *p_; }
+    T* operator->() const { return p_; }
+    int use_count() const { return count_ ? *count_ : 0; }
+    void reset() { *this = SharedPtr(); }
+};
+
+int main() {
+    SharedPtr<int> a(new int(1));
+    SharedPtr<int> b = a;
+    std::cout << b.use_count() << "\n";     // 2
+}
+--- wrong
+#include <utility>
+template <class T>
+class SharedPtr {
+    T* p_ = nullptr; int* c_ = nullptr;
+public:
+    explicit SharedPtr(T* p = nullptr) : p_(p), c_(new int(1)) {}
+    ~SharedPtr() { if (c_ && --*c_ == 0) { delete p_; delete c_; } }
+    SharedPtr(const SharedPtr& o) : p_(o.p_), c_(o.c_) { if (c_) ++*c_; }
+    SharedPtr& operator=(const SharedPtr& o) { p_ = o.p_; c_ = o.c_; if (c_) ++*c_; return *this; }
+    T* get() const { return p_; }
+    T& operator*() const { return *p_; }
+    T* operator->() const { return p_; }
+    int use_count() const { return c_ ? *c_ : 0; }
+    void reset() { *this = SharedPtr(); }
+};
+--- tests
+struct Item { static inline int alive = 0; int v; Item(int v = 0) : v(v) { ++alive; } ~Item() { --alive; } };
+TEST("Copy tăng bộ đếm|Copying counts up") { { SharedPtr<Item> a(new Item(5)); { SharedPtr<Item> b = a; CHECK_EQ(a.use_count(), 2); CHECK_EQ(b->v, 5); CHECK(a.get() == b.get()); } CHECK_EQ(a.use_count(), 1); CHECK_EQ(Item::alive, 1); } CHECK_EQ(Item::alive, 0); }
+TEST("Gán bỏ object cũ|Assignment drops the old object") { { SharedPtr<Item> a(new Item(1)), b(new Item(2)); a = b; CHECK_EQ(Item::alive, 1); CHECK_EQ(a->v, 2); CHECK_EQ(a.use_count(), 2); } CHECK_EQ(Item::alive, 0); }
+TEST("Move không đổi bộ đếm|Moving keeps the count") { SharedPtr<Item> a(new Item(1)); SharedPtr<Item> b = std::move(a); CHECK_EQ(b.use_count(), 1); CHECK_EQ(a.use_count(), 0); CHECK(a.get() == nullptr); }
+HIDDEN("Rỗng, reset, tự gán|Empty, reset, self-assignment") { SharedPtr<Item> e; CHECK_EQ(e.use_count(), 0); SharedPtr<Item> f = e; CHECK_EQ(f.use_count(), 0); SharedPtr<Item> a(new Item(9)); auto& r = a; a = r; CHECK_EQ(a.use_count(), 1); CHECK_EQ(a->v, 9); a.reset(); CHECK_EQ(a.use_count(), 0); CHECK_EQ(Item::alive, 0); }
+--- hints.vi
+- Bộ đếm phải nằm trên heap để mọi bản copy cùng thấy một số.
+- Destructor: giảm; nếu về 0 thì xóa cả object lẫn bộ đếm.
+- Toán tử gán nhận `SharedPtr o` theo giá trị rồi tráo: object cũ tự được giảm khi `o` bị hủy.
+--- hints.en
+- The counter must be on the heap so that every copy sees the same number.
+- Destructor: decrement; at 0 delete both the object and the counter.
+- Assignment takes `SharedPtr o` by value and swaps: the old object is released when `o` is destroyed.
+--- explain.vi
+Câu hỏi tiếp chắc chắn gặp: "cho đa luồng thì sửa gì?". Đổi `int` thành `std::atomic<int>`, và dùng **kết quả của chính phép giảm** (`count->fetch_sub(1) == 1`), không đọc lại biến sau khi giảm.
+
+Muốn có `weak_ptr` thì bộ đếm phải thành một struct có hai số: `strong` và `weak`.
+--- explain.en
+A certain follow-up: "what changes for multiple threads?" Turn the `int` into a `std::atomic<int>`, and use **the result of the decrement itself** (`count->fetch_sub(1) == 1`); do not read the variable again afterwards.
+
+To support `weak_ptr`, the counter has to become a struct with two numbers: `strong` and `weak`.

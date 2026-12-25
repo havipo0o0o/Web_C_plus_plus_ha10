@@ -1,0 +1,335 @@
+=== mv-predict-forward
+level: 1
+time: 8
+title.vi: lvalue hay rvalue?
+title.en: lvalue or rvalue?
+--- desc.vi
+Viết ra những gì chương trình in.
+--- desc.en
+Write down what the program prints.
+--- code
+#include <iostream>
+#include <string>
+#include <utility>
+
+void f(const std::string&) { std::cout << "L "; }
+void f(std::string&&)      { std::cout << "R "; }
+
+void a(std::string&& s) { f(s); }
+void b(std::string&& s) { f(std::move(s)); }
+template <class T> void c(T&& s) { f(std::forward<T>(s)); }
+template <class T> void d(T&& s) { f(std::move(s)); }
+
+int main() {
+    std::string x = "x";
+    const std::string k = "k";
+    f(x);
+    f(x + "y");
+    a(std::move(x));
+    b(std::move(x));
+    c(x);
+    c(std::string("t"));
+    d(x);
+    d(k);
+}
+--- expected
+L R L R L R R L
+--- hints.vi
+- `x + "y"` tạo ra một chuỗi tạm.
+- Bên trong `a`, `s` có tên. Vậy nó là lvalue hay rvalue?
+- `std::move` trên object `const` cho `const std::string&&`, không gắn được với `std::string&&`.
+--- hints.en
+- `x + "y"` creates a temporary string.
+- Inside `a`, `s` has a name. So is it an lvalue or an rvalue?
+- `std::move` on a `const` object gives `const std::string&&`, which does not bind to `std::string&&`.
+--- explain.vi
+Hai dòng cuối đáng nhớ nhất:
+
+- `d(x)`: `std::move` biến cả lvalue của người gọi thành rvalue. Người gọi không hề biết `x` có thể đã bị lấy ruột. Đó là lý do phải dùng `std::forward`.
+- `d(k)`: vì `const`, chỉ còn `const std::string&` nhận được.
+--- explain.en
+The last two lines matter most:
+
+- `d(x)`: `std::move` turns even the caller's lvalue into an rvalue. The caller has no idea that `x` may have been gutted. That is why you need `std::forward`.
+- `d(k)`: because of `const`, only `const std::string&` can accept it.
+
+=== mv-write-buffer
+level: 5
+time: 20
+title.vi: Buffer chỉ move được
+title.en: A move-only buffer
+--- desc.vi
+`Buffer` sở hữu một mảng `int` trên heap (con trỏ `data_`, số phần tử `size_`). Copy bị cấm. Viết:
+
+- Move constructor và move assignment, `noexcept`. Nguồn sau khi move có `size() == 0`.
+- Hàm `Buffer join(Buffer a, Buffer b)`: trả buffer chứa `a` rồi `b`. Nếu một bên rỗng thì trả bên kia mà **không cấp phát**.
+
+Không đổi các phần đã có.
+--- desc.en
+`Buffer` owns an `int` array on the heap (pointer `data_`, element count `size_`). Copying is forbidden. Write:
+
+- The move constructor and move assignment, `noexcept`. After a move the source has `size() == 0`.
+- `Buffer join(Buffer a, Buffer b)`: returns a buffer with `a` followed by `b`. If one side is empty, return the other **without allocating**.
+
+Do not change the parts already there.
+--- starter
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <utility>
+
+class Buffer {
+    int* data_ = nullptr;
+    std::size_t size_ = 0;
+public:
+    static inline int allocations = 0;
+
+    Buffer() = default;
+    explicit Buffer(std::size_t n) : data_(n ? new int[n]() : nullptr), size_(n) { allocations += n > 0; }
+    ~Buffer() { delete[] data_; }
+    Buffer(const Buffer&) = delete;
+    Buffer& operator=(const Buffer&) = delete;
+
+    Buffer(Buffer&&) noexcept {}
+    Buffer& operator=(Buffer&&) noexcept { return *this; }
+
+    std::size_t size() const { return size_; }
+    int& operator[](std::size_t i) { return data_[i]; }
+    int* begin() { return data_; }
+    int* end() { return data_ + size_; }
+};
+
+Buffer join(Buffer a, Buffer b) {
+    (void)b;
+    return a;
+}
+
+int main() {
+    Buffer a(2), b(3);
+    a[0] = 1;
+    b[2] = 9;
+    Buffer c = join(std::move(a), std::move(b));
+    std::cout << c.size() << " " << a.size() << "\n";    // 5 0
+}
+--- solution
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <utility>
+
+class Buffer {
+    int* data_ = nullptr;
+    std::size_t size_ = 0;
+public:
+    static inline int allocations = 0;
+
+    Buffer() = default;
+    explicit Buffer(std::size_t n) : data_(n ? new int[n]() : nullptr), size_(n) { allocations += n > 0; }
+    ~Buffer() { delete[] data_; }
+    Buffer(const Buffer&) = delete;
+    Buffer& operator=(const Buffer&) = delete;
+
+    Buffer(Buffer&& o) noexcept : data_(std::exchange(o.data_, nullptr)), size_(std::exchange(o.size_, 0)) {}
+    Buffer& operator=(Buffer&& o) noexcept {
+        Buffer tmp(std::move(o));          // o rỗng, kể cả khi o là chính mình / o is now empty, even if it is *this
+        std::swap(data_, tmp.data_);
+        std::swap(size_, tmp.size_);
+        return *this;                      // tmp mang phần cũ đi hủy / tmp destroys the old part
+    }
+
+    std::size_t size() const { return size_; }
+    int& operator[](std::size_t i) { return data_[i]; }
+    int* begin() { return data_; }
+    int* end() { return data_ + size_; }
+};
+
+Buffer join(Buffer a, Buffer b) {
+    if (a.size() == 0) return b;           // tham số được tự động move / parameters are moved automatically
+    if (b.size() == 0) return a;
+    Buffer c(a.size() + b.size());
+    std::copy(b.begin(), b.end(), std::copy(a.begin(), a.end(), c.begin()));
+    return c;
+}
+
+int main() {
+    Buffer a(2), b(3);
+    a[0] = 1;
+    b[2] = 9;
+    Buffer c = join(std::move(a), std::move(b));
+    std::cout << c.size() << " " << a.size() << "\n";    // 5 0
+}
+--- wrong
+#include <algorithm>
+#include <cstddef>
+#include <utility>
+class Buffer {
+    int* data_ = nullptr; std::size_t size_ = 0;
+public:
+    static inline int allocations = 0;
+    Buffer() = default;
+    explicit Buffer(std::size_t n) : data_(n ? new int[n]() : nullptr), size_(n) { allocations += n > 0; }
+    ~Buffer() { delete[] data_; }
+    Buffer(const Buffer&) = delete;
+    Buffer(Buffer&& o) noexcept : data_(std::exchange(o.data_, nullptr)), size_(o.size_) {}
+    Buffer& operator=(Buffer&& o) noexcept { delete[] data_; data_ = std::exchange(o.data_, nullptr); size_ = std::exchange(o.size_, 0); return *this; }
+    std::size_t size() const { return size_; }
+    int& operator[](std::size_t i) { return data_[i]; }
+    int* begin() { return data_; }
+    int* end() { return data_ + size_; }
+};
+Buffer join(Buffer a, Buffer b) {
+    Buffer c(a.size() + b.size());
+    std::copy(b.begin(), b.end(), std::copy(a.begin(), a.end(), c.begin()));
+    return c;
+}
+--- tests
+#include <type_traits>
+TEST("Move constructor|Move constructor") { Buffer a(3); a[1] = 7; Buffer b = std::move(a); CHECK_EQ(b.size(), 3u); if (b.size() == 3) CHECK_EQ(b[1], 7); CHECK_EQ(a.size(), 0u); }
+TEST("Move assignment bỏ phần cũ|Move assignment drops the old part") { Buffer a(3), b(5); a[0] = 4; b = std::move(a); CHECK_EQ(b.size(), 3u); if (b.size() == 3) CHECK_EQ(b[0], 4); CHECK_EQ(a.size(), 0u); }
+TEST("join hai bên|join both sides") { Buffer a(2), b(1); a[0] = 1; a[1] = 2; b[0] = 3; Buffer c = join(std::move(a), std::move(b)); CHECK_EQ(c.size(), 3u); if (c.size() == 3) { CHECK_EQ(c[0], 1); CHECK_EQ(c[1], 2); CHECK_EQ(c[2], 3); } }
+HIDDEN("join với bên rỗng không cấp phát|join with an empty side does not allocate") { Buffer a(4); a[3] = 8; int before = Buffer::allocations; Buffer c = join(std::move(a), Buffer()); CHECK_EQ(Buffer::allocations, before); CHECK_EQ(c.size(), 4u); if (c.size() == 4) CHECK_EQ(c[3], 8); Buffer d = join(Buffer(), std::move(c)); CHECK_EQ(Buffer::allocations, before); CHECK_EQ(d.size(), 4u); }
+HIDDEN("Tự gán, noexcept|Self-assignment, noexcept") { Buffer a(2); a[0] = 5; auto& r = a; a = std::move(r); CHECK_EQ(a.size(), 2u); if (a.size() == 2) CHECK_EQ(a[0], 5); CHECK(std::is_nothrow_move_constructible_v<Buffer>); CHECK(std::is_nothrow_move_assignable_v<Buffer>); }
+--- hints.vi
+- `std::exchange(o.data_, nullptr)` vừa lấy con trỏ vừa đặt nguồn về null. `size_` cũng phải về 0.
+- Move assignment: tạo một `Buffer` tạm từ `o`, rồi tráo ruột. Phần cũ tự bị hủy cùng object tạm.
+- Trong `join`, `return b;` với `b` là tham số thì compiler tự move.
+--- hints.en
+- `std::exchange(o.data_, nullptr)` takes the pointer and sets the source to null at once. `size_` must go back to 0 too.
+- Move assignment: build a temporary `Buffer` from `o` and swap contents. The old part is destroyed with the temporary.
+- In `join`, `return b;` where `b` is a parameter is moved automatically.
+--- explain.vi
+Nếu quên đặt `o.size_ = 0`, nguồn có `size() == 3` nhưng con trỏ null: ai duyệt nó sẽ crash. Nguồn phải ở trạng thái **hợp lệ**, tức mọi thành viên khớp với nhau.
+--- explain.en
+If you forget `o.size_ = 0`, the source has `size() == 3` with a null pointer, and anyone iterating over it crashes. The source must be left **valid**, meaning its members agree with each other.
+
+=== mv-fix-copies
+level: 3
+time: 12
+title.vi: Copy thừa ở đâu?
+title.en: Where are the extra copies?
+--- desc.vi
+Code chạy đúng nhưng copy quá nhiều. `Doc` đếm số lần copy qua `Doc::copies`. Sửa `Library` để:
+
+- `add(Doc d)` không copy khi truyền vào object tạm.
+- `take(i)` lấy tài liệu ra khỏi thư viện mà **không copy**; phần tử bị xóa khỏi danh sách.
+- `Library` lớn lên không copy các tài liệu đã có.
+
+Chỉ sửa chỗ cần thiết, trong `Doc` lẫn `Library`.
+--- desc.en
+The code works but copies too much. `Doc` counts copies in `Doc::copies`. Fix it so that:
+
+- `add(Doc d)` does not copy when given a temporary.
+- `take(i)` removes a document from the library **without copying**; the element is erased from the list.
+- Growing the `Library` does not copy the documents already in it.
+
+Change only what is needed, in both `Doc` and `Library`.
+--- starter
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Doc {
+    static inline int copies = 0;
+    std::string text;
+    explicit Doc(std::string t) : text(std::move(t)) {}
+    Doc(const Doc& o) : text(o.text) { ++copies; }
+    Doc& operator=(const Doc& o) { text = o.text; ++copies; return *this; }
+    ~Doc() {}
+};
+
+class Library {
+    std::vector<Doc> docs_;
+public:
+    void add(Doc d) { docs_.push_back(d); }
+    Doc take(std::size_t i) {
+        const Doc d = docs_[i];
+        docs_.erase(docs_.begin() + static_cast<long>(i));
+        return d;
+    }
+    std::size_t size() const { return docs_.size(); }
+};
+
+int main() {
+    Library l;
+    l.add(Doc("a"));
+    l.add(Doc("b"));
+    std::cout << l.take(0).text << " " << Doc::copies << "\n";    // a 0
+}
+--- solution
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Doc {
+    static inline int copies = 0;
+    std::string text;
+    explicit Doc(std::string t) : text(std::move(t)) {}
+    Doc(const Doc& o) : text(o.text) { ++copies; }
+    Doc& operator=(const Doc& o) { text = o.text; ++copies; return *this; }
+    Doc(Doc&&) noexcept = default;               // copy tự viết và destructor đã làm mất move / the copies and destructor had removed the moves
+    Doc& operator=(Doc&&) noexcept = default;
+    ~Doc() {}
+};
+
+class Library {
+    std::vector<Doc> docs_;
+public:
+    void add(Doc d) { docs_.push_back(std::move(d)); }
+    Doc take(std::size_t i) {
+        Doc d = std::move(docs_[i]);             // không const, để return tự move / not const, so return can move
+        docs_.erase(docs_.begin() + static_cast<long>(i));
+        return d;
+    }
+    std::size_t size() const { return docs_.size(); }
+};
+
+int main() {
+    Library l;
+    l.add(Doc("a"));
+    l.add(Doc("b"));
+    std::cout << l.take(0).text << " " << Doc::copies << "\n";    // a 0
+}
+--- wrong
+#include <string>
+#include <utility>
+#include <vector>
+struct Doc {
+    static inline int copies = 0;
+    std::string text;
+    explicit Doc(std::string t) : text(std::move(t)) {}
+    Doc(const Doc& o) : text(o.text) { ++copies; }
+    Doc& operator=(const Doc& o) { text = o.text; ++copies; return *this; }
+    Doc(Doc&& o) : text(std::move(o.text)) {}
+    Doc& operator=(Doc&& o) { text = std::move(o.text); return *this; }
+    ~Doc() {}
+};
+class Library {
+    std::vector<Doc> docs_;
+public:
+    void add(Doc d) { docs_.push_back(std::move(d)); }
+    Doc take(std::size_t i) { Doc d = std::move(docs_[i]); docs_.erase(docs_.begin() + static_cast<long>(i)); return d; }
+    std::size_t size() const { return docs_.size(); }
+};
+--- tests
+TEST("Thêm không copy|Adding without copies") { Doc::copies = 0; Library l; l.add(Doc("x")); CHECK_EQ(Doc::copies, 0); CHECK_EQ(l.size(), 1u); }
+TEST("Lấy ra không copy|Taking without copies") { Library l; l.add(Doc("a")); l.add(Doc("b")); l.add(Doc("c")); Doc::copies = 0; CHECK_EQ(l.take(1).text, "b"); CHECK_EQ(Doc::copies, 0); CHECK_EQ(l.size(), 2u); CHECK_EQ(l.take(1).text, "c"); }
+HIDDEN("Vector lớn lên không copy|Growing without copies") { Doc::copies = 0; Library l; for (int i = 0; i < 100; ++i) l.add(Doc("d")); CHECK_EQ(Doc::copies, 0); }
+HIDDEN("Truyền lvalue vẫn copy đúng một lần|An lvalue is copied exactly once") { Library l; Doc d("keep"); Doc::copies = 0; l.add(d); CHECK_EQ(Doc::copies, 1); CHECK_EQ(d.text, "keep"); }
+--- hints.vi
+- `Doc` tự viết hàm copy và destructor. Vậy nó còn hàm move không?
+- Tham số `d` trong `add` có tên nên là lvalue: `push_back(d)` copy.
+- `const Doc d` không move được khi `return`. Và vector cần gì để dám move khi cấp phát lại?
+--- hints.en
+- `Doc` declares its own copy functions and destructor. Does it still have moves?
+- The parameter `d` in `add` has a name, so it is an lvalue: `push_back(d)` copies.
+- `const Doc d` cannot be moved on `return`. And what does vector need before it dares to move when reallocating?
+--- explain.vi
+Bốn chỗ: thiếu hàm move, thiếu `noexcept`, thiếu `std::move` trong `push_back`, và `const` ở biến trả về.
+
+Thiếu `noexcept` là lỗi khó thấy nhất: hai test đầu vẫn qua, chỉ khi vector lớn lên mới lộ ra.
+--- explain.en
+Four places: missing move functions, missing `noexcept`, missing `std::move` in `push_back`, and `const` on the returned variable.
+
+The missing `noexcept` is the hardest to spot: the first two tests still pass, and it shows only when the vector grows.

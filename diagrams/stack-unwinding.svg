@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">
+<g class="stack"><rect class="box" x="24" y="30" width="180" height="50"/><text x="36" y="52" class="h tc">main</text><text x="36" y="70" class="m">try / catch</text></g>
+<g data-to="3" class="stack"><rect class="box" x="24" y="80" width="180" height="50"/><text x="36" y="102" class="h tc">load</text><text x="36" y="120" class="m">File f</text></g>
+<g data-to="2" class="stack"><rect class="box" x="24" y="130" width="180" height="50"/><text x="36" y="152" class="h tc">parse</text><text x="36" y="170" class="m">vector v</text></g>
+<g data-from="3" class="gray"><rect class="box dash" x="24" y="130" width="180" height="50"/><text x="114" y="160" class="m mid">~vector()</text></g>
+<g data-from="4" class="gray"><rect class="box dash" x="24" y="80" width="180" height="50"/><text x="114" y="110" class="m mid">~File()</text></g>
+<g data-from="2" data-to="2" class="red"><path class="arr" d="M260 155h-44"/><path class="tip" d="M205 155l12-6v12z"/><text x="266" y="160" class="m">throw</text></g>
+<g data-from="3" data-to="3" class="red"><path class="arr" d="M230 155v-38"/><path class="tip" d="M230 106l-6 12h12z"/><text x="246" y="130" class="tc" data-en="no catch here">không có catch</text></g>
+<g data-from="4" data-to="4" class="red"><path class="arr" d="M230 105v-34"/><path class="tip" d="M230 60l-6 12h12z"/><text x="246" y="84" class="tc" data-en="keep going up">đi tiếp lên</text></g>
+<g data-from="5" class="heap"><path class="arr" d="M260 55h-44"/><path class="tip" d="M205 55l12-6v12z"/><text x="266" y="60" class="m">catch (e)</text></g>
+<g data-to="1"><text x="24" y="226" class="d" data-en="three calls on the stack">ba lời gọi trên stack</text></g>
+<g data-from="2" data-to="2"><text x="24" y="226" class="d" data-en="normal flow stops">dừng luồng chạy bình thường</text></g>
+<g data-from="3" data-to="4"><text x="24" y="226" class="d" data-en="destroy locals, one frame at a time">hủy biến cục bộ, từng frame một</text></g>
+<g data-from="5"><text x="24" y="226" class="d" data-en="everything was released">mọi tài nguyên đã được trả</text></g>
+</svg>

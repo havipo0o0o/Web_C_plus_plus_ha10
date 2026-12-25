@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230">
+<g class="stack"><rect class="box" x="14" y="40" width="120" height="62"/><text x="24" y="60" class="h tc">a</text><rect class="box" x="14" y="126" width="120" height="62"/><text x="24" y="146" class="h tc">b</text></g>
+<g data-to="2"><text x="24" y="80" class="m">ptr, size 4</text></g>
+<g data-from="3"><text x="24" y="80" class="m">null, size 0</text></g>
+<g data-to="1"><text x="24" y="166" class="d" data-en="not created yet">chưa tạo</text></g>
+<g data-from="2"><text x="24" y="166" class="m">ptr, size 4</text></g>
+<g class="heap"><rect class="box" x="240" y="50" width="146" height="42"/><text x="313" y="76" class="m mid">1 2 3 4</text></g>
+<g data-from="2" data-to="2"><g class="heap"><rect class="box" x="240" y="136" width="146" height="42"/><text x="313" y="162" class="m mid">1 2 3 4</text></g><g class="red"><path class="arr dash" d="M313 92v32"/><path class="tip" d="M313 135l-6-11h12z"/><text x="300" y="118" class="tc end" data-en="copy O(n)">chép O(n)</text></g></g>
+<g data-to="2" class="gray"><path class="arr" d="M134 71h94"/><path class="tip" d="M240 71l-12-6v12z"/></g>
+<g data-from="2" data-to="2" class="gray"><path class="arr" d="M134 157h94"/><path class="tip" d="M240 157l-12-6v12z"/></g>
+<g data-from="3" class="data"><path class="arr" d="M134 150L230 98"/><path class="tip" d="M241 92l-9 11-5-10z"/></g>
+<g data-to="1"><text x="14" y="216" class="m">vector a{1, 2, 3, 4};</text></g>
+<g data-from="2" data-to="2"><text x="14" y="216" class="m">vector b = a;</text></g>
+<g data-from="3"><text x="14" y="216" class="m">vector b = std::move(a);</text></g>
+</svg>

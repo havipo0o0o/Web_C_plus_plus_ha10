@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220">
+<g class="gray"><rect class="box dash" x="14" y="30" width="180" height="58"/><text x="24" y="52" class="m">template &lt;class T&gt;</text><text x="24" y="74" class="m">T max(T a, T b)</text></g>
+<g data-to="1"><text x="14" y="116" class="d" data-en="a recipe: no machine code yet">công thức: chưa có lệnh máy nào</text></g>
+<g data-from="2"><g class="text"><rect class="box" x="236" y="30" width="150" height="38"/><text x="311" y="54" class="m mid">max&lt;int&gt;</text></g><g class="gray"><path class="arr" d="M194 49h30"/><path class="tip" d="M236 49l-12-6v12z"/></g><text x="14" y="116" class="m">max(1, 2)</text></g>
+<g data-from="3"><g class="text"><rect class="box" x="236" y="84" width="150" height="38"/><text x="311" y="108" class="m mid">max&lt;double&gt;</text></g><g class="gray"><path class="arr" d="M194 72L226 96"/><path class="tip" d="M236 103l-13-2 7-9z"/></g><text x="14" y="138" class="m">max(1.5, 2.5)</text></g>
+<g data-from="4"><g class="red"><rect class="box dash" x="236" y="138" width="150" height="38"/><text x="311" y="162" class="tc mid" data-en="compile error">lỗi biên dịch</text></g><text x="14" y="160" class="m">max(1, 2.5)</text></g>
+<g data-from="2" data-to="3"><text x="14" y="204" class="d" data-en="each type gets its own code">mỗi kiểu một bản code riêng</text></g>
+<g data-from="4"><text x="14" y="204" class="d" data-en="T cannot be both int and double">T không thể vừa là int vừa là double</text></g>
+</svg>
