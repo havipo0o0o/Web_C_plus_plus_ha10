@@ -29,6 +29,7 @@ onFence((info, body) => {
   const f = info.split(/\s+/), k = f[0];
   if (k === "diagram") return `<figure class="dia" data-src="${esc(f[1])}" data-caps="${esc(body)}"></figure>`;
   if (k === "output") return `<div class="out"><span>${t("expected")}</span><pre>${esc(body)}</pre></div>`;
+  if (k === "map") return `<ol class="cmap">${body.split("\n").filter(Boolean).map((l, i) => { const [a, b] = l.split(" :: "); return `<li><button data-act="jump" data-to="s${i + 1}"><span class="no">${i + 1}</span><b>${mdInline(a)}</b><span>${mdInline(b)}</span></button></li>`; }).join("")}</ol>`;
   if (k !== "cpp") return null;
   const bad = f.includes("bad"), good = f.includes("good"), n = blocks.push({ code: body, asan: f.includes("asan") }) - 1;
   const tools = (f.includes("run") ? `<button data-act="run" data-n="${n}">${t("run")}</button><button data-act="edit" data-n="${n}">${t("edit")}</button>` : "") + (f.includes("asm") ? `<button data-act="asm" data-n="${n}">${t("asm")}</button>` : "") + (f.includes("run") || f.includes("asm") ? `<button data-ask="code">${t("askAi")}</button>` : "");
@@ -103,7 +104,7 @@ async function lessonPage(id) {
   return `<div class="lesson ${me.color}"><nav class="toc"><b>${t("toc")}</b>${toc}</nav><article>
     <p><a href="${url()}">${t("back")}</a></p><h1>${esc(L.title)}</h1><p class="hook">${mdInline(L.hook)}</p>
     <details class="toc-m"><summary>${t("toc")}</summary>${toc}</details>
-    ${L.parts.map((p, k) => `<section id="s${k}"><h2>${esc(p.head)}</h2>${md(p.body)}${p.quiz ? `<div class="row qtools"><button data-act="dual" aria-pressed="false">${t("dual")}</button><button data-act="open">${t("openAll")}</button></div>${L.questions.map(q => qHtml(q, O.questions.find(o => o.id === q.id) || q)).join("")}` : ""}</section>`).join("")}
+    ${L.parts.map((p, k) => `<section id="s${k}" class="${p.kind || ""}"><h2>${p.kind === "one" ? p.head.replace(/^(\d+)\. (.*)$/, (_, n, h) => `<span class="no">${n}</span> ${esc(h)}`) : esc(p.head)}</h2>${md(p.body)}${p.quiz ? `<div class="row qtools"><button data-act="dual" aria-pressed="false">${t("dual")}</button><button data-act="open">${t("openAll")}</button></div>${L.questions.map(q => qHtml(q, O.questions.find(o => o.id === q.id) || q)).join("")}` : ""}</section>`).join("")}
     <div class="row" id="read">${readBtn(id)}</div>
     <section id="ex"><h2>${t("tryCode")}</h2><ul class="exs">${E.map(exRow).join("")}</ul></section>
     <nav class="pn">${i > 0 ? `<a href="${url("l", ready[i - 1].id)}">${t("prev")}: ${esc(ready[i - 1][lang()])}</a>` : "<span></span>"}${ready[i + 1] ? `<a href="${url("l", ready[i + 1].id)}">${t("next")}: ${esc(ready[i + 1][lang()])}</a>` : ""}</nav></article></div>`;

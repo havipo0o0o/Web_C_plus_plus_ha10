@@ -42,7 +42,7 @@ export async function overview() {
   <div class="bar" role="img" aria-label="${done}/${D.length} ${t("stRead")}, ${doing} ${t("ovDoing")}"><i class="done" style="width:${pc(done)}"></i><i class="doing" style="width:${pc(doing)}"></i></div>
   <div class="stats">${stat(`${sum(d => d.sure)}/${sum(d => d.q.length)}`, t("stSure"))}${stat(`${sum(d => d.ok)}/${sum(d => d.e.length)}`, t("stEx"))}${stat(mean(all) ?? "–", t("stAvg"))}${stat(P.hist.length, t("stMock"))}${stat(`${St.daysIn(14)}/14`, t("stDays"))}</div>
   ${worst.length ? `<h3>${t("redo")}</h3><ul class="weak">${worst.map(d => `<li><a href="${C.url("l", d.id)}">${esc(nm[d.id])}</a><span class="dim">${esc(why(d))}</span>${d.weakQ.length ? `<ul>${d.weakQ.slice(0, 3).map(q => linkQ(d.id, q.id, qText(d.id, q.id) || q.id)).join("")}</ul>` : ""}${d.stuck.length ? `<ul>${d.stuck.slice(0, 2).map(e => `<li><a href="${C.url("code", d.id, e.id)}">${esc(e["title." + lang()])}</a></li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : ""}
-  <details class="own" id="adv" ${wide ? "open" : ""}><summary>${t("advH")}</summary>${plan ? `<p class="dim small">${when(plan.t)}</p>${safe(plan.sum)}${plan.redo.length ? `<h3>${t("sumWeak")}</h3><ul class="weak">${plan.redo.map(x => `<li><a href="${C.url("l", x.topic, "s" + x.part)}">${esc(nm[x.topic])}${L[x.topic] ? `: ${esc(L[x.topic].parts[x.part].head.replace(/^\d+\.\s*/, ""))}` : ""}</a><span>${safeIn(x.why)}</span>${x.ids.length ? `<ul>${x.ids.filter(i => qText(x.topic, i)).map(i => linkQ(x.topic, i, qText(x.topic, i))).join("")}</ul>` : ""}</li>`).join("")}</ul>` : ""}${plan.next.length ? `<h3>${t("sumPlan")}</h3>${ul(plan.next)}` : ""}` : `<p>${t("advSub")}</p>`}
+  <details class="own" id="adv" ${wide ? "open" : ""}><summary>${t("advH")}</summary>${plan ? `<p class="dim small">${when(plan.t)}</p>${safe(plan.sum)}${plan.redo.length ? `<h3>${t("sumWeak")}</h3><ul class="weak">${plan.redo.map(x => `<li><a href="${C.url("l", x.topic, "s" + x.part)}">${esc(nm[x.topic])}${L[x.topic]?.parts[x.part] ? `: ${esc(L[x.topic].parts[x.part].head.replace(/^\d+\.\s*/, ""))}` : ""}</a><span>${safeIn(x.why)}</span>${x.ids.length ? `<ul>${x.ids.filter(i => qText(x.topic, i)).map(i => linkQ(x.topic, i, qText(x.topic, i))).join("")}</ul>` : ""}</li>`).join("")}</ul>` : ""}${plan.next.length ? `<h3>${t("sumPlan")}</h3>${ul(plan.next)}` : ""}` : `<p>${t("advSub")}</p>`}
   ${err ? failHtml(err) : ""}${AI.ready() ? "" : keyPanel()}<div class="row"><button class="go" data-me="advise" ${waiting ? "disabled" : ""}>${t(waiting ? "mkGrading" : plan ? "advAgain" : "advBtn")}</button>${AI.ready() ? `<button data-ask="me">${t("askAi")}</button>` : ""}<span class="dim small">${t("sumAskNote")}</span></div></details>`;
 }
 async function draw() { const R = $("#me"); if (!R) return; const h = await overview(); if (R.isConnected) R.innerHTML = h; }
@@ -53,9 +53,9 @@ export function status(id, s) {
 }
 
 // Nhật ký gọn gửi cho AI: chỉ những bài đã đụng tới
-function rows(D, en) {
+function rows(D, en, sec = {}) {
   return { totals: { lessonsRead: D.filter(d => d.read).length, lessons: D.length, daysStudiedInLast14: St.daysIn(14) },
-    topics: D.filter(d => d.used).sort((a, b) => b.bad - a.bad).map(d => ({ topic: d.id, read: d.read, markedSolid: d.sure, questions: d.q.filter(q => q.v === 0 || q.g.length).map(q => ({ id: q.id, level: q.level, question: en[q.id], marked: q.v === 0 ? "review again" : q.v === 1 ? "solid" : undefined, scores: q.g.map(g => g.s), missing: q.g[0]?.m })),
+    topics: D.filter(d => d.used).sort((a, b) => b.bad - a.bad).map(d => ({ topic: d.id, sections: sec[d.id], read: d.read, markedSolid: d.sure, questions: d.q.filter(q => q.v === 0 || q.g.length).map(q => ({ id: q.id, level: q.level, question: en[q.id], marked: q.v === 0 ? "review again" : q.v === 1 ? "solid" : undefined, scores: q.g.map(g => g.s), missing: q.g[0]?.m })),
       exercises: d.e.filter(e => setup(e.p)).map(e => ({ title: e["title.en"], level: e.level, passed: e.p.ok, submissions: e.p.n, hints: e.p.h, sawSolution: e.p.s, analysisScore: e.p.an?.r?.score })) })),
     interviews: P.hist.slice(0, 8).map(h => ({ level: h.level, kind: h.kind, score: h.avg, english: h.en })), askedTutor: P.asks.slice(0, 15).map(a => ({ topic: a.topic, question: a.q })) };
 }
@@ -64,8 +64,9 @@ async function advise() {
   waiting = wide = true; err = null; await draw();
   try {
     const [S, { groups }] = await Promise.all([C.brief(), C.index()]), D = digest(S, groups.flatMap(g => g.topics)), used = D.filter(d => d.q.some(q => q.v === 0 || q.g.length)).slice(0, 14);
-    const en = Object.fromEntries((await Promise.all(used.map(d => C.lesson(d.id, "en")))).flatMap(l => l.questions.map(q => [q.id, q.q])));
-    St.setPlan(await AI.advise(rows(D, en), D.map(d => d.id), lang()));
+    const LE = await Promise.all(used.map(d => C.lesson(d.id, "en"))), en = Object.fromEntries(LE.flatMap(l => l.questions.map(q => [q.id, q.q])));
+    const sec = Object.fromEntries(LE.map((l, i) => [used[i].id, l.parts.map((p, k) => `${k}: ${p.head.replace(/^\d+\. /, "")}`)]));
+    St.setPlan(await AI.advise(rows(D, en, sec), D.map(d => d.id), lang()));
   } catch (e) { err = e; }
   waiting = false; draw();
 }

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220">
+<g class="stack"><rect class="box" x="14" y="60" width="80" height="40"/><text x="54" y="85" class="m mid">s</text></g>
+<g class="stack"><path class="arr" d="M94 80h35"/><path class="tip" d="M140 80l-11-5v10z"/></g>
+<g class="text"><rect class="box" x="140" y="42" width="100" height="38"/><text x="190" y="66" class="m mid">Shape</text></g>
+<g class="heap"><rect class="box" x="140" y="80" width="100" height="38"/><text x="190" y="104" class="m mid">r = 5</text></g>
+<text x="190" y="34" class="m mid">Circle</text>
+<g data-from="2" data-to="2"><g class="text"><rect class="box" x="286" y="42" width="100" height="38"/><text x="336" y="66" class="m mid">Shape</text></g><g class="red"><rect class="box dash" x="286" y="80" width="100" height="38"/></g><text x="336" y="104" class="d mid" data-en="r is lost">mất r</text><g class="red"><path class="arr" d="M240 61h35"/><path class="tip" d="M286 61l-11-5v10z"/></g><text x="336" y="34" class="m mid">Shape(*s)</text></g>
+<g data-from="3"><g class="text"><rect class="box" x="286" y="42" width="100" height="38"/><text x="336" y="66" class="m mid">Shape</text></g><g class="heap"><rect class="box" x="286" y="80" width="100" height="38"/><text x="336" y="104" class="m mid">r = 5</text></g><g class="heap"><path class="arr" d="M240 80h35"/><path class="tip" d="M286 80l-11-5v10z"/></g><text x="336" y="34" class="m mid">s-&gt;clone()</text></g>
+<g data-to="1"><text x="14" y="190" class="d" data-en="declared Shape*, really a Circle">kiểu khai báo là Shape*, object thật là Circle</text></g>
+<g data-from="2" data-to="2"><text x="14" y="190" class="d" data-en="copied as the base: sliced">copy theo kiểu cha: bị cắt</text></g>
+<g data-from="3"><text x="14" y="190" class="d" data-en="the whole object is copied">copy đủ cả object</text></g>
+</svg>

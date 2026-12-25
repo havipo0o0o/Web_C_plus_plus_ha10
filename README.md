@@ -20,7 +20,7 @@ Rồi mở http://localhost:8000. Mở thẳng `index.html` bằng cách bấm �
 
 ## Thêm một chủ đề
 
-1. Viết `content/vi/<id>.md` và `content/en/<id>.md` theo khuôn của `memory-layout.md`. Hai bản phải có cùng id câu hỏi và cùng các đoạn code.
+1. Viết `content/vi/<id>.md` và `content/en/<id>.md` theo khuôn của `smart-pointers.md`: tổng quan, rồi mỗi khái niệm một phần (là gì, cách dùng, bên dưới, khi nào dùng, lỗi hay gặp), cuối cùng mới kết hợp và so sánh. Hai bản phải có cùng id câu hỏi và cùng các đoạn code.
 2. Viết ít nhất 3 bài code trong `exercises/<id>.txt`.
 3. Vẽ hình trong `diagrams/`, rồi chèn vào bài bằng khối ` ```diagram ten-hinh `.
 4. Thêm `"ready": true` cho chủ đề đó trong `content/topics.json`.

@@ -1,14 +1,139 @@
 # Singleton, Factory, Builder, Prototype
-@hook These four patterns answer one question: who creates an object, when, and who keeps it. In C++ the answer always involves ownership, so an interviewer asking about factories is really asking about unique_ptr and virtual destructors.
+@hook These four patterns are all about **creating objects**. Each solves a different problem that comes up when you do.
 
-## 1. Definition and how it works
+## Overview
 
-| Pattern | Problem | In C++ |
-|---|---|---|
-| **Singleton** | only one object may exist, used in many places | a `static` local variable in a function |
-| **Factory** | the caller should not know the concrete class | a function returning `std::unique_ptr<Base>` |
-| **Builder** | many optional parameters that are easy to mix up | a helper object, chained calls, `build()` at the end |
-| **Prototype** | copying an object when you only have a pointer to its base | a virtual `clone()` |
+Normally you create an object by calling its constructor: `Circle c(5);`. That is fine in most cases. You need a pattern only when you run into one of these four problems:
+
+```map
+Singleton :: The whole program may have only one object.
+Factory :: You learn which kind to create only at run time.
+Builder :: Too many parameters that are easy to mix up.
+Prototype :: You must copy an object without knowing its real type.
+```
+
+Take them one at a time. For each pattern, remember the **problem** first and the code second.
+
+## 1. Singleton
+
+### What it is
+
+**The problem:** some things should exist only once, such as a logger, and many places need them.
+
+**The solution:** the class keeps its only object itself and hands it out through a `static` function. The constructor is `private`, so nobody can create another.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+class Logger {
+public:
+    static Logger& instance() {
+        static Logger one;                     // created on the first call
+        return one;
+    }
+    void write(const char* s) { std::cout << ++count_ << ": " << s << "\n"; }
+
+    Logger(const Logger&) = delete;            // no second copy
+    Logger& operator=(const Logger&) = delete;
+private:
+    Logger() = default;
+    int count_ = 0;
+};
+
+int main() {
+    Logger::instance().write("start");
+    Logger::instance().write("done");          // still the same object
+}
+```
+```output
+1: start
+2: done
+```
+
+This is the **Meyers** style, the standard way since C++11.
+
+### Under the hood
+
+```diagram singleton-first
+1. Before the first call there is only a **flag** equal to 0. The object does not exist yet.
+2. The first call: the flag is 0, so the constructor runs. Another thread arriving now has to wait.
+3. Later calls: the flag is 1, so it returns at once. The only cost is reading the flag.
+```
+
+The compiler generates this flag. That is why a local `static` variable is safe when several threads make the first call together.
+
+### When to use it
+
+Rarely: a logger, or something tied to a single piece of hardware. If the reason is "handy because I can call it anywhere", **do not use it**: it is a global variable in disguise and hard to replace in tests. Create one object in `main` and pass it down.
+
+### Common mistakes
+
+**Writing double-checked locking yourself:**
+
+```cpp bad
+static Logger* p = nullptr;
+Logger* get() {
+    if (!p) {                          // an unsynchronised read: data race
+        std::lock_guard g(m);
+        if (!p) p = new Logger();
+    }
+    return p;
+}
+```
+
+It is wrong because `p` is not `atomic`. A local `static` is enough.
+
+**Using another singleton in a destructor.** `static` objects are destroyed in the reverse of the order in which they were completed, so the one you need may already be dead.
+
+## 2. Factory
+
+### What it is
+
+**The problem:** you learn which kind you need only at run time, for example by reading `"circle"` from a file. If every place writes `if (kind == "circle") …`, adding a kind means editing all of them.
+
+**The solution:** put the creation into **one function**. The caller passes a name and receives a pointer to the base class.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <string>
+
+struct Shape {
+    virtual ~Shape() = default;                        // required: deleted through the base
+    virtual double area() const = 0;
+};
+struct Circle : Shape { double area() const override { return 3.14; } };
+struct Square : Shape { double area() const override { return 1; } };
+
+std::unique_ptr<Shape> makeShape(const std::string& kind) {    // this is the factory
+    if (kind == "circle") return std::make_unique<Circle>();
+    if (kind == "square") return std::make_unique<Square>();
+    return nullptr;                                    // unknown kind
+}
+
+int main() {
+    auto s = makeShape("circle");                      // never mentions Circle
+    if (s) std::cout << s->area() << "\n";
+}
+```
+```output
+3.14
+```
+
+### Under the hood
+
+The function returns a `unique_ptr` because the object is on the **heap**: `Circle` and `Square` differ in size, and the caller does not know which it will be, so it cannot sit on the stack. The `unique_ptr` makes it clear that whoever receives it owns it.
+
+### When to use it
+
+- The kind of object depends on configuration, a file or the user.
+- You want to hide the concrete classes from their users.
+
+When there are many kinds, or new ones arrive often, replace the chain of `if` with a `map` from names to creator functions, called a **registry**:
 
 ```diagram factory-registry
 1. The caller supplies only a name, for example read from a config file.
@@ -17,76 +142,23 @@
 4. A new kind is one more registration line. The factory and the caller do not change.
 ```
 
-### The Meyers singleton
+### Common mistakes
 
-```cpp run
-#include <iostream>
+**Returning a raw pointer.** The caller cannot tell whether to `delete` it.
 
-class Config {
-public:
-    static Config& instance() {
-        static Config c;               // created on first use, thread-safe since C++11
-        return c;
-    }
-    Config(const Config&) = delete;
-    Config& operator=(const Config&) = delete;
-    int volume = 5;
-private:
-    Config() { std::cout << "created\n"; }
-};
+**A base class without a virtual destructor.** Deleting a `Circle` through a `Shape*` is UB.
 
-int main() {
-    std::cout << "start\n";
-    Config::instance().volume = 7;
-    std::cout << Config::instance().volume << "\n";
-}
-```
-```output
-start
-created
-7
-```
+**Self-registration with global variables in a static library.** If nobody refers to that file, the linker drops it and the kind disappears. Register explicitly in a function.
 
-**Under the hood:** the compiler adds a flag next to `c`. Every call reads the flag. If the object is not initialized yet, `__cxa_guard_acquire` lets exactly one thread run the constructor while others wait. Later calls cost one flag read and a well-predicted branch, so they are nearly free. The destructor is registered to run when the program exits.
+## 3. Builder
 
-### Factory: separating "create" from "use"
+### What it is
 
-```cpp run
-#include <iostream>
-#include <memory>
-#include <string>
+**The problem:** `Request("api.dev", 443, true, false, 30)`. You cannot tell what `true` means, and swapping two arguments is easy.
 
-struct Logger {
-    virtual ~Logger() { std::cout << "closed\n"; }     // without virtual, deleting through the base is UB
-    virtual void write(const std::string& s) = 0;
-};
-struct ConsoleLogger : Logger {
-    void write(const std::string& s) override { std::cout << "[console] " << s << "\n"; }
-};
-struct NullLogger : Logger {
-    void write(const std::string&) override {}
-};
+**The solution:** a helper object receives each parameter **by name**, then `build()` checks them and creates the real object.
 
-std::unique_ptr<Logger> makeLogger(const std::string& kind) {
-    if (kind == "console") return std::make_unique<ConsoleLogger>();
-    return std::make_unique<NullLogger>();             // never returns null
-}
-
-int main() {
-    auto log = makeLogger("console");
-    log->write("hello");
-}
-```
-```output
-[console] hello
-closed
-```
-
-`NullLogger` is a **Null Object**: a version that does nothing, so callers do not need `if (log)` everywhere.
-
-### Builder: names instead of positions
-
-`Request("api.dev", 443, true, false, 30)`: nobody remembers what `true` means. A builder names each parameter and validates once at the end.
+### How to use it
 
 ```cpp run
 #include <iostream>
@@ -94,107 +166,166 @@ closed
 #include <string>
 #include <utility>
 
-class Request {
-public:
-    class Builder;
-    std::string text() const { return (tls_ ? "https://" : "http://") + host_ + " " + std::to_string(timeout_) + "s"; }
-private:
-    Request() = default;                               // only Builder can create one
-    std::string host_;
-    int timeout_ = 30;
-    bool tls_ = true;
+struct Request {
+    std::string host;
+    int timeout;
 };
 
-class Request::Builder {
+class RequestBuilder {
 public:
-    Builder& host(std::string h) { r_.host_ = std::move(h); return *this; }
-    Builder& timeout(int s) { r_.timeout_ = s; return *this; }
-    Builder& tls(bool on) { r_.tls_ = on; return *this; }
-    Request build() {                                  // everything is checked once, here
-        if (r_.host_.empty()) throw std::invalid_argument("host is required");
-        return std::move(r_);
+    RequestBuilder& host(std::string h) { host_ = std::move(h); return *this; }   // returns *this for chaining
+    RequestBuilder& timeout(int s) { timeout_ = s; return *this; }
+    Request build() const {
+        if (host_.empty()) throw std::invalid_argument("host is required");       // checked in one place
+        return {host_, timeout_};
     }
 private:
-    Request r_;
+    std::string host_;
+    int timeout_ = 30;                                                            // the default
 };
 
 int main() {
-    std::cout << Request::Builder().host("api.dev").timeout(5).build().text() << "\n";
+    Request r = RequestBuilder().host("api.dev").timeout(5).build();
+    std::cout << r.host << " " << r.timeout << "\n";
     try {
-        Request::Builder().tls(false).build();
+        RequestBuilder().timeout(5).build();                                      // no host
     } catch (const std::invalid_argument& e) {
         std::cout << e.what() << "\n";
     }
 }
 ```
 ```output
-https://api.dev 5s
+api.dev 5
 host is required
 ```
 
-Since C++20, **designated initializers** can replace a builder when all you need is names: `connect({.host = "api.dev", .timeout = 5})`. A builder is still worth it when parameters must be checked against each other or the object is assembled in several steps.
+### Under the hood
 
-### Prototype: a constructor cannot be virtual
+Each function returns `*this` by **reference**, so the whole chain works on one builder without a single copy. The temporary builder lives until the end of the statement, long enough for `build()` to run.
 
-Given a `const Shape& s`, you do not know the real class to copy. A virtual `clone()` lets the object copy itself:
+### When to use it
 
-```cpp
-std::unique_ptr<Shape> clone() const override { return std::make_unique<Circle>(*this); }
-```
+- Many optional parameters **and** they must be checked against each other.
+- If you only want names and no checks, C++20 has something shorter: `Request r{.host = "api.dev", .timeout = 5};`.
 
-## 2. Usage and pitfalls
+### Common mistakes
 
-- The default for a factory: return `std::unique_ptr<Base>`. A caller that needs sharing converts it to a `shared_ptr`.
-- For an unknown name, return `nullptr` if that is normal, or throw if it is a configuration error. Pick one and document it.
-- If the program needs "one object", create **one** in `main` and pass it down. Keep singletons for truly global things such as a logger.
+**Returning a copy instead of a reference.** With `RequestBuilder host(...)` and no `&`, values are lost when you call the functions on separate lines.
 
-### Mistake 1: hand-written double-checked locking
+**Keeping a `string_view` to a temporary string.** The string dies before `build()` runs. Take a `std::string` by value.
 
-```cpp bad
-static Config* p = nullptr;
-Config* get() {
-    if (!p) {                          // unsynchronised read: a data race
-        std::lock_guard g(m);
-        if (!p) p = new Config();      // another thread may see p before the object is built
+## 4. Prototype
+
+### What it is
+
+**The problem:** you have a `Shape* s` and need a copy. But is it a `Circle` or a `Square`? Constructors cannot be virtual, so you cannot copy it correctly from outside.
+
+**The solution:** ask the object to copy itself, through a virtual function `clone()`.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <memory>
+
+struct Shape {
+    virtual ~Shape() = default;
+    virtual std::unique_ptr<Shape> clone() const = 0;
+    virtual void print() const = 0;
+};
+struct Circle : Shape {
+    int r;
+    explicit Circle(int x) : r(x) {}
+    std::unique_ptr<Shape> clone() const override {
+        return std::make_unique<Circle>(*this);        // here we know we are a Circle
     }
-    return p;
+    void print() const override { std::cout << "circle " << r << "\n"; }
+};
+
+int main() {
+    std::unique_ptr<Shape> a = std::make_unique<Circle>(5);
+    auto b = a->clone();                               // no need to know the real type
+    a.reset();
+    b->print();                                        // the copy lives on its own
 }
 ```
+```output
+circle 5
+```
 
-`p` is not `atomic`, so this is undefined behaviour. A local `static` is enough.
+### Under the hood
 
-### Mistake 2: singletons using each other at exit
+```diagram clone-slice
+1. `s` has the type `Shape*` but points to a complete `Circle`.
+2. Copying as the base type (possible when `Shape` is not abstract) copies only the `Shape` part, and `r` is **cut off** (slicing).
+3. `s->clone()` is a virtual call: it reaches `Circle::clone` and copies the whole object.
+```
 
-`static` objects are destroyed in the reverse order of **completed construction**. If the destructor of `Cache` logs something and `Logger` was created after `Cache`, `Logger` dies first: use after destruction. The fix is to call `Logger::instance()` in the constructor of `Cache`, so `Logger` is completed first.
+### When to use it
 
-### Mistake 3: self-registration dropped by the linker
+- Copying a vector of pointers to a base class, such as a drawing with many shapes.
+- You have a sample object and want to duplicate it and then adjust the copy.
 
-"Each .cpp file registers itself through a global variable" can silently stop working in a **static library**: if nothing refers to that file, the linker never pulls it in. Register explicitly in a function, or use `--whole-archive`.
+### Common mistakes
 
-### Mistake 4: a builder that keeps a temporary string
+**A new derived class without its own `clone()`.** If it inherits from a class that already has one, the old version runs and you get back the **parent type**. The compiler does not warn you.
 
-A builder function that takes a `std::string_view` or `const char*` and stores it: the temporary dies before `build()`. Take a `std::string` by value and `std::move` it.
+## 5. Putting it together
 
-## 3. Comparison
-
-| | Local static (Meyers) | Global variable | Passed from main |
+| Pattern | Problem | How to spot it | In C++ you write |
 |---|---|---|---|
-| Created | on first use | before `main`, order across files unspecified | when you decide |
-| Thread-safe creation | yes | usually no issue, since it is before `main` | up to you |
-| Testing | hard to replace | hard to replace | easy |
+| Singleton | only one object allowed | a logger, a single piece of hardware | a `static` in a function |
+| Factory | the kind is not known yet | chains of `if (kind == …)` in many places | a function returning `unique_ptr<Base>` |
+| Builder | many parameters | calls with `true, false, 30` | functions returning `*this`, then `build()` |
+| Prototype | copying when only the base is known | copying a `vector<unique_ptr<Base>>` | a virtual `clone()` |
 
-| | Factory function | Factory method | Abstract factory | Registry |
-|---|---|---|---|---|
-| What it is | a free function | a virtual function where derived classes pick the type | an interface that creates a **family** of objects | a `map` from name to creator |
-| Use when | by default | a framework users extend | objects must belong together | plugins, names from configuration |
+**Four forms of factory**, from simple to complex. Start with the first:
 
-| | Constructor with many parameters | Struct with designated init | Builder |
-|---|---|---|---|
-| Readable at the call | poor | good | good |
-| Validation | yes | none by itself | yes, in `build()` |
-| Code to write | little | least | most |
+| Form | What it is | When |
+|---|---|---|
+| Free function | `makeShape(kind)` | by default |
+| Registry | a `map` from names to creators | plugins, frequent new kinds |
+| Factory method | a virtual function that lets derived classes choose the type | frameworks others extend |
+| Abstract factory | an interface that creates a whole **set** of objects | objects that must belong to one family |
 
-## 4. Interview questions
+**Used together.** A registry can hold ready-made **sample objects** instead of creator functions: the Factory finds one by name and the Prototype duplicates it.
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+
+struct Enemy {
+    std::string name;
+    int hp;
+    std::unique_ptr<Enemy> clone() const { return std::make_unique<Enemy>(*this); }
+};
+
+class Spawner {                                                 // Factory
+public:
+    void add(const std::string& key, Enemy sample) { samples_[key] = std::move(sample); }
+    std::unique_ptr<Enemy> make(const std::string& key) const {
+        auto it = samples_.find(key);
+        return it == samples_.end() ? nullptr : it->second.clone();   // Prototype
+    }
+private:
+    std::map<std::string, Enemy> samples_;
+};
+
+int main() {
+    Spawner s;
+    s.add("orc", {"Orc", 50});
+    auto a = s.make("orc"), b = s.make("orc");
+    a->hp -= 20;                                                // b is not affected
+    std::cout << a->hp << " " << b->hp << " " << (s.make("elf") == nullptr) << "\n";
+}
+```
+```output
+30 50 1
+```
+
+## 6. Interview questions
 
 ### [sp-singleton] [fresher] Write a thread-safe singleton in C++.
 @short
@@ -311,7 +442,7 @@ This intermediate step is safe because production behaviour does not change. In 
 - move creation up to main
 - no new calls
 
-## 5. Before you walk into the interview
+## 7. Before you walk into the interview
 
 **Five things to remember**
 

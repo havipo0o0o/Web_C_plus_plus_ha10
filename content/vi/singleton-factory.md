@@ -1,14 +1,139 @@
 # Singleton, Factory, Builder, Prototype
-@hook Bốn pattern này trả lời cùng một câu hỏi: ai tạo object, tạo lúc nào, và ai giữ nó. Trong C++, câu trả lời luôn kéo theo quyền sở hữu, nên interviewer hỏi factory thật ra là đang hỏi về unique_ptr và destructor ảo.
+@hook Bốn pattern này đều nói về việc **tạo object**. Mỗi cái giải quyết một rắc rối khác nhau khi tạo.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-| Pattern | Vấn đề | Trong C++ |
-|---|---|---|
-| **Singleton** | chỉ được có một object, dùng ở nhiều nơi | biến `static` cục bộ trong hàm |
-| **Factory** | nơi gọi không nên biết class cụ thể | hàm trả về `std::unique_ptr<Base>` |
-| **Builder** | object có nhiều tham số tùy chọn, dễ truyền nhầm | object trung gian, gọi nối chuỗi, `build()` ở cuối |
-| **Prototype** | cần copy object mà chỉ có con trỏ tới class cha | hàm ảo `clone()` |
+Bình thường bạn tạo object bằng cách gọi constructor: `Circle c(5);`. Cách đó tốt trong đa số trường hợp. Pattern chỉ cần khi bạn gặp một trong bốn rắc rối sau:
+
+```map
+Singleton :: Cả chương trình chỉ được có một object.
+Factory :: Tới lúc chạy mới biết cần tạo loại nào.
+Builder :: Quá nhiều tham số, dễ truyền nhầm.
+Prototype :: Cần copy object mà không biết kiểu thật.
+```
+
+Học từng cái một. Với mỗi pattern, hãy nhớ **rắc rối** trước, cách viết sau.
+
+## 1. Singleton
+
+### Là gì
+
+**Rắc rối:** có những thứ chỉ nên tồn tại một bản, như logger, và nhiều nơi cần dùng.
+
+**Cách giải:** class tự giữ object duy nhất của mình và cho lấy ra qua một hàm `static`. Constructor để `private` nên không ai tạo thêm được.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+class Logger {
+public:
+    static Logger& instance() {
+        static Logger one;                     // tạo ở lần gọi đầu tiên
+        return one;
+    }
+    void write(const char* s) { std::cout << ++count_ << ": " << s << "\n"; }
+
+    Logger(const Logger&) = delete;            // cấm tạo bản thứ hai
+    Logger& operator=(const Logger&) = delete;
+private:
+    Logger() = default;
+    int count_ = 0;
+};
+
+int main() {
+    Logger::instance().write("start");
+    Logger::instance().write("done");          // vẫn là object cũ
+}
+```
+```output
+1: start
+2: done
+```
+
+Đây là kiểu **Meyers**, cách viết chuẩn từ C++11.
+
+### Bên dưới
+
+```diagram singleton-first
+1. Trước lần gọi đầu, chỉ có một **cờ** bằng 0. Object chưa được tạo.
+2. Lần gọi đầu: cờ bằng 0 nên chạy constructor. Thread khác tới cùng lúc phải chờ.
+3. Các lần sau: cờ bằng 1, trả về luôn. Chỉ tốn một lần đọc cờ.
+```
+
+Compiler tự sinh cái cờ này. Vì vậy biến `static` cục bộ an toàn khi nhiều thread cùng gọi lần đầu.
+
+### Khi nào dùng
+
+Rất ít: logger, hoặc thứ gắn với phần cứng duy nhất. Nếu chỉ "tiện vì gọi được ở mọi nơi" thì **đừng dùng**: đó là biến toàn cục trá hình, khó thay khi test. Hãy tạo một object trong `main` rồi truyền xuống.
+
+### Lỗi hay gặp
+
+**Tự viết khóa hai lần kiểm tra:**
+
+```cpp bad
+static Logger* p = nullptr;
+Logger* get() {
+    if (!p) {                          // đọc không đồng bộ: data race
+        std::lock_guard g(m);
+        if (!p) p = new Logger();
+    }
+    return p;
+}
+```
+
+Sai vì `p` không phải `atomic`. Dùng `static` cục bộ là đủ.
+
+**Dùng singleton khác trong destructor.** Các object `static` bị hủy theo thứ tự ngược với lúc tạo xong, nên cái bạn cần có thể đã chết.
+
+## 2. Factory
+
+### Là gì
+
+**Rắc rối:** tới lúc chạy mới biết cần loại nào, ví dụ đọc `"circle"` từ file. Nếu mọi nơi đều viết `if (kind == "circle") …` thì thêm một loại là phải sửa khắp nơi.
+
+**Cách giải:** gom việc tạo vào **một hàm**. Nơi gọi đưa tên và nhận về con trỏ tới class cha.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <string>
+
+struct Shape {
+    virtual ~Shape() = default;                        // bắt buộc, vì xóa qua con trỏ cha
+    virtual double area() const = 0;
+};
+struct Circle : Shape { double area() const override { return 3.14; } };
+struct Square : Shape { double area() const override { return 1; } };
+
+std::unique_ptr<Shape> makeShape(const std::string& kind) {    // đây là factory
+    if (kind == "circle") return std::make_unique<Circle>();
+    if (kind == "square") return std::make_unique<Square>();
+    return nullptr;                                    // không có loại này
+}
+
+int main() {
+    auto s = makeShape("circle");                      // không nhắc tới class Circle
+    if (s) std::cout << s->area() << "\n";
+}
+```
+```output
+3.14
+```
+
+### Bên dưới
+
+Hàm trả về `unique_ptr` vì object nằm trên **heap**: kích thước `Circle` và `Square` khác nhau, nơi gọi không biết trước nên không để trên stack được. `unique_ptr` nói rõ: ai nhận thì người đó sở hữu.
+
+### Khi nào dùng
+
+- Loại object chọn theo cấu hình, file, hoặc người dùng.
+- Muốn giấu các class cụ thể khỏi nơi dùng.
+
+Khi số loại nhiều hoặc hay thêm, thay chuỗi `if` bằng một `map` từ tên sang hàm tạo, gọi là **registry**:
 
 ```diagram factory-registry
 1. Nơi gọi chỉ đưa một cái tên, ví dụ đọc từ file cấu hình.
@@ -17,76 +142,23 @@
 4. Thêm loại mới chỉ là đăng ký thêm một dòng. Factory và nơi gọi không phải sửa.
 ```
 
-### Singleton kiểu Meyers
+### Lỗi hay gặp
 
-```cpp run
-#include <iostream>
+**Trả về con trỏ thô.** Nơi gọi không biết có phải `delete` không.
 
-class Config {
-public:
-    static Config& instance() {
-        static Config c;               // tạo ở lần gọi đầu, an toàn đa luồng từ C++11
-        return c;
-    }
-    Config(const Config&) = delete;
-    Config& operator=(const Config&) = delete;
-    int volume = 5;
-private:
-    Config() { std::cout << "created\n"; }
-};
+**Class cha thiếu destructor ảo.** Xóa `Circle` qua `Shape*` là UB.
 
-int main() {
-    std::cout << "start\n";
-    Config::instance().volume = 7;
-    std::cout << Config::instance().volume << "\n";
-}
-```
-```output
-start
-created
-7
-```
+**Tự đăng ký bằng biến toàn cục trong static library.** Không ai gọi tới file đó thì linker bỏ luôn, và loại ấy biến mất. Hãy đăng ký tường minh trong một hàm.
 
-**Bên dưới:** compiler thêm một biến cờ cạnh `c`. Mỗi lần gọi, chương trình đọc cờ. Nếu chưa khởi tạo, nó gọi `__cxa_guard_acquire` để chỉ một thread được chạy constructor, thread khác chờ. Từ lần sau chỉ còn một lần đọc cờ và một lệnh nhảy dễ đoán, nên gần như miễn phí. Destructor được đăng ký để chạy lúc chương trình thoát.
+## 3. Builder
 
-### Factory: tách "tạo" khỏi "dùng"
+### Là gì
 
-```cpp run
-#include <iostream>
-#include <memory>
-#include <string>
+**Rắc rối:** `Request("api.dev", 443, true, false, 30)`. Nhìn vào không biết `true` là gì, và rất dễ đảo nhầm.
 
-struct Logger {
-    virtual ~Logger() { std::cout << "closed\n"; }     // thiếu virtual là UB khi xóa qua con trỏ cha
-    virtual void write(const std::string& s) = 0;
-};
-struct ConsoleLogger : Logger {
-    void write(const std::string& s) override { std::cout << "[console] " << s << "\n"; }
-};
-struct NullLogger : Logger {
-    void write(const std::string&) override {}
-};
+**Cách giải:** một object phụ nhận từng tham số **theo tên**, rồi `build()` kiểm tra và tạo object thật.
 
-std::unique_ptr<Logger> makeLogger(const std::string& kind) {
-    if (kind == "console") return std::make_unique<ConsoleLogger>();
-    return std::make_unique<NullLogger>();             // không bao giờ trả về null
-}
-
-int main() {
-    auto log = makeLogger("console");
-    log->write("hello");
-}
-```
-```output
-[console] hello
-closed
-```
-
-`NullLogger` là **Null Object**: một bản "không làm gì", nhờ đó nơi gọi không cần `if (log)` ở mọi chỗ.
-
-### Builder: tên thay cho thứ tự
-
-`Request("api.dev", 443, true, false, 30)`: đố ai nhớ `true` là gì. Builder đặt tên cho từng tham số và kiểm tra một lần ở cuối.
+### Cách dùng
 
 ```cpp run
 #include <iostream>
@@ -94,107 +166,166 @@ closed
 #include <string>
 #include <utility>
 
-class Request {
-public:
-    class Builder;
-    std::string text() const { return (tls_ ? "https://" : "http://") + host_ + " " + std::to_string(timeout_) + "s"; }
-private:
-    Request() = default;                               // chỉ Builder tạo được
-    std::string host_;
-    int timeout_ = 30;
-    bool tls_ = true;
+struct Request {
+    std::string host;
+    int timeout;
 };
 
-class Request::Builder {
+class RequestBuilder {
 public:
-    Builder& host(std::string h) { r_.host_ = std::move(h); return *this; }
-    Builder& timeout(int s) { r_.timeout_ = s; return *this; }
-    Builder& tls(bool on) { r_.tls_ = on; return *this; }
-    Request build() {                                  // kiểm tra một lần ở đây
-        if (r_.host_.empty()) throw std::invalid_argument("host is required");
-        return std::move(r_);
+    RequestBuilder& host(std::string h) { host_ = std::move(h); return *this; }   // trả *this để gọi nối tiếp
+    RequestBuilder& timeout(int s) { timeout_ = s; return *this; }
+    Request build() const {
+        if (host_.empty()) throw std::invalid_argument("host is required");       // kiểm tra ở một chỗ
+        return {host_, timeout_};
     }
 private:
-    Request r_;
+    std::string host_;
+    int timeout_ = 30;                                                            // giá trị mặc định
 };
 
 int main() {
-    std::cout << Request::Builder().host("api.dev").timeout(5).build().text() << "\n";
+    Request r = RequestBuilder().host("api.dev").timeout(5).build();
+    std::cout << r.host << " " << r.timeout << "\n";
     try {
-        Request::Builder().tls(false).build();
+        RequestBuilder().timeout(5).build();                                      // quên host
     } catch (const std::invalid_argument& e) {
         std::cout << e.what() << "\n";
     }
 }
 ```
 ```output
-https://api.dev 5s
+api.dev 5
 host is required
 ```
 
-Từ C++20, **designated initializer** thay được Builder khi chỉ cần đặt tên: `connect({.host = "api.dev", .timeout = 5})`. Builder vẫn đáng dùng khi phải kiểm tra tham số với nhau hoặc dựng qua nhiều bước.
+### Bên dưới
 
-### Prototype: constructor không thể là ảo
+Mỗi hàm trả về `*this` theo **tham chiếu**, nên cả chuỗi lời gọi cùng làm việc trên một builder, không copy lần nào. Builder tạm sống tới hết câu lệnh, đủ lâu để `build()` chạy.
 
-Có `const Shape& s`, bạn không biết class thật để copy. Hàm ảo `clone()` để chính object tự copy mình:
+### Khi nào dùng
 
-```cpp
-std::unique_ptr<Shape> clone() const override { return std::make_unique<Circle>(*this); }
-```
+- Nhiều tham số tùy chọn **và** cần kiểm tra chúng với nhau.
+- Chỉ cần đặt tên, không cần kiểm tra: C++20 có sẵn cách gọn hơn, `Request r{.host = "api.dev", .timeout = 5};`.
 
-## 2. Cách dùng và lưu ý
+### Lỗi hay gặp
 
-- Mặc định cho factory: trả `std::unique_ptr<Base>`. Nơi gọi cần chia sẻ thì tự chuyển sang `shared_ptr`.
-- Tên không có trong factory: trả `nullptr` nếu đó là chuyện bình thường, ném exception nếu là lỗi cấu hình. Chọn một cách và ghi rõ.
-- Cần "một object" trong chương trình: tạo **một** object trong `main` rồi truyền xuống. Singleton chỉ dành cho thứ thật sự toàn cục, như logger.
+**Trả về bản copy thay vì tham chiếu.** `RequestBuilder host(...)` thiếu dấu `&`: gọi rời từng dòng thì mất giá trị.
 
-### Lỗi 1: double-checked locking tự viết
+**Giữ `string_view` tới chuỗi tạm.** Chuỗi chết trước khi `build()` chạy. Hãy nhận `std::string` theo giá trị.
 
-```cpp bad
-static Config* p = nullptr;
-Config* get() {
-    if (!p) {                          // đọc không đồng bộ: data race
-        std::lock_guard g(m);
-        if (!p) p = new Config();      // thread khác có thể thấy p trước khi object dựng xong
+## 4. Prototype
+
+### Là gì
+
+**Rắc rối:** bạn có `Shape* s` và cần một bản copy. Nhưng `s` là `Circle` hay `Square`? Constructor không thể là hàm ảo, nên không tự copy đúng được.
+
+**Cách giải:** nhờ chính object copy mình, qua hàm ảo `clone()`.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <memory>
+
+struct Shape {
+    virtual ~Shape() = default;
+    virtual std::unique_ptr<Shape> clone() const = 0;
+    virtual void print() const = 0;
+};
+struct Circle : Shape {
+    int r;
+    explicit Circle(int x) : r(x) {}
+    std::unique_ptr<Shape> clone() const override {
+        return std::make_unique<Circle>(*this);        // ở đây biết chắc mình là Circle
     }
-    return p;
+    void print() const override { std::cout << "circle " << r << "\n"; }
+};
+
+int main() {
+    std::unique_ptr<Shape> a = std::make_unique<Circle>(5);
+    auto b = a->clone();                               // không cần biết kiểu thật
+    a.reset();
+    b->print();                                        // bản copy sống độc lập
 }
 ```
+```output
+circle 5
+```
 
-`p` không phải `atomic` nên đây là UB. Dùng `static` cục bộ là đủ.
+### Bên dưới
 
-### Lỗi 2: singleton dùng nhau lúc thoát
+```diagram clone-slice
+1. `s` có kiểu `Shape*` nhưng trỏ tới một `Circle` đầy đủ.
+2. Copy theo kiểu cha (khi `Shape` không trừu tượng): chỉ phần `Shape` được copy, `r` bị **cắt mất** (slicing).
+3. `s->clone()` là lời gọi ảo: vào đúng `Circle::clone`, copy đủ cả object.
+```
 
-Object `static` hủy theo thứ tự ngược với lúc **tạo xong**. Nếu destructor của `Cache` ghi log mà `Logger` được tạo sau `Cache`, thì `Logger` bị hủy trước: use-after-destroy. Cách sửa: gọi `Logger::instance()` trong constructor của `Cache` để `Logger` được tạo xong trước.
+### Khi nào dùng
 
-### Lỗi 3: tự đăng ký bị linker bỏ
+- Copy một vector các con trỏ tới class cha, như bản vẽ có nhiều hình.
+- Có sẵn object mẫu và muốn nhân bản rồi chỉnh.
 
-Kiểu "mỗi file .cpp tự đăng ký bằng biến toàn cục" có thể mất tác dụng khi nằm trong **static library**: không ai gọi tới file đó thì linker không lấy nó vào. Đăng ký tường minh trong một hàm, hoặc dùng `--whole-archive`.
+### Lỗi hay gặp
 
-### Lỗi 4: Builder giữ chuỗi tạm
+**Class con mới quên viết `clone()`.** Nếu nó kế thừa từ một class đã có `clone()`, bản cũ chạy và bạn nhận về **kiểu cha**. Compiler không báo.
 
-Hàm của Builder nhận `std::string_view` hoặc `const char*` rồi lưu lại: chuỗi tạm chết trước `build()`. Hãy nhận `std::string` theo giá trị và `std::move`.
+## 5. Kết hợp và so sánh
 
-## 3. So sánh
-
-| | Static cục bộ (Meyers) | Biến toàn cục | Truyền từ main |
+| Pattern | Rắc rối | Dấu hiệu nhận ra | Trong C++ viết bằng |
 |---|---|---|---|
-| Lúc tạo | lần gọi đầu | trước `main`, thứ tự giữa các file không chắc | bạn quyết định |
-| Đa luồng khi tạo | an toàn | trước `main` nên thường không vướng | bạn quyết định |
-| Test | khó thay | khó thay | dễ |
+| Singleton | chỉ được một object | logger, phần cứng duy nhất | `static` trong hàm |
+| Factory | chưa biết tạo loại nào | chuỗi `if (kind == …)` lặp nhiều nơi | hàm trả `unique_ptr<Base>` |
+| Builder | nhiều tham số | lời gọi có `true, false, 30` | hàm trả `*this`, `build()` |
+| Prototype | copy khi chỉ biết class cha | cần copy `vector<unique_ptr<Base>>` | hàm ảo `clone()` |
 
-| | Factory function | Factory method | Abstract factory | Registry |
-|---|---|---|---|---|
-| Là gì | một hàm tự do | hàm ảo để class con chọn kiểu | giao diện tạo cả **bộ** object | `map` tên → hàm tạo |
-| Dùng khi | mặc định | framework để người dùng mở rộng | các object phải cùng một họ | plugin, đọc tên từ cấu hình |
+**Bốn dạng factory**, từ đơn giản tới phức tạp. Bắt đầu từ dạng đầu:
 
-| | Constructor nhiều tham số | Struct và designated init | Builder |
-|---|---|---|---|
-| Đọc ở nơi gọi | khó | rõ | rõ |
-| Kiểm tra hợp lệ | có | không tự có | có, ở `build()` |
-| Code phải viết | ít | ít nhất | nhiều nhất |
+| Dạng | Là gì | Khi nào |
+|---|---|---|
+| Hàm tự do | `makeShape(kind)` | mặc định |
+| Registry | `map` từ tên sang hàm tạo | plugin, hay thêm loại |
+| Factory method | hàm ảo để class con chọn kiểu | framework cho người khác mở rộng |
+| Abstract factory | giao diện tạo cả một **bộ** object | các object phải cùng một họ |
 
-## 4. Câu hỏi phỏng vấn
+**Dùng chung với nhau.** Registry có thể giữ sẵn **object mẫu** thay cho hàm tạo: Factory tìm theo tên, Prototype nhân bản.
+
+```cpp run
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+
+struct Enemy {
+    std::string name;
+    int hp;
+    std::unique_ptr<Enemy> clone() const { return std::make_unique<Enemy>(*this); }
+};
+
+class Spawner {                                                 // Factory
+public:
+    void add(const std::string& key, Enemy sample) { samples_[key] = std::move(sample); }
+    std::unique_ptr<Enemy> make(const std::string& key) const {
+        auto it = samples_.find(key);
+        return it == samples_.end() ? nullptr : it->second.clone();   // Prototype
+    }
+private:
+    std::map<std::string, Enemy> samples_;
+};
+
+int main() {
+    Spawner s;
+    s.add("orc", {"Orc", 50});
+    auto a = s.make("orc"), b = s.make("orc");
+    a->hp -= 20;                                                // không ảnh hưởng b
+    std::cout << a->hp << " " << b->hp << " " << (s.make("elf") == nullptr) << "\n";
+}
+```
+```output
+30 50 1
+```
+
+## 6. Câu hỏi phỏng vấn
 
 ### [sp-singleton] [fresher] Viết Singleton an toàn đa luồng trong C++.
 @short
@@ -311,7 +442,7 @@ Bước đệm này an toàn vì hành vi khi chạy thật không đổi. Khi r
 - đẩy việc tạo lên main
 - không thêm lời gọi mới
 
-## 5. Trước khi vào phòng phỏng vấn
+## 7. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

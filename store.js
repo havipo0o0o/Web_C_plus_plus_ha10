@@ -24,7 +24,7 @@ export function clean(o) {
     read: map(o.read, x => ({ t: num(obj(x).t), v: obj(x).v ? 1 : 0 })), days: map(o.days, v => num(v)),
     asks: pickT(o.asks, 60).map(x => ({ t: num(x.t), topic: str(x.topic, 60), q: str(x.q, 200) })),
     hist: arr(o.hist).filter(x => num(obj(x).at)).slice(0, 100).map(x => ({ at: num(x.at), kind: str(x.kind, 20), level: str(x.level, 20), n: num(x.n), avg: x.avg == null ? null : num(x.avg, 0, 10), en: x.en == null ? null : num(x.en, 0, 10) })),
-    plan: obj(o.plan).t ? { t: num(o.plan.t), sum: str(o.plan.sum), redo: arr(o.plan.redo).slice(0, 5).map(x => ({ topic: str(obj(x).topic, 60), part: num(obj(x).part, 0, 4), why: str(obj(x).why), ids: arr(obj(x).ids).slice(0, 5).map(y => str(y, 60)).filter(okId) })), next: arr(o.plan.next).slice(0, 5).map(x => str(x)) } : null,
+    plan: obj(o.plan).t ? { t: num(o.plan.t), sum: str(o.plan.sum), redo: arr(o.plan.redo).slice(0, 5).map(x => ({ topic: str(obj(x).topic, 60), part: num(obj(x).part, 0, 20), why: str(obj(x).why), ids: arr(obj(x).ids).slice(0, 5).map(y => str(y, 60)).filter(okId) })), next: arr(o.plan.next).slice(0, 5).map(x => str(x)) } : null,
     last: okId(str(o.last, 60)) ? o.last : null, lastT: num(o.lastT),
   };
 }

@@ -101,3 +101,10 @@ blockquote{border-left:3px solid var(--line);padding-left:12px;color:var(--dim);
 .ps{font-weight:600;color:var(--dim)}.ps.done{color:var(--ok)}.ps.doing{color:var(--data)}.ps.new{font-weight:400}.st:has(.ps){text-align:right}.st small{display:block;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
 .seg h2{display:flex;justify-content:space-between;gap:12px}.seg h2 span{font-weight:500;font-size:14px;white-space:nowrap}
 @media(max-width:700px){.st:has(.ps){display:flex;gap:10px;align-items:baseline;text-align:left;grid-column:2/-1}}
+/* Khuôn mới: mỗi khái niệm một khung riêng, trong khung luôn cùng thứ tự các mục */
+.no{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;background:var(--c);color:var(--bg);font:600 15px var(--mono)}
+.cmap{list-style:none;padding:0;margin:18px 0;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.cmap li{margin:0}.cmap button{width:100%;height:100%;display:grid;grid-template-columns:30px 1fr;gap:2px 12px;align-items:center;text-align:left;font-weight:400;padding:12px 14px}.cmap .no{grid-row:1/3}.cmap b{font-size:17px}.cmap b+span{color:var(--dim);line-height:1.45}
+article>section.one{border:1.5px solid var(--line);border-top:4px solid var(--c);border-radius:10px;padding:0 24px 12px;margin-top:40px}article>section.one>h2{display:flex;align-items:center;gap:12px;margin:0 -24px 20px;padding:14px 24px;background:var(--b);border:0;border-radius:6px 6px 0 0}.one>h2 .ha{margin-left:auto}
+.one>h3{margin:30px 0 8px;font-size:18px;color:var(--c)}.one>h2+h3{margin-top:0}article>section.join{margin-top:56px}
+section h3 .ha{opacity:0}section h3:hover .ha,section h3 .ha:focus-visible{opacity:1}@media(hover:none){section h3 .ha{display:none}}
+@media(max-width:700px){article>section.one{padding:0 14px 8px;margin-inline:-6px}article>section.one>h2{margin:0 -14px 16px;padding:12px 14px}}

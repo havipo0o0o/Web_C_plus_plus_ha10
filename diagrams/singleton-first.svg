@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210">
+<g class="stack"><rect class="box" x="14" y="60" width="110" height="40"/><text x="69" y="85" class="m mid">instance()</text></g>
+<text x="200" y="34" class="d mid" data-en="flag">cờ</text>
+<g data-to="1"><g class="gray"><rect class="box" x="170" y="44" width="60" height="72"/><text x="200" y="85" class="m mid">0</text></g></g>
+<g data-from="2" data-to="2"><g class="text"><rect class="box hot" x="170" y="44" width="60" height="72"/><text x="200" y="85" class="m mid">0 → 1</text></g></g>
+<g data-from="3"><g class="heap"><rect class="box" x="170" y="44" width="60" height="72"/><text x="200" y="85" class="m mid">1</text></g></g>
+<g data-from="2"><g class="stack"><path class="arr" d="M124 80h35"/><path class="tip" d="M170 80l-11-5v10z"/></g></g>
+<g data-to="1"><g class="gray"><rect class="box dash" x="270" y="60" width="116" height="40"/></g><text x="328" y="85" class="d mid" data-en="not yet">chưa có</text></g>
+<g data-from="2" data-to="2"><g class="heap"><rect class="box hot" x="270" y="60" width="116" height="40"/><text x="328" y="85" class="m mid">Logger</text></g><g class="text"><path class="arr" d="M230 80h29"/><path class="tip" d="M270 80l-11-5v10z"/></g><text x="328" y="120" class="d mid" data-en="constructor runs">chạy constructor</text></g>
+<g data-from="3"><g class="heap"><rect class="box" x="270" y="60" width="116" height="40"/><text x="328" y="85" class="m mid">Logger</text></g><g class="heap"><path class="arr" d="M230 80h29"/><path class="tip" d="M270 80l-11-5v10z"/></g></g>
+<g data-from="2" data-to="2"><g class="gray"><rect class="box" x="14" y="122" width="110" height="34"/><text x="69" y="144" class="m mid">thread 2</text></g><text x="134" y="144" class="d" data-en="waits">chờ</text></g>
+<g data-to="1"><text x="14" y="192" class="d" data-en="nobody has called it yet">chưa ai gọi</text></g>
+<g data-from="2" data-to="2"><text x="14" y="192" class="d" data-en="the first call">lần gọi đầu tiên</text></g>
+<g data-from="3"><text x="14" y="192" class="d" data-en="later: read the flag and return">lần sau: đọc cờ rồi trả về</text></g>
+</svg>

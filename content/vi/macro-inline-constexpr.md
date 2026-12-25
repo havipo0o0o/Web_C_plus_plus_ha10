@@ -1,12 +1,47 @@
 # Macro, inline, const, constexpr
-@hook Bốn thứ này hay bị hỏi chung vì trông giống nhau: đều để đặt tên cho hằng số hoặc viết hàm nhỏ. Nhưng chúng hoạt động ở ba thời điểm khác nhau: trước khi biên dịch, lúc biên dịch và lúc link.
+@hook Bốn từ này hay bị hỏi chung vì đều dính tới hằng số và hàm nhỏ. Thật ra mỗi từ làm một việc khác hẳn nhau.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **Macro** (`#define`): thay chữ trước khi biên dịch. Không có kiểu, không có scope.
-- **`const`**: hứa không sửa qua tên này. Giá trị có thể chỉ biết lúc chạy.
-- **`constexpr`** cho biến: giá trị phải tính được lúc biên dịch. Cho hàm: **có thể** chạy lúc biên dịch.
-- **`inline`**: cho phép cùng một định nghĩa xuất hiện ở nhiều file `.cpp`.
+Một file `.cpp` đi qua bốn thời điểm: thay chữ, biên dịch, link, rồi chạy. Mỗi từ khóa trong bài thuộc về một thời điểm. Nhớ được hình này là trả lời được phần lớn câu hỏi.
+
+```diagram when-known
+1. **Thay chữ:** preprocessor xử lý `#define`. Nó chỉ thấy chữ, không hiểu kiểu.
+2. **Biên dịch:** compiler tính sẵn giá trị `constexpr` và ghi thẳng vào lệnh máy.
+3. **Link:** các file ghép lại. `inline` cho phép nhiều bản giống nhau, linker giữ một.
+4. **Chạy:** `const` thường chỉ là lời hứa "không sửa". Giá trị có thể tới lúc chạy mới biết.
+```
+
+```map
+Macro :: Thay chữ trước khi biên dịch.
+const :: Hứa không sửa qua tên này.
+constexpr :: Giá trị tính được ngay lúc biên dịch.
+inline :: Cho phép định nghĩa trong header.
+```
+
+## 1. Macro
+
+### Là gì
+
+`#define` bảo preprocessor **thay chữ**. Nó chạy trước compiler nên không biết kiểu dữ liệu, không biết scope.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+#define LIMIT 10                    // mọi chữ LIMIT thành 10
+#define SQUARE(x) ((x) * (x))       // macro có tham số: nhớ đủ ngoặc
+
+int main() {
+    std::cout << SQUARE(LIMIT + 1) << "\n";    // ((10 + 1) * (10 + 1))
+}
+```
+```output
+121
+```
+
+### Bên dưới
 
 ```diagram macro-expand
 1. `i` đang bằng 5. Macro `MAX` được gọi với đối số `i++`.
@@ -15,6 +50,20 @@
 4. Hàm thật tính đối số đúng một lần, rồi copy giá trị vào tham số.
 ```
 
+### Khi nào dùng
+
+Chỉ còn ba việc mà cách khác không làm được:
+
+- Include guard.
+- Bật tắt code theo nền tảng: `#ifdef _WIN32`.
+- Lấy tên biến hoặc vị trí dòng: `#x`, `__FILE__`, `__LINE__`, như trong `assert`.
+
+### Lỗi hay gặp
+
+**Thiếu ngoặc.** `#define SQUARE(x) x * x` rồi gọi `SQUARE(1 + 2)` thành `1 + 2 * 1 + 2`, bằng 5 chứ không phải 9.
+
+**Đối số bị tính hai lần.** Chính là hình ở trên:
+
 ```cpp run
 #include <algorithm>
 #include <iostream>
@@ -22,13 +71,10 @@
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
 int main() {
-    int i = 5;
-    int m = MAX(i++, 3);            // i++ bị tính hai lần
-    std::cout << m << " " << i << "\n";
-
-    int j = 5;
-    int n = std::max(j++, 3);       // tính một lần
-    std::cout << n << " " << j << "\n";
+    int i = 5, j = 5;
+    int m = MAX(i++, 3);            // i++ chạy hai lần
+    int n = std::max(j++, 3);       // j++ chạy một lần
+    std::cout << m << " " << i << "\n" << n << " " << j << "\n";
 }
 ```
 ```output
@@ -36,14 +82,64 @@ int main() {
 5 6
 ```
 
-### Bên dưới: constexpr nằm ở đâu?
+**Không có scope.** `#define max` trong `<windows.h>` phá luôn `std::max`. Định nghĩa `NOMINMAX` trước khi include.
 
-Compiler tính sẵn rồi ghi thẳng kết quả vào lệnh máy, ví dụ `mov eax, 120`. Biến `constexpr` thường không cần ô nhớ. Nếu bạn lấy địa chỉ của nó, nó mới có chỗ thật, thường ở vùng chỉ đọc.
+## 2. const
 
-Hàm `constexpr` chỉ **bắt buộc** chạy lúc biên dịch khi kết quả dùng ở nơi cần hằng số: kích thước mảng, `static_assert`, biến `constexpr`, tham số template.
+### Là gì
+
+Lời hứa: **không sửa giá trị qua tên này**. Compiler báo lỗi nếu bạn thử sửa. `const` không nói gì về việc giá trị được biết từ lúc nào.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <string>
+
+void print(const std::string& s) {      // không copy, cũng không sửa
+    std::cout << s << "\n";
+}
+
+int main() {
+    std::string name = "An";
+    const std::size_t n = name.size();  // chỉ biết lúc chạy, vẫn là const
+    // n = 5;                           // lỗi biên dịch
+    print(name + " " + std::to_string(n));
+}
+```
+```output
+An 2
+```
+
+### Bên dưới
+
+- Biến `const` cục bộ thường nằm trên **stack** hoặc trong thanh ghi như biến thường. Việc cấm sửa do compiler kiểm tra, CPU không biết gì.
+- Biến `const` toàn cục có giá trị biết trước thường nằm ở vùng **chỉ đọc**. Ghi vào đó là segfault.
+
+### Khi nào dùng
+
+- Tham số chỉ đọc: `const T&`.
+- Hàm thành viên không sửa object: `int size() const`.
+- Biến không đổi sau khi gán lần đầu. Người đọc đỡ phải theo dõi.
+
+### Lỗi hay gặp
+
+**Bỏ const rồi ghi.** `const_cast` trên một object vốn khai báo `const` rồi sửa nó là UB.
+
+**Nhầm const của con trỏ.** Đọc từ phải sang trái: `const int* p` là không sửa được **số**, `int* const p` là không đổi được **con trỏ**.
+
+## 3. constexpr
+
+### Là gì
+
+- Với **biến**: giá trị **phải** tính được lúc biên dịch.
+- Với **hàm**: **có thể** chạy lúc biên dịch, nếu đối số là hằng số.
+
+`const` là "không đổi". `constexpr` là "biết trước".
+
+### Cách dùng
 
 ```cpp run asm
-#include <array>
 #include <iostream>
 
 constexpr int factorial(int n) {
@@ -52,70 +148,117 @@ constexpr int factorial(int n) {
     return r;
 }
 
-static_assert(factorial(5) == 120);          // kiểm tra ngay lúc biên dịch
-
 int main() {
-    constexpr int size = factorial(3);       // bắt buộc tính lúc biên dịch
-    std::array<int, size> a{};
-    int n = static_cast<int>(a.size()) - 2;
-    std::cout << a.size() << " " << factorial(n) << "\n";   // gọi với giá trị lúc chạy cũng được
+    constexpr int a = factorial(5);     // chắc chắn tính lúc biên dịch
+    static_assert(a == 120);            // kiểm tra luôn lúc biên dịch
+    int table[factorial(3)] = {};       // dùng làm cỡ mảng được
+
+    int n = 4;
+    std::cout << a << " " << sizeof(table) / sizeof(int) << " " << factorial(n) << "\n";   // factorial(n): như hàm thường
 }
 ```
 ```output
-6 24
+120 6 24
 ```
 
-### `inline` thật sự làm gì?
+### Bên dưới
 
-Ngày xưa là gợi ý "hãy chép thân hàm vào chỗ gọi". Ngày nay compiler tự quyết định việc đó, có hay không có từ khóa. Ý nghĩa còn lại là về link: nhiều bản giống nhau được phép tồn tại, linker giữ một. Hàm viết trong thân class và hàm `constexpr` tự động là `inline`. Từ C++17 biến cũng `inline` được.
+Compiler tự chạy hàm rồi ghi kết quả vào lệnh máy, ví dụ `mov esi, 120`. Lúc chạy không còn vòng lặp nào. Biến `constexpr` thường cũng không cần ô nhớ. Bấm **Xem assembly** ở trên để thấy số 120.
 
-## 2. Cách dùng và lưu ý
+### Khi nào dùng
 
-- Hằng số: `constexpr`. Trong header: `inline constexpr int kMax = 100;`.
-- Hàm nhỏ: hàm thường hoặc template, đặt trong header thì thêm `inline`.
-- Macro chỉ còn dùng cho: include guard, bật tắt code theo nền tảng (`#ifdef _WIN32`), và khi cần `#`, `##`, `__FILE__`, `__LINE__`.
-- `consteval` (C++20): hàm **chỉ** chạy lúc biên dịch. `constinit`: biến toàn cục phải khởi tạo lúc biên dịch, nhưng sau đó vẫn sửa được.
+- **Hằng số** trong code: mặc định dùng `constexpr` thay cho `#define`.
+- Cỡ mảng, tham số template, `case` trong `switch`.
+- Bảng tra cứu tính sẵn.
 
-### Lỗi 1: macro thiếu ngoặc
+### Lỗi hay gặp
 
-`#define SQUARE(x) x * x` rồi gọi `SQUARE(1 + 2)` ra `1 + 2 * 1 + 2`, bằng 5 chứ không phải 9. Phải bọc từng tham số và cả biểu thức: `((x) * (x))`.
+**Tưởng hàm constexpr luôn chạy lúc biên dịch.** `int x = factorial(5);` không bắt buộc. Muốn chắc chắn thì gán cho biến `constexpr`, hoặc dùng `consteval` (C++20).
 
-### Lỗi 2: macro nhiều lệnh trong `if`
+**Gán giá trị chỉ biết lúc chạy.** `constexpr int n = v.size();` với `v` là vector thường thì không biên dịch được. Ở đây chỉ cần `const`.
 
-`#define LOG(x) a(x); b(x)` đặt sau `if` không có ngoặc nhọn: chỉ `a` thuộc về `if`. Vì vậy có mẹo `do { ... } while (0)`.
+## 4. inline
 
-### Lỗi 3: macro không có scope
+### Là gì
 
-`#define max(a, b)` của `<windows.h>` phá `std::max`. Cách tránh: định nghĩa `NOMINMAX` trước khi include, hoặc viết `(std::max)(a, b)`.
+Cho phép **cùng một định nghĩa xuất hiện ở nhiều file `.cpp`**. Linker giữ lại một bản. Nhờ vậy bạn viết được hàm ngay trong header.
 
-### Lỗi 4: nghĩ hàm constexpr luôn chạy lúc biên dịch
+Tên gọi dễ gây hiểu nhầm: ngày nay nó gần như không liên quan tới việc "chép thân hàm vào chỗ gọi".
 
-`int x = factorial(5);` không có gì bắt buộc, dù khi bật tối ưu compiler thường vẫn tính trước. Muốn chắc chắn thì gán cho biến `constexpr` hoặc dùng `consteval`.
+### Cách dùng
 
-## 3. So sánh
+```cpp
+// ===== math.h =====
+#pragma once
+inline int twice(int x) { return 2 * x; }     // thiếu inline: lỗi "multiple definition"
+inline constexpr int kMax = 100;              // hằng số dùng chung, từ C++17
+```
 
-| | `#define` | `const` | `constexpr` |
-|---|---|---|---|
-| Ai xử lý | preprocessor | compiler | compiler |
-| Có kiểu, scope | không | có | có |
-| Biết giá trị lúc biên dịch | chỉ là chữ | tùy cách khởi tạo | luôn luôn |
-| Dùng làm cỡ mảng | được | được nếu là số nguyên khởi tạo bằng hằng | được |
-| Debug | tên biến mất | thấy tên | thấy tên |
+### Bên dưới
 
-| | Macro dạng hàm | Hàm `inline` / template |
+```diagram inline-merge
+1. `a.cpp` và `b.cpp` cùng include `math.h`, nên mỗi file có một bản `twice`.
+2. Không có `inline`: linker thấy hai định nghĩa trùng tên và báo lỗi.
+3. Có `inline`: bản biên dịch được đánh dấu "trùng cũng được". Linker giữ một, bỏ các bản còn lại.
+```
+
+Việc chép thân hàm vào chỗ gọi do compiler **tự quyết định** khi bật tối ưu, có hay không có từ khóa `inline`.
+
+### Khi nào dùng
+
+- Hàm thường hoặc biến hằng đặt trong header.
+- **Không cần** viết cho: hàm viết ngay trong thân class, hàm `constexpr`, template. Chúng đã được phép trùng.
+
+### Lỗi hay gặp
+
+**Dùng inline để tăng tốc.** Compiler có thể bỏ qua. Muốn nhanh thì bật `-O2` và đo.
+
+**Hai bản inline khác nhau.** Hai file định nghĩa `inline int f()` khác nội dung: linker giữ một bản bất kỳ mà không báo gì. Đây là vi phạm ODR.
+
+## 5. Kết hợp và so sánh
+
+| | Macro | `const` | `constexpr` | `inline` |
+|---|---|---|---|---|
+| Làm lúc nào | trước khi biên dịch | compiler kiểm tra | lúc biên dịch | lúc link |
+| Trả lời câu hỏi | thay chữ gì? | có được sửa không? | có biết trước không? | có được trùng không? |
+| Có kiểu, có scope | không | có | có | có |
+
+**Bạn cần gì thì chọn cái đó:**
+
+| Bạn cần | Dùng |
+|---|---|
+| Hằng số trong một file | `constexpr int kMax = 100;` |
+| Hằng số trong header | `inline constexpr int kMax = 100;` |
+| Biến không đổi, giá trị lúc chạy mới biết | `const` |
+| Hàm nhỏ trong header | `inline`, hoặc `constexpr` nếu tính trước được |
+| Bật tắt code theo nền tảng | macro |
+
+**Hai từ mới của C++20**, học sau khi đã nắm `constexpr`:
+
+| | Áp cho | Ý nghĩa |
 |---|---|---|
-| Kiểm tra kiểu | không | có |
-| Đối số | tính nhiều lần | tính một lần |
-| Debug từng bước | không | được |
-| Truy cập `__LINE__`, tên biến | được | không (C++20 có `std::source_location`) |
+| `consteval` | hàm | **chỉ** được chạy lúc biên dịch |
+| `constinit` | biến toàn cục, biến `static` | khởi tạo lúc biên dịch, sau đó vẫn sửa được |
 
-| | `constexpr` | `consteval` | `constinit` |
-|---|---|---|---|
-| Áp cho | biến, hàm | hàm | biến tĩnh, toàn cục |
-| Lúc biên dịch | hàm: có thể | bắt buộc | khởi tạo: bắt buộc |
-| Sửa sau đó | không | | được |
+**Dùng chung với nhau.** Một dòng `inline constexpr` trả lời hai câu hỏi cùng lúc: biết trước, và được phép trùng giữa các file.
 
-## 4. Câu hỏi phỏng vấn
+```cpp run
+#include <iostream>
+
+inline constexpr int kSide = 4;                             // đặt trong header được
+constexpr int area(int s) { return s * s; }                 // constexpr đã kèm inline
+
+int main() {
+    const int extra = static_cast<int>(sizeof(int)) - 3;    // const: không sửa nữa
+    static_assert(area(kSide) == 16);
+    std::cout << area(kSide) + extra << "\n";
+}
+```
+```output
+17
+```
+
+## 6. Câu hỏi phỏng vấn
 
 ### [mc-define-const] [fresher] #define khác const thế nào? Nên dùng cái nào?
 @short
@@ -228,7 +371,7 @@ Compiler có giới hạn số bước tính (`-fconstexpr-ops-limit`).
 - cache miss
 - đo trước
 
-## 5. Trước khi vào phòng phỏng vấn
+## 7. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

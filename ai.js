@@ -125,14 +125,13 @@ ${ctx.text.slice(0, 14000)}
 }
 
 /* ── Nhận xét cả quá trình học ── */
-const PART = ["concept", "usage", "compare", "questions"];
 export async function advise(rows, topics, out) {
   const o = await ask(`You are a C++ study coach reading a learner's progress log. ${SAFE}
 Base every statement on the log. Be honest and specific: name the ideas they keep missing, not just the topic. If the log is short, say that and suggest how to get useful data.
-Reply with one json object like {"summary":"2-3 sentences: where they stand and the main pattern in their mistakes","redo":[{"topic":"topic-id","part":"concept","ids":["question-id"],"why":"what they misunderstand and what to look for when re-reading"}],"next":["concrete next step"]}.
-"redo": at most 4 items, most urgent first, only topics that appear in the log with a problem. "topic" must be one of: ${topics.join(", ")}. "part" is the lesson part to re-read: ${PART.join(", ")}. "ids": at most 3 question ids from the log to answer again. "next": at most 3 items, small enough to do in one sitting; include coding practice if it is weak. Write in ${LANG[out]}.`,
+Reply with one json object like {"summary":"2-3 sentences: where they stand and the main pattern in their mistakes","redo":[{"topic":"topic-id","part":1,"ids":["question-id"],"why":"what they misunderstand and what to look for when re-reading"}],"next":["concrete next step"]}.
+"redo": at most 4 items, most urgent first, only topics that appear in the log with a problem. "topic" must be one of: ${topics.join(", ")}. "part" is the number of the lesson section to re-read, taken from "sections" of that topic in the log. "ids": at most 3 question ids from the log to answer again. "next": at most 3 items, small enough to do in one sitting; include coding practice if it is weak. Write in ${LANG[out]}.`,
     `<results>\n${JSON.stringify(rows).slice(0, 24000)}\n</results>`, { think: true, max: 8000, wait: 150000 });
   const sum = str(o.summary); if (!sum) throw new AiError("blank");
-  const known = new Set((rows.topics || []).flatMap(r => (r.questions || []).map(q => q.id)));
-  return { sum, next: texts(o.next).slice(0, 3), redo: list(o.redo).filter(x => topics.includes(x.topic)).slice(0, 4).map(x => ({ topic: x.topic, part: Math.max(0, PART.indexOf(x.part)), why: str(x.why), ids: list(x.ids).filter(i => known.has(i)).slice(0, 3) })) };
+  const R = rows.topics || [], known = new Set(R.flatMap(r => (r.questions || []).map(q => q.id))), size = Object.fromEntries(R.map(r => [r.topic, r.sections?.length || 1]));
+  return { sum, next: texts(o.next).slice(0, 3), redo: list(o.redo).filter(x => topics.includes(x.topic)).slice(0, 4).map(x => ({ topic: x.topic, part: +x.part > 0 && +x.part < (size[x.topic] || 1) ? Math.floor(+x.part) : 0, why: str(x.why), ids: list(x.ids).filter(i => known.has(i)).slice(0, 3) })) };
 }

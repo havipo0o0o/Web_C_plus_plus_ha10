@@ -57,12 +57,28 @@ def exercises(src):
         out.append(e)
     return out
 
+LABEL = {"vi": ["Là gì", "Cách dùng", "Bên dưới", "Khi nào dùng", "Lỗi hay gặp"], "en": ["What it is", "How to use it", "Under the hood", "When to use it", "Common mistakes"]}
+TAIL = {"vi": ["Kết hợp và so sánh", "Câu hỏi phỏng vấn", "Trước khi vào phòng phỏng vấn"], "en": ["Putting it together", "Interview questions", "Before you walk into the interview"]}
+def layout(w, l, s):
+    """Khuôn mới: Tổng quan, mỗi khái niệm một phần với các mục theo đúng thứ tự LABEL, rồi ba phần cuối. Bài khuôn cũ có đúng 5 phần."""
+    P = [(m[1].strip(), m[2]) for m in re.finditer(r"^## (.+)\n([\s\S]*?)(?=^## |\Z)", s, re.M)]; heads = [h for h, _ in P]
+    if heads[0] not in ("Tổng quan", "Overview"):
+        if [h[:2] for h in heads] != ["1.", "2.", "3.", "4.", "5."]: bad(w, "thiếu phần:", heads)
+        return
+    if [h.split(". ")[0] for h in heads[1:]] != [str(i) for i in range(1, len(heads))]: bad(w, "đánh số phần sai:", heads)
+    if [h.split(". ", 1)[-1] for h in heads[-3:]] != TAIL[l]: bad(w, "ba phần cuối sai:", heads[-3:])
+    m = re.search(r"^```map\n([\s\S]*?)^```", P[0][1], re.M); names = [x.split(" :: ")[0] for x in m[1].splitlines()] if m else []
+    if names != [h.split(". ", 1)[-1] for h in heads[1:-3]]: bad(w, "khối map không khớp các khái niệm:", names)
+    for h, body in P[1:-3]:
+        sub = re.findall(r"^### (.+)$", re.sub(r"^```[\s\S]*?^```", "", body, flags=re.M), re.M); at = [LABEL[l].index(x) if x in LABEL[l] else -1 for x in sub]
+        if at != sorted(set(at)) or -1 in at or at[:1] != [0] or len(at) < 3: bad(w, h, "các mục sai tên hoặc thứ tự:", sub)
+        if "```cpp" not in body and "```diagram" not in body: bad(w, h, "chưa có code hay hình")
+
 def structure(tid, ids, ex_ids):
     sets = {}
     for l in ("vi", "en"):
         s = read(f"content/{l}/{tid}.md"); w = f"{l}/{tid}"
-        heads = re.findall(r"^## (\d)\.", s, re.M)
-        if heads != list("12345"): bad(w, "thiếu phần:", heads)
+        layout(w, l, s)
         if not re.search(r"^@hook .+", s, re.M): bad(w, "thiếu @hook")
         qs = questions(s); sets[l] = [(q, lv) for q, lv, _ in qs]
         if len(qs) < 8: bad(w, "chỉ có", len(qs), "câu hỏi")

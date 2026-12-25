@@ -1,75 +1,199 @@
 # Smart pointers
-@hook Smart pointers answer "who is responsible for destroying this object?" with a type. Interviewers like to go deep on the control block of `shared_ptr` and on what happens with threads.
+@hook A smart pointer is a pointer that calls `delete` by itself. There are three kinds, and they differ in one question: who owns the object?
 
-## 1. Definition and how it works
+## Overview
 
-- `std::unique_ptr<T>`: **one** owner. It cannot be copied, only moved.
-- `std::shared_ptr<T>`: **many** owners, with a count. The last owner destroys the object.
-- `std::weak_ptr<T>`: observes a `shared_ptr`'s object without keeping it alive. To use it you must `lock()` it.
+With a raw pointer you must remember to call `delete` exactly once. Forget it and you leak; do it twice and you crash. A smart pointer calls `delete` for you in its destructor, so the object is destroyed even on an early `return` or an exception.
 
-```diagram shared-ptr
-1. A `shared_ptr` is two pointers: one to the object and one to the **control block** that holds the counters.
-2. A copy adds an owner: `strong` goes up by one, atomically.
-3. `b` lets go and `strong` is back to 1. A `weak_ptr` only increments `weak`; it does not keep the object alive.
-4. The last owner leaves: `strong` reaches 0 and the object is destroyed **immediately**. The control block stays until `weak` is 0 too, which is how `lock()` knows the object is dead.
+```map
+unique_ptr :: Exactly one owner. Your default choice.
+shared_ptr :: Several owners. The last one destroys the object.
+weak_ptr :: Not an owner. It only checks whether the object is still alive.
 ```
+
+All three live in `<memory>`. Take them in order: once you know `unique_ptr`, `shared_ptr` only adds a counter, and `weak_ptr` exists to fix one problem of `shared_ptr`.
+
+## 1. unique_ptr
+
+### What it is
+
+A pointer with **exactly one owner**. When the owner dies, so does the object. Since there can be only one owner, it cannot be copied. It can only **hand over** ownership with `std::move`.
+
+```diagram unique-move
+1. `a` owns the object on the heap.
+2. `b = std::move(a)`: ownership goes to `b`. `a` becomes empty, and the object is not copied.
+3. `b` goes out of scope: its destructor calls `delete`.
+```
+
+### How to use it
 
 ```cpp run
 #include <iostream>
 #include <memory>
 
-struct T {
-    ~T() { std::cout << "~T "; }
+struct Dog {
+    ~Dog() { std::cout << "bye\n"; }
+    void bark() { std::cout << "woof\n"; }
 };
 
 int main() {
-    std::cout << sizeof(std::unique_ptr<T>) << " " << sizeof(std::shared_ptr<T>) << "\n";
+    auto a = std::make_unique<Dog>();    // create the object
+    a->bark();                           // use it like a pointer
 
-    auto a = std::make_shared<T>();
-    std::weak_ptr<T> w = a;
-    auto b = a;
-    std::cout << a.use_count() << " ";
-    b.reset();
-    std::cout << a.use_count() << " ";
-    a.reset();                                         // the last owner
-    std::cout << (w.lock() == nullptr) << "\n";
+    auto b = std::move(a);               // hand ownership to b
+    std::cout << (a == nullptr) << "\n"; // a is now empty
+}                                        // b dies and so does the Dog
+```
+```output
+woof
+1
+bye
+```
+
+The operations you will need:
+
+| Write | Meaning |
+|---|---|
+| `*p`, `p->x` | use the object |
+| `p.get()` | get the raw pointer and keep ownership |
+| `p.reset()` | destroy the object now |
+| `p.release()` | give up ownership and return the raw pointer; **you** must `delete` it |
+
+### Under the hood
+
+A `unique_ptr` holds just one pointer, so its `sizeof` is 8 bytes, like a raw pointer. `p->x` compiles to the same machine instructions. It is practically free.
+
+### When to use it
+
+- **By default**, whenever you need an object on the heap.
+- Functions that create an object return a `unique_ptr<T>`.
+- Functions that take ownership receive a `unique_ptr<T>` by value. Functions that only use the object take a `T&`.
+
+### Common mistakes
+
+**Wrapping one raw pointer twice.** Both `unique_ptr`s think they are the owner, so `delete` runs twice:
+
+```cpp bad
+int* raw = new int(1);
+std::unique_ptr<int> a(raw);
+std::unique_ptr<int> b(raw);      // a double free when both die
+```
+
+With `make_unique` there is no raw pointer to wrap by mistake.
+
+**Using it after a move.** `a` is already `nullptr`, so `a->bark()` is an error.
+
+## 2. shared_ptr
+
+### What it is
+
+A pointer with **several owners**. Each copy adds an owner. A counter tracks them, and when it reaches 0 the object is destroyed.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <memory>
+
+struct Dog { ~Dog() { std::cout << "bye\n"; } };
+
+int main() {
+    auto a = std::make_shared<Dog>();
+    std::cout << a.use_count() << "\n";      // 1 owner
+    {
+        auto b = a;                          // a copy adds an owner
+        std::cout << a.use_count() << "\n";  // 2
+    }                                        // b leaves, the object lives on
+    std::cout << a.use_count() << "\n";      // 1
+}                                            // the last owner leaves
+```
+```output
+1
+2
+1
+bye
+```
+
+### Under the hood
+
+```diagram shared-ptr
+1. A `shared_ptr` is two pointers: one to the object and one to the **control block** that holds the counters.
+2. A copy adds an owner: `strong` goes up by one, atomically.
+3. `b` lets go and `strong` is back to 1. A `weak_ptr` only increments `weak`; it does not keep the object alive.
+4. The last owner leaves: `strong` reaches 0 and the object is destroyed **immediately**. The control block stays until `weak` is 0 too.
+```
+
+- It takes 16 bytes, twice as much as a `unique_ptr`.
+- Every copy increments the counter with an atomic instruction, which is slower than copying a pointer.
+- `make_shared<T>()` puts the object and the control block into **one** allocation. `shared_ptr<T>(new T)` needs two.
+
+### When to use it
+
+When you really **cannot tell who lives longest**, for example a picture shown by several windows. If you can name one clear owner, use a `unique_ptr`.
+
+### Common mistakes
+
+**Two control blocks for one object.** `shared_ptr<T> a(p); shared_ptr<T> b(p);` creates two separate counters, so you get a double free. To add an owner, copy `a`. A member function that needs a `shared_ptr` to its own object should use `std::enable_shared_from_this`.
+
+**Assuming it is thread-safe.** Only the **counter** is. The data inside the object is not and still needs a mutex. Two threads writing to the same `shared_ptr` variable is a data race too.
+
+**Reference cycles.** If two objects hold each other, the counters never reach 0. That is why `weak_ptr` exists.
+
+## 3. weak_ptr
+
+### What it is
+
+A pointer that **observes** a `shared_ptr`'s object without owning it: it adds no owner and does not keep the object alive. To use the object you must first ask "are you still alive?" with `lock()`.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <memory>
+
+int main() {
+    std::weak_ptr<int> w;
+    {
+        auto s = std::make_shared<int>(42);
+        w = s;                                   // does not add an owner
+        if (auto p = w.lock())                   // alive: you get a shared_ptr
+            std::cout << *p << "\n";
+    }                                            // s leaves, the object is destroyed
+    std::cout << (w.lock() == nullptr) << "\n";  // dead: you get nullptr
 }
 ```
 ```output
-8 16
-2 1 ~T 1
+42
+1
 ```
 
-### Under the hood: `unique_ptr` costs nothing
+### Under the hood
 
-With the default deleter, a `unique_ptr` is just one pointer. Using `*p` or `p->x` compiles to the same instructions as a raw pointer.
+A `weak_ptr` points to the same control block and increments the `weak` counter. The object dies when `strong` reaches 0, but the control block is kept, so `lock()` can still safely read that the object is dead.
 
-### Under the hood: `make_shared` versus `shared_ptr(new T)`
+### When to use it
 
-| | `shared_ptr<T>(new T)` | `make_shared<T>()` |
-|---|---|---|
-| Allocations | 2: object, control block | 1: both together |
-| Cache | two places | next to each other |
-| Object's memory is released | when `strong` is 0 | when `weak` is 0 **as well** |
-| Custom deleter | yes | no |
+**To break a reference cycle.** The parent holds the child with a `shared_ptr`, and the child points back with a `weak_ptr`.
 
-## 2. Usage and pitfalls
+```diagram weak-cycle
+1. A holds B and B holds A, both with `shared_ptr`. From outside, `main` holds A.
+2. `main` lets go. Each object still has one owner, the other object, so neither is destroyed: a **leak**.
+3. Change B → A to a `weak_ptr`. Now A has a single owner, `main`.
+4. `main` lets go: A is destroyed and takes B with it. No more leak.
+```
 
-- Use `unique_ptr` by default. Use `shared_ptr` only when you really cannot tell who lives longest.
-- A function that only **uses** the object takes `T&` or `T*`, not a smart pointer.
-- A function that **takes ownership** takes a `unique_ptr<T>` by value.
-- A factory returns a `unique_ptr`: the caller can turn it into a `shared_ptr` if needed.
+Two other common places: caches (keep the object while somebody uses it) and lists of event listeners.
 
-### Mistake 1: a reference cycle
+### Common mistakes
+
+**A cycle without a weak_ptr.** Run it to see the tool report the leak:
 
 ```cpp bad run asan expect=LeakSanitizer
-#include <iostream>
 #include <memory>
 
 struct Node {
     std::shared_ptr<Node> next;
     std::shared_ptr<Node> prev;         // should be a weak_ptr
-    ~Node() { std::cout << "never printed\n"; }
 };
 
 int main() {
@@ -80,36 +204,58 @@ int main() {
 }                                       // each keeps the other alive
 ```
 
-The rule: a parent holds its child with `shared_ptr`/`unique_ptr`, and the child points back with a `weak_ptr` or a raw pointer.
+**Calling `expired()` and then `lock()`.** Between the two calls another thread may destroy the object. Do it in one step: `if (auto p = w.lock())`.
 
-### Mistake 2: two control blocks for one object
+## 4. Putting it together
 
-`shared_ptr<T> a(p); shared_ptr<T> b(p);` creates two independent counters, so you get a double free. Wrap a raw pointer **once**, right at the `new`. If a member function needs a `shared_ptr` to its own object, inherit from `std::enable_shared_from_this` and call `shared_from_this()`.
+Now that you know each one, put them side by side:
 
-### Mistake 3: thinking `shared_ptr` makes the object thread-safe
+| | `unique_ptr` | `shared_ptr` | `weak_ptr` |
+|---|---|---|---|
+| Owners | one | several | not an owner |
+| Size | 8 bytes | 16 bytes | 16 bytes |
+| Copy | not allowed | increments the counter | increments `weak` |
+| Keeps the object alive | yes | yes | no |
+| Reaching the object | `*p` | `*p` | `lock()` first |
 
-- The counter is atomic: two threads copying two **different** `shared_ptr`s to the same object are safe.
-- Two threads writing to **one** `shared_ptr` variable is a data race. Use `std::atomic<std::shared_ptr<T>>` (C++20) or a mutex.
-- The data inside the object is not protected at all.
+**How to choose?** Go from the top and stop at the first one that is enough:
 
-### Mistake 4: checking `expired()` and then calling `lock()`
+1. No heap needed: keep the object on the stack.
+2. One clear owner: `unique_ptr`.
+3. Truly several owners: `shared_ptr`.
+4. Only looking, or breaking a cycle: `weak_ptr`.
 
-Between the two calls, another thread may destroy the object. Just use `if (auto p = w.lock())`.
+**All three at once.** The room is the only owner of its desk, two people hold the same room, and the desk only looks back at the room:
 
-## 3. Comparison
+```cpp run
+#include <iostream>
+#include <memory>
+#include <string>
 
-| | `unique_ptr` | `shared_ptr` | `weak_ptr` | raw pointer |
-|---|---|---|---|---|
-| Owns | alone | shared | no | should not |
-| Size | 8 | 16 | 16 | 8 |
-| Copy | no | atomic increment | increments `weak` | cheap |
-| Keeps the object alive | yes | yes | no | no |
-| Knows the object is dead | | | `lock()` returns null | no |
-| Works with arrays | `unique_ptr<T[]>` | since C++17 | | |
+struct Room;
+struct Desk { std::weak_ptr<Room> room; };              // looks back, does not own
+struct Room {
+    std::string name;
+    std::unique_ptr<Desk> desk;                         // a single owner
+    ~Room() { std::cout << name << " closed\n"; }
+};
 
-**Rule for choosing:** object on the stack → `unique_ptr` → `shared_ptr`. Stop at the first that is enough.
+int main() {
+    auto ann = std::make_shared<Room>();                // several owners
+    ann->name = "R1";
+    ann->desk = std::make_unique<Desk>();
+    ann->desk->room = ann;
+    auto bob = ann;
+    ann.reset();                                        // bob still holds it
+    std::cout << bob->desk->room.lock()->name << " open\n";
+}
+```
+```output
+R1 open
+R1 closed
+```
 
-## 4. Interview questions
+## 5. Interview questions
 
 ### [sm-three] [fresher] Name the three smart pointers and when to use each.
 @short
@@ -214,7 +360,7 @@ An easy first fix: `shared_ptr<T>` parameters passed by value to functions that 
 - unique_ptr plus references
 - keep it at asynchronous boundaries
 
-## 5. Before you walk into the interview
+## 6. Before you walk into the interview
 
 **Five things to remember**
 

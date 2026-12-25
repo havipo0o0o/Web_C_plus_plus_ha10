@@ -85,6 +85,9 @@ export function parseLesson(src) {
       questions.push(q);
     }
   }
+  // Khuôn mới: Tổng quan, mỗi khái niệm một phần, rồi Kết hợp, câu hỏi, ôn nhanh
+  const quiz = parts.findIndex(p => p.quiz);
+  if (!/^\d/.test(parts[0].head)) parts.forEach((p, k) => p.kind = !k ? "intro" : k < quiz - 1 ? "one" : k === quiz - 1 ? "join" : "");
   return { title, hook, parts, questions };
 }
 /* Bài code: "=== id", các dòng "khóa: giá trị", rồi các khối "--- tên" */

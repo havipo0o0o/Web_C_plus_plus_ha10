@@ -1,19 +1,68 @@
 # Macros, inline, const, constexpr
-@hook These four are often asked together because they look alike: they all name a constant or a small function. But they act at three different moments: before compiling, while compiling and while linking.
+@hook These four are often asked about together because they all touch constants and small functions. In fact each does a completely different job.
 
-## 1. Definition and how it works
+## Overview
 
-- **Macro** (`#define`): text replacement before compiling. No type, no scope.
-- **`const`**: a promise not to modify through this name. The value may only be known at run time.
-- **`constexpr`** on a variable: the value must be computable at compile time. On a function: it **can** run at compile time.
-- **`inline`**: the same definition may appear in several `.cpp` files.
+A `.cpp` file goes through four moments: text replacement, compiling, linking and running. Each keyword in this lesson belongs to one of them. Remember this picture and you can answer most of the questions.
+
+```diagram when-known
+1. **Text replacement:** the preprocessor handles `#define`. It sees only text and knows nothing about types.
+2. **Compiling:** the compiler works out `constexpr` values and writes them straight into the machine code.
+3. **Linking:** the files are joined. `inline` allows several identical copies, and the linker keeps one.
+4. **Running:** `const` is usually just a promise "not to change". Its value may be known only now.
+```
+
+```map
+Macro :: Replaces text before compiling.
+const :: Promises not to change a value through this name.
+constexpr :: A value that can be worked out at compile time.
+inline :: Allows a definition in a header.
+```
+
+## 1. Macro
+
+### What it is
+
+`#define` tells the preprocessor to **replace text**. It runs before the compiler, so it knows nothing about types or scopes.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+#define LIMIT 10                    // every LIMIT becomes 10
+#define SQUARE(x) ((x) * (x))       // with a parameter: use all the parentheses
+
+int main() {
+    std::cout << SQUARE(LIMIT + 1) << "\n";    // ((10 + 1) * (10 + 1))
+}
+```
+```output
+121
+```
+
+### Under the hood
 
 ```diagram macro-expand
 1. `i` is 5. The macro `MAX` is called with the argument `i++`.
-2. The preprocessor pastes the text `i++` everywhere the parameter appears.
-3. `i++` runs twice: the comparison uses 5, the result is 6, and `i` becomes 7.
-4. A real function evaluates the argument exactly once and copies the value into the parameter.
+2. The preprocessor copies the text `i++` everywhere the parameter appears.
+3. `i++` runs twice: the comparison uses 5, the result is 6, and `i` ends up as 7.
+4. A real function evaluates its argument exactly once and copies the value into the parameter.
 ```
+
+### When to use it
+
+Only three jobs remain that nothing else can do:
+
+- Include guards.
+- Switching code by platform: `#ifdef _WIN32`.
+- Getting a variable's name or a line number: `#x`, `__FILE__`, `__LINE__`, as `assert` does.
+
+### Common mistakes
+
+**Missing parentheses.** With `#define SQUARE(x) x * x`, the call `SQUARE(1 + 2)` becomes `1 + 2 * 1 + 2`, which is 5 and not 9.
+
+**Arguments evaluated twice.** This is the picture above:
 
 ```cpp run
 #include <algorithm>
@@ -22,13 +71,10 @@
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
 int main() {
-    int i = 5;
-    int m = MAX(i++, 3);            // i++ is evaluated twice
-    std::cout << m << " " << i << "\n";
-
-    int j = 5;
-    int n = std::max(j++, 3);       // evaluated once
-    std::cout << n << " " << j << "\n";
+    int i = 5, j = 5;
+    int m = MAX(i++, 3);            // i++ runs twice
+    int n = std::max(j++, 3);       // j++ runs once
+    std::cout << m << " " << i << "\n" << n << " " << j << "\n";
 }
 ```
 ```output
@@ -36,14 +82,64 @@ int main() {
 5 6
 ```
 
-### Under the hood: where does a constexpr live?
+**No scope.** The `#define max` in `<windows.h>` breaks `std::max`. Define `NOMINMAX` before including it.
 
-The compiler computes the result and writes it straight into the instruction, for example `mov eax, 120`. A `constexpr` variable usually needs no memory. Only if you take its address does it get a real place, usually in read-only memory.
+## 2. const
 
-A `constexpr` function is only **required** to run at compile time when its result is used where a constant is needed: an array size, a `static_assert`, a `constexpr` variable or a template argument.
+### What it is
+
+A promise: **the value is not changed through this name**. The compiler reports an error if you try. `const` says nothing about when the value becomes known.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <string>
+
+void print(const std::string& s) {      // no copy, no changes
+    std::cout << s << "\n";
+}
+
+int main() {
+    std::string name = "An";
+    const std::size_t n = name.size();  // known only at run time, still const
+    // compile error
+    print(name + " " + std::to_string(n));
+}
+```
+```output
+An 2
+```
+
+### Under the hood
+
+- A local `const` variable usually lives on the **stack** or in a register like any other. The compiler enforces the rule; the CPU knows nothing about it.
+- A global `const` whose value is known in advance usually lives in **read-only** memory. Writing there is a segfault.
+
+### When to use it
+
+- Read-only parameters: `const T&`.
+- Member functions that do not change the object: `int size() const`.
+- Variables that never change after the first assignment. Readers have less to keep track of.
+
+### Common mistakes
+
+**Casting const away and writing.** Using `const_cast` on an object that was declared `const` and changing it is UB.
+
+**Mixing up the const of a pointer.** Read from right to left: with `const int* p` you cannot change the **number**; with `int* const p` you cannot change the **pointer**.
+
+## 3. constexpr
+
+### What it is
+
+- For a **variable**: the value **must** be computable at compile time.
+- For a **function**: it **can** run at compile time, if its arguments are constants.
+
+`const` means "does not change". `constexpr` means "known in advance".
+
+### How to use it
 
 ```cpp run asm
-#include <array>
 #include <iostream>
 
 constexpr int factorial(int n) {
@@ -52,70 +148,117 @@ constexpr int factorial(int n) {
     return r;
 }
 
-static_assert(factorial(5) == 120);          // checked while compiling
-
 int main() {
-    constexpr int size = factorial(3);       // must be computed at compile time
-    std::array<int, size> a{};
-    int n = static_cast<int>(a.size()) - 2;
-    std::cout << a.size() << " " << factorial(n) << "\n";   // a run-time value works too
+    constexpr int a = factorial(5);     // certainly computed at compile time
+    static_assert(a == 120);            // checked at compile time too
+    int table[factorial(3)] = {};       // usable as an array size
+
+    int n = 4;
+    std::cout << a << " " << sizeof(table) / sizeof(int) << " " << factorial(n) << "\n";   // like any function
 }
 ```
 ```output
-6 24
+120 6 24
 ```
 
-### What does `inline` really do?
+### Under the hood
 
-It used to be a hint: "copy the body into the call site". Today the compiler decides that by itself, with or without the keyword. What remains is about linking: several identical copies may exist and the linker keeps one. Functions written inside a class body and `constexpr` functions are implicitly `inline`. Since C++17 variables can be `inline` too.
+The compiler runs the function itself and writes the result into the machine code, for example `mov esi, 120`. No loop is left at run time. A `constexpr` variable usually needs no memory either. Press **View assembly** above to see the number 120.
 
-## 2. Usage and pitfalls
+### When to use it
 
-- Constants: `constexpr`. In a header: `inline constexpr int kMax = 100;`.
-- Small functions: an ordinary function or template; add `inline` if it lives in a header.
-- Macros are left for include guards, platform switches (`#ifdef _WIN32`), and when you need `#`, `##`, `__FILE__` or `__LINE__`.
-- `consteval` (C++20): the function runs **only** at compile time. `constinit`: a global must be initialized at compile time but can still be modified later.
+- **Constants** in code: use `constexpr` by default instead of `#define`.
+- Array sizes, template arguments, `case` labels.
+- Precomputed lookup tables.
 
-### Mistake 1: missing parentheses in a macro
+### Common mistakes
 
-With `#define SQUARE(x) x * x`, `SQUARE(1 + 2)` becomes `1 + 2 * 1 + 2`, which is 5 and not 9. Wrap each parameter and the whole expression: `((x) * (x))`.
+**Assuming constexpr functions always run at compile time.** `int x = factorial(5);` does not require it. To be sure, assign the result to a `constexpr` variable or use `consteval` (C++20).
 
-### Mistake 2: a multi-statement macro inside `if`
+**Assigning a value known only at run time.** `constexpr int n = v.size();` does not compile for an ordinary vector `v`. Plain `const` is what you need there.
 
-With `#define LOG(x) a(x); b(x)` after an `if` without braces, only `a` belongs to the `if`. That is what the `do { ... } while (0)` trick is for.
+## 4. inline
 
-### Mistake 3: macros have no scope
+### What it is
 
-The `max(a, b)` macro from `<windows.h>` breaks `std::max`. Define `NOMINMAX` before including it, or write `(std::max)(a, b)`.
+It allows **the same definition to appear in several `.cpp` files**. The linker keeps one copy. That is what lets you write a function in a header.
 
-### Mistake 4: thinking a constexpr function always runs at compile time
+The name is misleading: today it has almost nothing to do with "copying the body into the call site".
 
-Nothing forces it in `int x = factorial(5);`, although an optimizing compiler usually computes it anyway. To be sure, assign to a `constexpr` variable or use `consteval`.
+### How to use it
 
-## 3. Comparison
+```cpp
+// ===== math.h =====
+#pragma once
+inline int twice(int x) { return 2 * x; }     // without inline: a "multiple definition" error
+inline constexpr int kMax = 100;              // a shared constant, since C++17
+```
 
-| | `#define` | `const` | `constexpr` |
-|---|---|---|---|
-| Handled by | the preprocessor | the compiler | the compiler |
-| Has a type and scope | no | yes | yes |
-| Value known at compile time | it is only text | depends on the initializer | always |
-| Usable as an array size | yes | yes if an integer initialized with a constant | yes |
-| Debugging | the name is gone | name visible | name visible |
+### Under the hood
 
-| | Function-like macro | `inline` function / template |
+```diagram inline-merge
+1. `a.cpp` and `b.cpp` both include `math.h`, so each has its own copy of `twice`.
+2. Without `inline`: the linker sees two definitions with the same name and reports an error.
+3. With `inline`: the compiled copies are marked "duplicates allowed". The linker keeps one and drops the rest.
+```
+
+Copying a body into the call site is something the compiler **decides on its own** when optimising, with or without the keyword `inline`.
+
+### When to use it
+
+- Ordinary functions or constants placed in a header.
+- **Not needed** for functions written inside a class body, `constexpr` functions or templates. They may already be duplicated.
+
+### Common mistakes
+
+**Using inline for speed.** The compiler may ignore it. For speed, turn on `-O2` and measure.
+
+**Two different inline versions.** If two files define `inline int f()` with different bodies, the linker keeps either one without a word. That is an ODR violation.
+
+## 5. Putting it together
+
+| | Macro | `const` | `constexpr` | `inline` |
+|---|---|---|---|---|
+| When it acts | before compiling | checked by the compiler | at compile time | at link time |
+| The question it answers | replace which text? | may it change? | is it known in advance? | may it be duplicated? |
+| Has a type and a scope | no | yes | yes | yes |
+
+**Start from what you need:**
+
+| You need | Use |
+|---|---|
+| A constant in one file | `constexpr int kMax = 100;` |
+| A constant in a header | `inline constexpr int kMax = 100;` |
+| A variable that never changes, known only at run time | `const` |
+| A small function in a header | `inline`, or `constexpr` if it can be precomputed |
+| Switching code by platform | a macro |
+
+**Two newer words from C++20**, for when you are comfortable with `constexpr`:
+
+| | Applies to | Meaning |
 |---|---|---|
-| Type checking | no | yes |
-| Arguments | may be evaluated several times | evaluated once |
-| Stepping in a debugger | no | yes |
-| Access to `__LINE__`, variable names | yes | no (C++20 has `std::source_location`) |
+| `consteval` | functions | may **only** run at compile time |
+| `constinit` | global and `static` variables | initialised at compile time, but can change later |
 
-| | `constexpr` | `consteval` | `constinit` |
-|---|---|---|---|
-| Applies to | variables, functions | functions | static and global variables |
-| At compile time | functions: possible | required | initialization: required |
-| Can change later | no | | yes |
+**Used together.** One line of `inline constexpr` answers two questions at once: it is known in advance, and it may be duplicated across files.
 
-## 4. Interview questions
+```cpp run
+#include <iostream>
+
+inline constexpr int kSide = 4;                             // fine in a header
+constexpr int area(int s) { return s * s; }                 // constexpr implies inline here
+
+int main() {
+    const int extra = static_cast<int>(sizeof(int)) - 3;    // const: never changed again
+    static_assert(area(kSide) == 16);
+    std::cout << area(kSide) + extra << "\n";
+}
+```
+```output
+17
+```
+
+## 6. Interview questions
 
 ### [mc-define-const] [fresher] How is #define different from const, and which should you use?
 @short
@@ -228,7 +371,7 @@ Compilers limit the number of evaluation steps (`-fconstexpr-ops-limit`).
 - cache misses
 - measure first
 
-## 5. Before you walk into the interview
+## 7. Before you walk into the interview
 
 **Five things to remember**
 

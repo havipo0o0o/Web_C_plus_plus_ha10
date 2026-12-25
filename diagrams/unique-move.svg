@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210">
+<g class="text"><rect class="box" x="20" y="30" width="110" height="40"/><text x="75" y="55" class="m mid">a</text></g>
+<g class="text"><rect class="box" x="20" y="110" width="110" height="40"/><text x="75" y="135" class="m mid">b</text></g>
+<g data-to="2"><g class="heap"><rect class="box" x="260" y="70" width="120" height="40"/><text x="320" y="95" class="m mid">Dog</text></g></g>
+<g data-to="1"><g class="text"><path class="arr" d="M130 50L249.4 81.2"/><path class="tip" d="M260 84L248.1 86.1L250.6 76.4z"/></g></g>
+<g data-from="2"><text x="75" y="88" class="d mid">nullptr</text></g>
+<g data-from="2" data-to="2"><g class="text"><path class="arr" d="M130 130L249.4 98.8"/><path class="tip" d="M260 96L250.6 103.6L248.1 93.9z"/></g></g>
+<g data-from="3"><g class="gray"><rect class="box dash" x="260" y="70" width="120" height="40"/></g><text x="320" y="95" class="d mid" data-en="destroyed">đã hủy</text><g class="red"><path class="arr dash" d="M130 130L249.4 98.8"/><path class="tip" d="M260 96L250.6 103.6L248.1 93.9z"/></g><text x="196" y="142" class="m mid">delete</text></g>
+<g data-to="1"><text x="14" y="192" class="d" data-en="a is the only owner">a là chủ duy nhất</text></g>
+<g data-from="2" data-to="2"><text x="14" y="192" class="d" data-en="ownership moves to b, a is empty">quyền sở hữu sang b, a rỗng</text></g>
+<g data-from="3"><text x="14" y="192" class="d" data-en="b dies and destroys the object">b hết đời thì object bị hủy</text></g>
+</svg>
