@@ -1,13 +1,211 @@
 # Mảng, hai con trỏ, cửa sổ trượt
 @hook Phần lớn bài mảng và chuỗi trong phỏng vấn có lời giải O(n²) dễ thấy và lời giải O(n) dùng một trong vài mẫu quen thuộc. Bài này giúp bạn nhận ra mẫu nào.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **Hai con trỏ** (two pointers): hai chỉ số cùng đi trên một dãy, mỗi bước loại bỏ được một phần chắc chắn không chứa đáp án.
-- **Cửa sổ trượt** (sliding window): hai chỉ số `l`, `r` bao một đoạn liên tiếp. `r` mở rộng, `l` thu hẹp khi đoạn vi phạm điều kiện.
-- **Tổng tiền tố** (prefix sum): tính trước tổng từ đầu, để tổng của mọi đoạn là một phép trừ.
+Đề bài: "tìm hai số trong mảng có tổng bằng 11". Cách ai cũng nghĩ ra là thử mọi cặp: hai vòng lặp, O(n²). Với 100 000 số là 5 tỷ cặp, chạy mất cả chục giây.
 
-"Con trỏ" ở đây chỉ là chỉ số, không phải con trỏ C++.
+Điều đáng nói là phần lớn các cặp đó **thử cũng vô ích**. Các mẫu trong bài này đều dựa trên một ý: tìm ra lý do để *bỏ qua hàng loạt* khả năng mà chắc chắn không bỏ sót đáp án.
+
+Có bốn mẫu, và chúng giải được phần lớn bài mảng, chuỗi trong phỏng vấn:
+
+```map
+Hai con trỏ từ hai đầu :: Mảng đã sắp, tìm cặp. Hoặc so đầu với cuối.
+Con trỏ đọc và con trỏ ghi :: Sửa mảng tại chỗ, không cần mảng thứ hai.
+Cửa sổ trượt :: Tìm một đoạn liên tiếp dài nhất hoặc ngắn nhất.
+Tổng tiền tố :: Tổng của mọi đoạn chỉ bằng một phép trừ.
+```
+
+Từ "con trỏ" ở đây chỉ là **chỉ số** (số thứ tự trong mảng), không phải con trỏ của C++.
+
+## 1. Hai con trỏ từ hai đầu
+
+### Là gì
+
+Đặt một chỉ số ở đầu, một chỉ số ở cuối, rồi cho chúng tiến lại gần nhau. Mỗi bước loại hẳn **một phần tử** không thể nằm trong đáp án.
+
+```diagram two-pointers
+1. Mảng đã sắp. Cộng số nhỏ nhất với số lớn nhất: 12, thừa. Số 11 đi với ai cũng thừa, nên bỏ nó.
+2. 1 cộng 8 là 9, thiếu. Số 1 đã đi với số lớn nhất còn lại mà vẫn thiếu, nên bỏ nó.
+3. 3 cộng 8 là 11. Tìm thấy sau ba bước.
+```
+
+### Cách dùng
+
+In ra từng bước để nhìn thấy hai chỉ số di chuyển:
+
+```cpp run
+#include <iostream>
+#include <vector>
+
+bool hasPair(const std::vector<int>& a, int t) {     // a đã sắp tăng dần
+    int l = 0, r = static_cast<int>(a.size()) - 1;
+    while (l < r) {
+        int s = a[l] + a[r];
+        std::cout << a[l] << "+" << a[r] << "=" << s << " ";
+        if (s == t) return true;
+        if (s < t) ++l;                              // thiếu: bỏ số nhỏ nhất
+        else --r;                                    // thừa: bỏ số lớn nhất
+    }
+    return false;
+}
+
+int main() {
+    std::cout << (hasPair({1, 3, 4, 8, 11}, 11) ? "yes" : "no") << "\n";
+    std::cout << (hasPair({1, 3, 4, 8}, 100) ? "yes" : "no") << "\n";
+}
+```
+```output
+1+11=12 1+8=9 3+8=11 yes
+1+8=9 3+8=11 4+8=12 no
+```
+
+Mỗi vòng lặp, `l` tăng hoặc `r` giảm, nên tối đa `n` vòng: O(n) thời gian, O(1) bộ nhớ.
+
+### Bên dưới
+
+**Vì sao không bỏ sót?** Người phỏng vấn rất hay hỏi câu này. Lập luận: khi `a[l] + a[r] < t`, thì `a[r]` đang là số **lớn nhất** còn lại. `a[l]` ghép với số lớn nhất mà vẫn thiếu, thì ghép với ai cũng thiếu. Vậy `a[l]` không thể thuộc đáp án nào, bỏ đi là an toàn. Trường hợp thừa thì ngược lại.
+
+**Vì sao còn nhanh với CPU?** Hai chỉ số đi tuần tự trên vùng nhớ liền khối, nên [cache](#/vi/l/cpu-cache) nạp trước được dữ liệu.
+
+### Khi nào dùng
+
+- Mảng **đã sắp**, tìm cặp hoặc bộ ba. Bộ ba có tổng bằng 0: cố định một số, rồi dùng hai con trỏ cho phần còn lại, O(n²).
+- So đầu với cuối: chuỗi đối xứng (đọc xuôi ngược như nhau).
+- Đổi chỗ đầu với cuối: đảo ngược mảng tại chỗ.
+
+Đảo ngược còn cho một mẹo hay: **xoay** mảng sang phải `k` vị trí chỉ bằng ba lần đảo, không cần mảng phụ.
+
+```cpp run
+#include <algorithm>
+#include <cctype>
+#include <iostream>
+#include <string_view>
+#include <vector>
+
+bool isPalindrome(std::string_view s) {              // chỉ xét chữ và số
+    auto ch = [&](int i) { return static_cast<unsigned char>(s[i]); };
+    int l = 0, r = static_cast<int>(s.size()) - 1;
+    while (l < r) {
+        if (!std::isalnum(ch(l))) ++l;
+        else if (!std::isalnum(ch(r))) --r;
+        else if (std::tolower(ch(l++)) != std::tolower(ch(r--))) return false;
+    }
+    return true;
+}
+
+int main() {
+    std::cout << isPalindrome("Was it a car or a cat I saw?") << isPalindrome("hello") << "\n";
+
+    std::vector<int> v{1, 2, 3, 4, 5};
+    int k = 2;
+    std::reverse(v.begin(), v.end());                // 5 4 3 2 1
+    std::reverse(v.begin(), v.begin() + k);          // 4 5 | 3 2 1
+    std::reverse(v.begin() + k, v.end());            // 4 5 | 1 2 3
+    for (int x : v) std::cout << x << " ";
+    std::cout << "\n";
+}
+```
+```output
+10
+4 5 1 2 3 
+```
+
+### Lỗi hay gặp
+
+**Mảng chưa sắp.** Lập luận "bỏ được `a[l]`" dựa hoàn toàn vào thứ tự. Mảng chưa sắp thì sắp trước (O(n log n), và mất vị trí gốc), hoặc dùng bảng băm.
+
+**`size() - 1` với mảng rỗng.** `size()` là số **không dấu**, nên 0 trừ 1 không ra -1 mà quay vòng thành số khổng lồ:
+
+```cpp bad run
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v;
+    std::cout << (v.size() - 1 > 1000) << "\n";
+}
+```
+```output
+1
+```
+
+Vì vậy `for (int i = 0; i < v.size() - 1; ++i)` với mảng rỗng sẽ đọc ra ngoài. Ép về `int` trước như trong `hasPair`, dùng `std::ssize(v)` của C++20, hoặc viết `i + 1 < v.size()`.
+
+**Tràn số khi cộng.** `a[l] + a[r]` có thể vượt quá `int`, và tràn số có dấu là UB. Dùng `long long`.
+
+## 2. Con trỏ đọc và con trỏ ghi
+
+### Là gì
+
+Cả hai chỉ số cùng đi từ trái sang phải, nhưng khác tốc độ:
+
+- **Con trỏ đọc** xem từng phần tử, không bỏ sót.
+- **Con trỏ ghi** đứng ở chỗ sẽ đặt phần tử được giữ lại tiếp theo. Mọi thứ bên trái nó là phần đã xong.
+
+Ví dụ "dời mọi số 0 về cuối, giữ thứ tự các số khác":
+
+```diagram read-write
+1. Con trỏ đọc gặp 0: bỏ qua. Con trỏ ghi đứng yên ở ô đầu.
+2. Gặp 5: chép về ô của con trỏ ghi, rồi cả hai cùng tiến.
+3. Gặp 7, rồi 9: làm y như vậy. Bên trái con trỏ ghi luôn là phần đã xong.
+4. Đọc hết mảng. Các ô từ con trỏ ghi trở đi được lấp bằng 0.
+```
+
+### Cách dùng
+
+```cpp run
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+void zerosToEnd(std::vector<int>& a) {
+    std::size_t w = 0;                               // chỗ ghi tiếp theo
+    for (std::size_t r = 0; r < a.size(); ++r)
+        if (a[r] != 0) a[w++] = a[r];
+    std::fill(a.begin() + w, a.end(), 0);            // lấp phần đuôi
+}
+
+int main() {
+    std::vector<int> v{0, 5, 0, 7, 9, 0};
+    zerosToEnd(v);
+    for (int x : v) std::cout << x << " ";
+    std::cout << "\n";
+}
+```
+```output
+5 7 9 0 0 0 
+```
+
+Con trỏ ghi không bao giờ vượt con trỏ đọc, nên không ghi đè lên thứ chưa đọc.
+
+### Khi nào dùng
+
+Khi đề yêu cầu "sửa tại chỗ" hoặc "O(1) bộ nhớ": lọc phần tử, bỏ phần tử trùng trong mảng đã sắp, nén chuỗi. `std::remove` và `std::unique` của STL chạy đúng theo cách này.
+
+**Mở rộng thành ba vùng.** Mảng chỉ gồm 0, 1, 2, sắp trong một lượt. Dùng ba chỉ số `low`, `mid`, `high`, và luôn giữ đúng điều này:
+
+| Đoạn | Chứa gì |
+|---|---|
+| `[0, low)` | toàn số 0 |
+| `[low, mid)` | toàn số 1 |
+| `[mid, high)` | chưa xét |
+| `[high, n)` | toàn số 2 |
+
+Mỗi bước xét `a[mid]`: là 0 thì đổi chỗ vào vùng đầu, là 2 thì đổi chỗ vào vùng cuối, là 1 thì cứ đi tiếp. Vùng "chưa xét" nhỏ dần tới khi hết. Hãy tự viết bài này ở phần luyện code cuối trang.
+
+### Lỗi hay gặp
+
+**Quên phần đuôi.** Sau vòng lặp, các ô phía sau con trỏ ghi vẫn còn giá trị cũ. Phải lấp lại hoặc cắt bỏ bằng `resize`.
+
+**Ở bài ba vùng, đổi chỗ với vùng cuối rồi tăng `mid` luôn.** Phần tử vừa đổi về là phần tử **chưa xét**, nên `mid` phải đứng yên để xét nó.
+
+## 3. Cửa sổ trượt
+
+### Là gì
+
+**Cửa sổ** là một đoạn liên tiếp từ `l` tới `r`. Thay vì tính lại từng đoạn từ đầu, ta trượt nó: thêm một phần tử ở bên phải, bỏ bớt phần tử ở bên trái, và chỉ cập nhật phần thay đổi.
 
 ```diagram sliding-window
 1. Tìm đoạn dài nhất không có chữ trùng. `r` đi sang phải và cửa sổ lớn dần.
@@ -16,113 +214,209 @@
 4. Đi tiếp tới hết. Mỗi chỉ số đi tối đa n bước, nên tổng là O(n).
 ```
 
-### Bên dưới: vì sao các mẫu này nhanh
+### Cách dùng
 
-Có hai lý do. Về thuật toán, số bước giảm từ n² xuống n vì không chỉ số nào quay lại. Về CPU, dữ liệu được đọc **tuần tự** nên cache line và prefetch được tận dụng tối đa.
+**Loại 1: độ dài cố định.** Dễ nhất. Ví dụ tổng lớn nhất của `k` ngày liên tiếp: mỗi bước cộng ngày mới, trừ ngày vừa rơi khỏi cửa sổ.
 
-### Vì sao hai con trỏ từ hai đầu là đúng
+**Loại 2: độ dài thay đổi.** `r` luôn tiến, còn `l` chỉ tiến khi điều kiện bị vi phạm. Khung ba bước này dùng được cho rất nhiều bài:
 
-Mảng đã sắp, tìm hai số có tổng `t`. Nếu `a[l] + a[r] < t` thì `a[l]` cộng với **mọi** phần tử còn lại đều nhỏ hơn `t`, vì `a[r]` là lớn nhất. Vậy bỏ `a[l]` luôn, không mất đáp án nào. Người phỏng vấn rất hay hỏi lập luận này.
-
-```cpp good run
-#include <iostream>
-#include <vector>
-
-bool hasPair(const std::vector<int>& a, int t) {   // a đã sắp tăng
-    int l = 0, r = static_cast<int>(a.size()) - 1;
-    while (l < r) {
-        int s = a[l] + a[r];
-        if (s == t) return true;
-        if (s < t) ++l;
-        else --r;
-    }
-    return false;
-}
-
-int main() { std::cout << hasPair({1, 3, 4, 8, 11}, 12) << hasPair({1, 3, 4, 8}, 100) << "\n"; }
-```
-```output
-10
-```
-
-## 2. Cách dùng và lưu ý
-
-Nhận dạng nhanh:
-
-| Đề có dấu hiệu | Thử mẫu |
-|---|---|
-| mảng đã sắp, tìm cặp hoặc bộ ba | hai con trỏ từ hai đầu |
-| "đoạn con liên tiếp dài nhất/ngắn nhất thỏa..." | cửa sổ trượt |
-| "tổng đoạn", nhiều truy vấn, hoặc có số âm | tổng tiền tố, có thể kèm bảng băm |
-| sửa tại chỗ, O(1) bộ nhớ | con trỏ đọc và con trỏ ghi |
-| đếm số lần, tìm trùng | bảng băm, hoặc mảng đếm 256 ô cho ký tự |
-
-Khung của cửa sổ trượt:
-
-```cpp good run
+```cpp run
 #include <algorithm>
 #include <iostream>
 #include <string>
+#include <vector>
 
-// Đoạn dài nhất có tối đa k chữ 'x'
-int longest(const std::string& s, int k) {
-    int best = 0, bad = 0;
-    for (int l = 0, r = 0; r < static_cast<int>(s.size()); ++r) {
-        if (s[r] == 'x') ++bad;              // 1. thêm s[r]
-        while (bad > k)                      // 2. thu hẹp tới khi hợp lệ
-            if (s[l++] == 'x') --bad;
-        best = std::max(best, r - l + 1);    // 3. ghi nhận
+int bestSumOf(const std::vector<int>& a, int k) {    // k ngày liên tiếp
+    int sum = 0, best = 0;
+    for (int r = 0; r < static_cast<int>(a.size()); ++r) {
+        sum += a[r];
+        if (r >= k) sum -= a[r - k];                 // bỏ ngày cũ nhất
+        if (r >= k - 1) best = std::max(best, sum);
     }
     return best;
 }
 
-int main() { std::cout << longest("aaxaxaaa", 1) << "\n"; }
+int longest(const std::string& s, int k) {  // đoạn dài nhất có tối đa k chữ x
+    int best = 0, bad = 0;
+    for (int l = 0, r = 0; r < static_cast<int>(s.size()); ++r) {
+        if (s[r] == 'x') ++bad;                      // 1. thêm s[r]
+        while (bad > k)                              // 2. thu hẹp tới khi hợp lệ
+            if (s[l++] == 'x') --bad;
+        best = std::max(best, r - l + 1);            // 3. ghi nhận
+    }
+    return best;
+}
+
+int main() {
+    std::cout << bestSumOf({2, 1, 5, 1, 3, 2}, 3) << "\n";     // 5 + 1 + 3
+    std::cout << longest("aaxaxaaa", 1) << "\n";
+}
 ```
 ```output
+9
 5
 ```
 
-### Lỗi 1: `size()` là số không dấu
+### Bên dưới
+
+Có vòng `while` nằm trong vòng `for`, sao vẫn là O(n)? Hãy đếm theo **chỉ số** thay vì theo vòng lặp: `r` tăng đúng `n` lần. `l` cũng chỉ tăng, không bao giờ lùi, nên tăng tối đa `n` lần **trong cả hàm**. Tổng cộng không quá `2n` bước.
+
+### Khi nào dùng
+
+Đề có cụm "đoạn con **liên tiếp** dài nhất (hoặc ngắn nhất) thỏa điều kiện...". Và điều kiện phải **đơn điệu**: đoạn dài đã hợp lệ thì mọi đoạn ngắn hơn nằm trong nó cũng hợp lệ (hoặc ngược lại).
+
+### Lỗi hay gặp
+
+**Ghi nhận đáp án sai chỗ.** Tìm đoạn **dài** nhất thì ghi nhận sau khi đã thu hẹp cho hợp lệ. Tìm đoạn **ngắn** nhất thì ghi nhận *trong lúc* thu hẹp, khi nó vẫn còn hợp lệ:
 
 ```cpp run
 #include <iostream>
 #include <vector>
 
-int main() {
-    std::vector<int> v;
-    std::cout << (v.size() - 1 > 1000) << "\n";    // 0 - 1 quay vòng
+// đoạn ngắn nhất có tổng >= t, mọi số > 0
+int shortest(const std::vector<int>& a, int t) {
+    int best = 0, sum = 0, l = 0;
+    for (int r = 0; r < static_cast<int>(a.size()); ++r) {
+        sum += a[r];
+        while (sum >= t) {  // vẫn đủ: ghi nhận rồi thử ngắn hơn
+            if (best == 0 || r - l + 1 < best) best = r - l + 1;
+            sum -= a[l++];
+        }
+    }
+    return best;
 }
+
+int main() { std::cout << shortest({2, 3, 1, 2, 4, 3}, 7) << "\n"; }      // 4 + 3
 ```
 ```output
-1
+2
 ```
 
-`for (int i = 0; i < v.size() - 1; ++i)` với vector rỗng sẽ đọc ra ngoài mảng. Ép về `int` trước (`static_cast<int>(v.size())`, hoặc `std::ssize(v)` của C++20), hoặc viết `i + 1 < v.size()`.
+**Dùng với số âm.** `shortest` ở trên dựa vào việc thêm phần tử thì tổng không giảm. Có số âm thì điều đó sai, và cửa sổ sẽ bỏ sót đáp án. Khi đó dùng tổng tiền tố.
 
-### Lỗi 2: tràn số khi cộng
+## 4. Tổng tiền tố
 
-`a[l] + a[r]` hay tổng cả mảng có thể vượt `int`. Tràn số có dấu là UB. Dùng `long long`.
+### Là gì
 
-### Lỗi 3: dùng cửa sổ trượt khi có số âm
+**Tổng tiền tố** (prefix sum) là mảng `p`, trong đó `p[i]` là tổng của `i` số đầu tiên. Có nó rồi thì tổng của **mọi** đoạn chỉ là một phép trừ.
 
-Tìm đoạn có tổng ≥ t bằng cửa sổ trượt chỉ đúng khi mọi số **không âm**, vì khi đó mở rộng thì tổng không giảm. Có số âm thì chuyển sang tổng tiền tố.
+```diagram prefix-sum
+1. Đi một lượt: mỗi ô của `p` bằng ô trước cộng thêm một số của `a`. `p` có nhiều hơn `a` một ô, và `p[0] = 0`.
+2. Tổng từ `a[1]` tới `a[3]` là "tổng 4 số đầu" trừ "tổng 1 số đầu".
+```
 
-### Lỗi 4: quên trường hợp biên
+Giống bảng số km trên quốc lộ: muốn biết từ Vinh tới Huế bao xa, chỉ cần lấy số km ở Huế trừ số km ở Vinh, không phải đo lại đường.
 
-Luôn thử trong đầu: mảng rỗng, một phần tử, tất cả giống nhau, đáp án nằm ở đầu hoặc cuối.
+### Cách dùng
 
-## 3. So sánh
+Chuẩn bị mất O(n) một lần, sau đó mỗi câu hỏi "tổng từ `l` tới `r`" chỉ mất O(1).
+
+Mẫu mạnh hơn là ghép với bảng băm. Bài: *đếm số đoạn có tổng đúng bằng k*, mảng có cả số âm. Một đoạn có tổng `k` khi `p[j] - p[i] = k`, tức là `p[i] = p[j] - k`. Vậy đi một lượt, ở mỗi vị trí hỏi: trước đây đã gặp tổng `s - k` mấy lần?
+
+```cpp run
+#include <iostream>
+#include <unordered_map>
+#include <vector>
+
+int countWithSum(const std::vector<int>& a, int k) {
+    std::unordered_map<long, int> seen{{0, 1}};      // tổng của 0 số đầu tiên
+    long s = 0;
+    int count = 0;
+    for (int x : a) {
+        s += x;                                      // tổng tiền tố tới đây
+        if (auto it = seen.find(s - k); it != seen.end()) count += it->second;
+        ++seen[s];
+    }
+    return count;
+}
+
+int main() { std::cout << countWithSum({3, 4, -7, 1, 3, 3, 1, -4}, 7) << "\n"; }
+```
+```output
+4
+```
+
+Bốn đoạn đó là `3 4`, `3 4 -7 1 3 3`, `1 3 3` và `3 3 1`. Cách thử mọi đoạn là O(n²), cách này O(n).
+
+### Khi nào dùng
+
+- Nhiều câu hỏi về tổng đoạn trên một mảng **không đổi**.
+- Bài về tổng đoạn mà có số âm.
+
+Nếu mảng bị sửa liên tục giữa các câu hỏi, mỗi lần sửa phải tính lại `p` mất O(n). Khi đó dùng *Fenwick tree* hoặc *segment tree*, cả sửa lẫn hỏi đều O(log n).
+
+### Lỗi hay gặp
+
+**Lệch một ô.** `p` có `n + 1` ô, và tổng từ `l` tới `r` (tính cả hai đầu) là `p[r + 1] - p[l]`. Có ô `p[0] = 0` thì không phải viết trường hợp riêng cho đoạn bắt đầu từ đầu mảng.
+
+**Quên `{0, 1}` trong bảng băm.** Thiếu nó thì bỏ sót mọi đoạn bắt đầu từ phần tử đầu tiên.
+
+**Tràn số.** Tổng của nhiều `int` dễ vượt `int`. Khai báo `p` là `long long`.
+
+## 5. Kết hợp và so sánh
+
+| Đề có dấu hiệu | Thử mẫu |
+|---|---|
+| mảng đã sắp, tìm cặp hoặc bộ ba | hai con trỏ từ hai đầu |
+| sửa tại chỗ, O(1) bộ nhớ | con trỏ đọc và ghi |
+| đoạn **liên tiếp** dài nhất, ngắn nhất | cửa sổ trượt |
+| tổng đoạn, nhiều truy vấn, hoặc có số âm | tổng tiền tố, kèm bảng băm |
+| tìm trùng, đếm số lần, mảng chưa sắp | bảng băm |
 
 | | Hai con trỏ | Cửa sổ trượt | Tổng tiền tố | Bảng băm |
 |---|---|---|---|---|
 | Thời gian | O(n), thêm O(n log n) nếu phải sắp | O(n) | O(n) chuẩn bị, O(1) mỗi truy vấn | O(n) trung bình |
-| Bộ nhớ thêm | O(1) | O(1) hoặc theo số ký tự | O(n) | O(n) |
-| Cần điều kiện | thứ tự hoặc tính đơn điệu | đoạn liên tiếp, đơn điệu | phép toán có nghịch đảo | khóa băm được |
-| Giữ chỉ số gốc | mất nếu phải sắp | có | có | có |
+| Bộ nhớ thêm | O(1) | O(1) hoặc theo số loại ký tự | O(n) | O(n) |
+| Cần điều kiện | mảng đã sắp | đoạn liên tiếp, đơn điệu | phép tính làm ngược được (cộng thì trừ) | khóa băm được |
 
-**Quy tắc chọn:** hỏi "đoạn liên tiếp không?" trước. Có thì cửa sổ hoặc tổng tiền tố. Không thì sắp xếp với hai con trỏ, hoặc bảng băm.
+**Ghép hai mẫu với nhau.** Tìm đoạn **ngắn nhất** có tổng ít nhất `k`, mảng **có số âm**. Cửa sổ trượt một mình thì sai, tổng tiền tố một mình thì O(n²). Ghép lại, thêm một `deque`, thì được O(n):
 
-## 4. Câu hỏi phỏng vấn
+```cpp run
+#include <deque>
+#include <iostream>
+#include <vector>
+
+int shortestAny(const std::vector<int>& a, long k) {
+    std::vector<long> p(a.size() + 1);
+    for (std::size_t i = 0; i < a.size(); ++i) p[i + 1] = p[i] + a[i];
+
+    int best = -1;
+    std::deque<int> start;  // các chỗ bắt đầu còn đáng xét
+    for (int j = 0; j < static_cast<int>(p.size()); ++j) {
+        while (!start.empty() && p[j] - p[start.front()] >= k) {
+            int len = j - start.front();
+            if (best == -1 || len < best) best = len;
+            start.pop_front();                       // A
+        }
+        while (!start.empty() && p[start.back()] >= p[j]) start.pop_back();  // B
+        start.push_back(j);
+    }
+    return best;
+}
+
+// 32 + 40 + 95
+int main() { std::cout << shortestAny({84, -37, 32, 40, 95}, 167) << "\n"; }
+```
+```output
+3
+```
+
+Hai chỗ bỏ phần tử là linh hồn của bài, và cũng là chỗ phải giải thích được:
+
+- **A**: chỗ bắt đầu này đã đủ `k` tại `j`. Đi tiếp thì đoạn chỉ dài thêm, nên không cần nó nữa.
+- **B**: `j` vừa đứng gần hơn, vừa có tổng tiền tố nhỏ hơn. Chọn `j` luôn tốt hơn chọn chỗ cũ, nên bỏ chỗ cũ.
+
+Mỗi vị trí vào và ra `deque` đúng một lần, nên tổng là O(n).
+
+**Khi gặp một bài lạ trong phỏng vấn,** đi theo trình tự này:
+
+1. Hỏi lại đề: mảng dài bao nhiêu, có số âm không, có trùng không, đã sắp chưa, có được sửa không.
+2. Nói cách ngây thơ và độ phức tạp của nó. Nó là điểm tựa, không phải điều xấu hổ.
+3. Tìm chỗ tính đi tính lại, rồi dò bảng dấu hiệu ở trên.
+4. Chạy tay một ví dụ nhỏ **trước** khi viết.
+5. Viết xong thì thử mảng rỗng, một phần tử, tất cả bằng nhau, đáp án nằm ở đầu hoặc cuối.
+
+## 6. Câu hỏi phỏng vấn
 
 ### [tp-what] [fresher] Kỹ thuật hai con trỏ là gì? Cho ví dụ.
 @short
@@ -250,7 +544,7 @@ Mỗi câu hỏi làm rõ nên dẫn tới một quyết định: "mảng đã s
 - cách ngây thơ trước, rồi cải tiến
 - chạy tay ví dụ, thử biên
 
-## 5. Trước khi vào phòng phỏng vấn
+## 7. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

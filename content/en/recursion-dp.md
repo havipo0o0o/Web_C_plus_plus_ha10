@@ -1,14 +1,185 @@
 # Recursion and dynamic programming
-@hook Dynamic programming sounds scary, but it is really recursion plus memory. Once you can write the recurrence, the rest is almost mechanical.
+@hook Dynamic programming sounds scary, but it is just recursion with a memory. If you can write down the recursive formula, the rest is almost mechanical.
 
-## 1. Definition and how it works
+## Overview
 
-- **Recursion**: a function solves a problem by calling itself on a smaller one. It needs a **base case** to stop.
-- **Backtracking**: try a choice, go on, then **undo** it to try another.
-- **Dynamic programming (DP)**: store the results of subproblems so you never compute them twice. It works when there are:
-  1. **Overlapping subproblems**: the same subproblem appears many times.
-  2. **Optimal substructure**: an optimal answer can be built from optimal answers to subproblems.
-- **Greedy**: at each step take what looks best now and never go back. It is fast, but you must be able to prove it right.
+You are standing in a very long line and want to know your position. You cannot see the front, so you ask the person before you: "what number are you?". They do not know either and ask the person before them. The very first person can answer at once: "I am number 1". The answer travels back, and everybody adds 1.
+
+That is **recursion**: solve a big problem by having the same problem solved in a smaller size.
+
+The trouble is that sometimes the same question is asked millions of times. **Dynamic programming** (DP) adds just one thing: once a question has been answered, **write the answer down**.
+
+```map
+Recursion :: A function that calls itself on a smaller problem.
+Backtracking :: Try a choice, go on, then undo it to try another.
+Memoization :: Recursion with a memory, nothing is computed twice.
+Filling a table :: A loop that goes from small problems to large ones.
+Two-dimensional tables :: When a subproblem needs two numbers to describe it.
+Greedy algorithms :: Take what looks best right now, and when you may do so.
+```
+
+## 1. Recursion
+
+### What it is
+
+A function that calls itself. Every recursive function has exactly two parts:
+
+- The **base case**: the problem is small enough to answer at once, with no further call.
+- The **recursive step**: reduce it to a **smaller** problem, then combine the result.
+
+```diagram recursion-calls
+1. To compute `fact(3)` you need `fact(2)`. This call stops and waits.
+2. `fact(2)` cannot answer yet either and waits for `fact(1)`.
+3. `fact(1)` is the base case and answers at once.
+4. With that answer, `fact(2)` finishes what it had started: 2 times 1.
+5. Finally `fact(3)` can compute 3 times 2. The first call is the last to finish.
+```
+
+### How to use it
+
+Print something on the way in and on the way out to see exactly what the picture shows:
+
+```cpp run
+#include <iostream>
+#include <string>
+
+long fact(int n, int depth = 0) {
+    std::string pad(depth * 2, ' ');
+    std::cout << pad << "fact(" << n << ")?\n";
+    long r = n <= 1 ? 1 : n * fact(n - 1, depth + 1);
+    std::cout << pad << "= " << r << "\n";
+    return r;
+}
+
+int main() { fact(3); }
+```
+```output
+fact(3)?
+  fact(2)?
+    fact(1)?
+    = 1
+  = 2
+= 6
+```
+
+**How to write a recursive function:** do not follow every single call. Write the base case, then *assume that the function already works for smaller problems*, and only take care of combining.
+
+### Under the hood
+
+Every unfinished call keeps a [stack frame](#/en/l/stack-frame). Recursion `n` levels deep takes O(n) of stack, and a few hundred thousand levels can crash the program.
+
+Any recursion can be rewritten as a loop with your own `std::stack`. When the recursive call is the **last** thing the function does (*tail recursion*), the compiler may turn it into a loop by itself. But C++ does not guarantee that.
+
+### When to use it
+
+When the data or the problem is nested: trees, folders, expressions with parentheses, divide and conquer. For walking through a sequence from start to end, a loop is clearer.
+
+### Common mistakes
+
+**No base case, or stepping past it.** `if (n == 1) return 1;` looks fine until somebody calls it with `n = 0`: it goes to -1, -2... and overflows the stack. Always try the smallest possible value.
+
+**The subproblem does not get smaller.** Calling again with the same `n` never ends.
+
+## 2. Backtracking
+
+### What it is
+
+**Backtracking** is recursion that *tries every possibility*. In each step: make a choice, go on, then **undo** it to try another. It is like walking through a maze with pebbles: at a dead end you pick up the pebbles and go back.
+
+As an example, list all subsets of `{1, 2, 3}`. For each number there are exactly two choices: take it or leave it.
+
+```diagram backtrack-tree
+1. Each level is one question. A solid line means "take it", a dashed line means "leave it".
+2. Take all three numbers and arrive at the first leaf, 123.
+3. Go back one step, give back the 3, and follow the branch "leave 3": 12.
+4. Go back two steps, give back the 2, and ask about 3 once more: 13.
+5. The whole tree has been visited. Three questions with two choices each make 2 × 2 × 2 = 8 subsets.
+```
+
+### How to use it
+
+```cpp run
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+void go(const std::vector<int>& a, std::size_t i, std::vector<int>& chosen) {
+    if (i == a.size()) {                          // every number has been decided
+        if (chosen.empty()) std::cout << "-";
+        for (int x : chosen) std::cout << x;
+        std::cout << " ";
+        return;
+    }
+    chosen.push_back(a[i]);                       // choose
+    go(a, i + 1, chosen);                         // go on
+    chosen.pop_back();                            // undo
+    go(a, i + 1, chosen);                         // the branch without a[i]
+}
+
+int main() {
+    std::vector<int> chosen;
+    go({1, 2, 3}, 0, chosen);
+    std::cout << "\n";
+}
+```
+```output
+123 12 13 1 23 2 3 - 
+```
+
+The three lines "choose, go on, undo" are the frame of every backtracking solution.
+
+### When to use it
+
+When the task says "list all" or "find every way" and `n` is small. The number of possibilities usually grows exponentially: 20 numbers already have more than a million subsets.
+
+That is why the most valuable part is **pruning**: as soon as something is certain to fail, drop it and do not go on. The classic example is to place `n` queens on an `n × n` chessboard so that no queen can take another:
+
+```cpp run
+#include <iostream>
+#include <vector>
+using Flags = std::vector<bool>;
+
+int place(int row, int n, Flags& col, Flags& up, Flags& down) {
+    if (row == n) return 1;                       // a queen in every row: one way
+    int ways = 0;
+    for (int c = 0; c < n; ++c) {
+        // attacked: cut this branch
+        if (col[c] || up[row + c] || down[row - c + n]) continue;
+        col[c] = up[row + c] = down[row - c + n] = true;
+        ways += place(row + 1, n, col, up, down);
+        col[c] = up[row + c] = down[row - c + n] = false;                // undo
+    }
+    return ways;
+}
+
+int main() {
+    for (int n : {4, 6, 8}) {
+        Flags col(n), up(2 * n), down(2 * n + 1);
+        std::cout << n << ": " << place(0, n, col, up, down) << "\n";
+    }
+}
+```
+```output
+4: 2
+6: 4
+8: 92
+```
+
+Each diagonal is identified by a single number: cells on the same rising diagonal have the same `row + c`, cells on the same falling diagonal have the same `row - c`.
+
+### Common mistakes
+
+**Forgetting to undo.** If you push into `chosen` without `pop_back`, the next branch carries the data of the previous one. The result is wrong and no error is reported.
+
+**Passing `chosen` by value so that nothing has to be undone.** Correct, but every call copies the whole array. Pass a reference and undo.
+
+## 3. Memoization
+
+### What it is
+
+The problem: you climb `n` stairs, 1 or 2 at a time. How many ways are there? The last move comes either from step `n - 1` or from step `n - 2`. So `f(n) = f(n - 1) + f(n - 2)`.
+
+Turning this formula directly into recursion is correct but terribly slow, because the same question is asked again and again:
 
 ```diagram dp-table
 1. Count the ways to climb 5 stairs, taking 1 or 2 at a time. Plain recursion computes the same subproblem again and again.
@@ -17,117 +188,287 @@
 4. Look at the formula again: each cell needs only the two before it, so you do not have to keep the whole table.
 ```
 
-### Under the hood: two ways to write it
+**Memoization** is the cure with the least effort: keep the recursive function and give it a notebook. Look into the notebook before computing, and write the result down afterwards.
 
-- **Top-down (memoization)**: recursion plus a lookup table. Easy to write and computes only the subproblems you need, but it uses the stack.
-- **Bottom-up**: loops that fill a table. No function-call cost, sequential access that suits the cache, and memory that is easy to reduce.
+### How to use it
 
 ```cpp run
 #include <iostream>
 #include <vector>
 
-long long calls = 0;
+long calls = 0;
 
-long long naive(int n) { ++calls; return n <= 2 ? n : naive(n - 1) + naive(n - 2); }
-
-long long memo(int n, std::vector<long long>& seen) {
+long naive(int n) {
+    ++calls;
+    return n <= 2 ? n : naive(n - 1) + naive(n - 2);
+}
+long memo(int n, std::vector<long>& book) {
     ++calls;
     if (n <= 2) return n;
-    if (seen[n]) return seen[n];
-    return seen[n] = memo(n - 1, seen) + memo(n - 2, seen);
+    if (book[n]) return book[n];                       // already in the book
+    return book[n] = memo(n - 1, book) + memo(n - 2, book);
 }
 
 int main() {
-    long long a = naive(30);
-    std::cout << a << " " << calls << "\n";
+    long a = naive(30);
+    std::cout << a << " after " << calls << " calls\n";
     calls = 0;
-    std::vector<long long> seen(31);
-    long long b = memo(30, seen);
-    std::cout << b << " " << calls << "\n";
+    std::vector<long> book(31);
+    long b = memo(30, book);
+    std::cout << b << " after " << calls << " calls\n";
 }
 ```
 ```output
-1346269 1664079
-1346269 57
+1346269 after 1664079 calls
+1346269 after 57 calls
 ```
 
-From more than 1.6 million calls down to 57.
+From more than 1.6 million calls down to **57**, just by adding two lines.
 
-## 2. Usage and pitfalls
+### Under the hood
 
-**Five steps for a DP problem:**
+The complexity of DP always follows one formula: **number of different subproblems × work per subproblem**. Here there are `n` subproblems with one addition each, so O(n). Plain recursion is around O(1.6ⁿ).
 
-1. **State**: what does `dp[i]` mean? Say it in one full sentence.
-2. **Recurrence**: which cells does `dp[i]` come from?
-3. **Base**: which cells do you know right away?
-4. **Order**: fill the table so the cells you need are ready.
-5. **Answer**: which cell holds it?
+### When to use it
 
-Step 1 is the hardest. If the recurrence gets messy, the state is usually wrong.
+Two conditions must hold:
 
-### Example: coin change
+1. **Overlapping subproblems**: the same subproblem comes up several times. Merge sort does not have this, because each piece appears only once, so a notebook would not help.
+2. **Optimal substructure**: the best answer to the large problem can be built from the best answers to its subproblems.
 
-The fewest coins that add up to `x`. `dp[x]` = the fewest coins that make exactly `x`.
+### Common mistakes
 
-```cpp good run
+**Using a valid value to mean "not computed yet".** Above, 0 means there is no answer yet, and that is fine because the answer is always greater than 0. If 0 is a possible answer, it would be computed again every time. In that case start with -1 or use `std::optional`.
+
+## 4. Filling a table
+
+### What it is
+
+Memoization goes from the large problem down. **Filling a table** (bottom-up) does the opposite: a loop fills in the smallest problems first. Whenever a cell is needed, it is already there.
+
+### How to use it
+
+The problem: given some kinds of coins, what is the smallest number of coins that adds up to exactly `x`? Follow **five steps**:
+
+1. **State**: say in one full sentence what `dp[x]` means. Here: the smallest number of coins that adds up to exactly `x`.
+2. **Formula**: if the last coin is `c`, the coins before it add up to `x - c`. So `dp[x]` is the smallest `dp[x - c] + 1`.
+3. **Base**: `dp[0] = 0`, no coin is needed.
+4. **Order**: from small to large, because `x - c` is always less than `x`.
+5. **Answer**: it is in `dp[amount]`.
+
+```cpp run
 #include <algorithm>
 #include <iostream>
+#include <string>
 #include <vector>
 
 int fewestCoins(const std::vector<int>& coins, int amount) {
-    const int INF = amount + 1;                  // larger than any answer
+    const int INF = amount + 1;  // larger than any real answer
     std::vector<int> dp(amount + 1, INF);
     dp[0] = 0;
     for (int x = 1; x <= amount; ++x)
         for (int c : coins)
             if (c <= x) dp[x] = std::min(dp[x], dp[x - c] + 1);
+    for (int v : dp) std::cout << (v == INF ? std::string("-") : std::to_string(v)) << " ";
     return dp[amount] == INF ? -1 : dp[amount];
 }
 
 int main() {
-    std::cout << fewestCoins({1, 3, 4}, 6) << " " << fewestCoins({5}, 3) << "\n";
+    int a = fewestCoins({1, 3, 4}, 6);
+    std::cout << "=> " << a << "\n";
+    int b = fewestCoins({5}, 7);
+    std::cout << "=> " << b << "\n";
 }
 ```
 ```output
-2 -1
+0 1 2 1 1 2 2 => 2
+0 - - - - 1 - - => -1
 ```
 
-Greedy would take 4 + 1 + 1, which is 3 coins. The right answer is 3 + 3, just 2.
+Read the last cell of the first line: to reach 6, the last coin can be 1 (5 is left, which takes 2 coins), 3 (3 is left, 1 coin) or 4 (2 is left, 2 coins). The best way comes from cell 3: 1 + 1 = **2** coins.
 
-### Mistake 1: a missing or wrong base case
+### Under the hood
 
-Recursion that never stops overflows the stack. Check n = 0 and n = 1 first.
+Compared with memoization, filling a table needs no stack and no function calls, and it moves sequentially, which suits the cache. It also lets you **drop most of the table**: if the formula only looks at a few previous cells, keeping just those is enough. The stairs need only two variables, O(1) memory.
 
-### Mistake 2: overflowing the infinity value
+### When to use it
 
-Using `INT_MAX` as infinity and then adding 1 is an overflow, which is UB. Use a value that is just large enough, such as `amount + 1`.
+| | Memoization (top-down) | Table (bottom-up) |
+|---|---|---|
+| Ease of writing | easier, close to the formula | you must work out the order |
+| Subproblems | only those that are needed | all of them |
+| Stack | uses it | does not |
+| Saving memory | hard | easy |
 
-### Mistake 3: looping the wrong way in the knapsack
+### Common mistakes
 
-With a one-dimensional array, if each item may be used **once**, loop over the capacity **from large to small**. Going from small to large uses an item several times (which happens to be the answer to the "unlimited items" version).
+**Using `INT_MAX` as infinity and adding 1.** Signed overflow is UB. Use a value that is just large enough, like `amount + 1` above.
 
-### Mistake 4: forgetting to undo when backtracking
+**The wrong direction in the knapsack problem.** If each item can be taken only **once** and the table has one dimension, go through the capacities **from large to small**. Going upwards, the cell `dp[w - weight]` may already include this item, so it would be taken several times. The coin problem is the opposite: coins may be taken many times, so go from small to large.
 
-If you push onto `path`, you must `pop_back` after the recursive call returns. Without it, later branches contain data from earlier ones.
+## 5. Two-dimensional tables
 
-## 3. Comparison
+### What it is
+
+For problems where one number is not enough to describe a subproblem. The typical case has **two strings**: find the longest common subsequence (LCS), a sequence of characters that appears in both in the same order but not necessarily side by side. `git diff` is based on this problem.
+
+`dp[i][j]` is the answer when you only look at the first `i` characters of the first string and the first `j` characters of the second.
+
+```diagram lcs-grid
+1. Compare `ABCD` (down) with `ACBD` (across). Row 0 and column 0 mean that one string is still empty, so the answer is 0.
+2. The two characters are **equal**: use both, so take the cell diagonally up and left and add 1.
+3. The two characters are **different**: one of them has to go, so take the larger of the cell above and the cell to the left.
+4. The last cell is the answer for both strings.
+```
+
+### How to use it
+
+```cpp run
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int lcs(const std::string& a, const std::string& b) {
+    std::vector<std::vector<int>> dp(a.size() + 1, std::vector<int>(b.size() + 1, 0));
+    for (std::size_t i = 1; i <= a.size(); ++i)
+        for (std::size_t j = 1; j <= b.size(); ++j)
+            if (a[i - 1] == b[j - 1]) dp[i][j] = dp[i - 1][j - 1] + 1;
+            else dp[i][j] = std::max(dp[i - 1][j], dp[i][j - 1]);
+    return dp[a.size()][b.size()];
+}
+
+int main() { std::cout << lcs("ABCD", "ACBD") << " " << lcs("interview", "internet") << "\n"; }
+```
+```output
+3 6
+```
+
+`interview` and `internet` share `intere`: in both words there is an `e` after the `r`.
+
+### When to use it
+
+- Two strings or two sequences: LCS, or the smallest number of edits that turns one string into another (*edit distance*).
+- Grid maps: the number of paths, the path with the smallest sum.
+- One sequence plus a limit: the knapsack is `dp[item][capacity]`.
+
+### Common mistakes
+
+**Mixing up table indexes and string indexes.** The table has an extra row 0 and column 0, so cell `dp[i][j]` belongs to the characters `a[i - 1]` and `b[j - 1]`.
+
+**Wanting to know *which* sequence it is, not just *how long*, after dropping most of the table.** You need the whole table and walk back from the last cell: wherever you go diagonally, that character was chosen.
+
+## 6. Greedy algorithms
+
+### What it is
+
+**Greedy** means taking what looks best **right now** in every step and never reconsidering. It is much faster and shorter than DP. The problem is that it is often **wrong**.
+
+Pay 6 with coins of 1, 3 and 4. Greedy takes the largest coin first: 4 + 1 + 1, which is 3 coins. The right answer is 3 + 3, which is 2 coins.
+
+### How to use it
+
+For some problems greedy is right. For example: one meeting room and many meetings that overlap. What is the **largest number** of meetings that fit? Take the one that **ends earliest** first:
+
+```cpp run
+#include <algorithm>
+#include <iostream>
+#include <utility>
+#include <vector>
+
+int mostMeetings(std::vector<std::pair<int, int>> m) {  // {start, end}
+    std::sort(m.begin(), m.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    int count = 0, freeAt = 0;
+    for (auto [start, end] : m)
+        if (start >= freeAt) {  // the room is free
+            ++count;
+            freeAt = end;
+        }
+    return count;
+}
+
+int main() {
+    std::cout << mostMeetings({{1, 4}, {3, 5}, {0, 6}, {5, 7}, {3, 9}, {6, 10}, {8, 11}, {12, 16}}) << "\n";
+}
+```
+```output
+4
+```
+
+The four meetings are 1–4, 5–7, 8–11 and 12–16.
+
+### When to use it
+
+When you can **prove** it. The usual way is an *exchange argument*: take any optimal answer, replace its first choice with the greedy choice, and show that it does not get worse. For the meeting room: if you replace the first meeting by the one that ends earliest, the room is free *no later than before*, so all the following meetings still fit.
+
+Famous greedy algorithms: Dijkstra, Kruskal, Prim, Huffman coding.
+
+### Common mistakes
+
+**Trusting that it "sounds reasonable".** For the meeting room, taking the *shortest* meeting first also sounds reasonable but is wrong: a short meeting that lies across the border of two long ones rules out both. Before you write code, try to find a small counterexample. Only if you cannot find one, try to prove it.
+
+## 7. Putting it together
 
 | | Divide and conquer | Dynamic programming | Greedy | Backtracking |
 |---|---|---|---|---|
 | Subproblems | independent | overlapping | just one | every choice |
-| Example | merge sort | knapsack, LIS | scheduling by end time | permutations, N queens |
-| Complexity | often O(n log n) | states × work per state | often O(n log n) | often exponential |
-| Always optimal | – | yes | only if proven | yes |
+| Example | merge sort | knapsack, LCS | meeting room | subsets, n queens |
+| Complexity | usually O(n log n) | number of subproblems × work for each | usually O(n log n) | usually exponential |
+| Always optimal | – | yes | only if proved | yes |
 
-| Sign in the problem | Try |
+| The task says | Try |
 |---|---|
-| "how many ways" | DP with sums |
-| "maximum, minimum", with a choice at each step | DP with min/max |
+| "how many ways" | DP with addition |
+| "largest, smallest", with a choice in each step | DP with min or max |
 | "list all" | backtracking |
-| two strings | two-dimensional DP `dp[i][j]` |
-| n ≤ 20 | backtracking or DP over subsets |
+| two strings | two-dimensional DP |
+| `n` ≤ 20 | backtracking, or DP over subsets |
 
-## 4. Interview questions
+**From recursion to the shortest version.** This is the order in which to present it in an interview. The problem: starting at the top left corner of a grid and moving only right or down, how many paths lead to the bottom right corner?
+
+```cpp run
+#include <iostream>
+#include <vector>
+using Table = std::vector<std::vector<long>>;
+
+long slow(int r, int c) {                              // 1. the formula
+    return r == 0 || c == 0 ? 1 : slow(r - 1, c) + slow(r, c - 1);
+}
+long memo(int r, int c, Table& book) {                 // 2. add a book
+    if (r == 0 || c == 0) return 1;
+    long& x = book[r][c];
+    if (x == 0) x = memo(r - 1, c, book) + memo(r, c - 1, book);
+    return x;
+}
+long oneRow(int r, int c) {                            // 3. keep a single row
+    std::vector<long> row(c + 1, 1);
+    for (int i = 1; i <= r; ++i)
+        for (int j = 1; j <= c; ++j)
+            row[j] += row[j - 1];  // up (old value) + left (new value)
+    return row[c];
+}
+
+int main() {
+    Table book(10, std::vector<long>(10));
+    std::cout << slow(9, 9) << " " << memo(9, 9, book) << " " << oneRow(9, 9) << "\n";
+}
+```
+```output
+48620 48620 48620
+```
+
+| Version | Time | Memory |
+|---|---|---|
+| plain formula | exponential | O(r + c) of stack |
+| with a notebook | O(r · c) | O(r · c) |
+| a single row | O(r · c) | O(c) |
+
+The third version is worth a closer look. Before it is overwritten, `row[j]` still holds the value from the **row above**. `row[j - 1]` has just been computed, so it belongs to **this row**. Adding the two is exactly "the cell above plus the cell to the left".
+
+The hardest part is always step 1, choosing the state. If the formula gets messy, usually the state is not right yet, rather than your arithmetic.
+
+## 8. Interview questions
 
 ### [dp-recursion] [fresher] What is recursion, and how does it compare with a loop?
 @short
@@ -242,7 +583,7 @@ For the CPU: going along the rows of a contiguous array is much faster than goin
 - you lose the ability to trace back
 - row-wise access suits the cache
 
-## 5. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 

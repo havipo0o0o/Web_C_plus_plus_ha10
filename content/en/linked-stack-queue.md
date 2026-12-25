@@ -1,21 +1,147 @@
 # Linked lists, stacks and queues
-@hook Linked-list questions test whether you can handle pointers. Stacks and queues sit behind many things: matching brackets, tree traversal, buffers and undo.
+@hook Linked list questions check whether you are in control of pointers. Stacks and queues stand behind many things: brackets, walking trees, buffers, undo.
 
-## 1. Definition and how it works
+## Overview
 
-- **Linked list**: each node holds data and a pointer to the next node (singly linked), or to the previous one as well (doubly linked).
-- **Stack**: last in, first out (LIFO). `push`, `pop` and `top` are all O(1).
-- **Queue**: first in, first out (FIFO).
-- **Deque**: add and remove at both ends.
-- **Heap / priority_queue**: always removes the largest (or smallest) element, O(log n).
+In a `vector` the elements stand side by side in a row. If somebody joins at the front, everybody behind has to take a step back.
+
+A **linked list** is different. It is like a treasure hunt: each slip of paper names one item and the address of the next slip. To add a stop, you only change the address on one slip. In return, to reach the tenth stop you must walk past the nine before it.
+
+A **stack** and a **queue** are not about how things lie in memory. They are a *rule*: of all the things that are waiting, which one is taken out first?
+
+```map
+Linked lists :: Every node holds the address of the next one.
+Reversing a list :: Turn the arrows one by one without losing the rest.
+Fast and slow pointers :: Find the middle, detect a cycle.
+Stack :: Last in, first out.
+Queue :: First in, first out.
+Ring buffer :: A queue inside a fixed array.
+```
+
+## 1. Linked lists
+
+### What it is
+
+A chain of **nodes**. Each node consists of data and a pointer to the next node. The last node points to `nullptr`. The program only needs to keep a pointer to the first node, called `head`.
+
+A **singly** linked list only has a pointer to the next node. A **doubly** linked list also points back to the previous one, so you can walk backwards, and a node can be unlinked by itself.
+
+```diagram list-insert
+1. We want to insert 15 after 10. First create the new node without touching the list.
+2. Let the new node point to 20. Now two arrows point to 20 and nothing is lost.
+3. Let 10 point to the new node. Done, with exactly two pointers changed.
+4. In the **opposite order**, the address of 20 is overwritten before it was used. Everything behind it is lost.
+```
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+struct Node { int val; Node* next; };
+
+void insertAfter(Node* prev, int x) {
+    // reads the old prev->next before overwriting it
+    prev->next = new Node{x, prev->next};
+}
+void print(const Node* p) {
+    for (; p; p = p->next) std::cout << p->val << " ";
+    std::cout << "\n";
+}
+void destroy(Node* p) {
+    while (p) {
+        Node* next = p->next;                   // remember it before deleting
+        delete p;
+        p = next;
+    }
+}
+
+int main() {
+    Node* head = new Node{10, new Node{20, new Node{30, nullptr}}};
+    insertAfter(head, 15);
+    print(head);
+    head = new Node{5, head};                   // insert at the front: O(1)
+    print(head);
+    destroy(head);
+}
+```
+```output
+10 15 20 30 
+5 10 15 20 30 
+```
+
+The line `new Node{x, prev->next}` does steps 2 and 3 of the picture at once: the new node is created with the old address, and only then does `prev->next` change.
 
 ### Under the hood
 
-Each list node is usually its own allocation, scattered over the heap. When walking the list, the CPU must finish reading one node before it knows the address of the next, so it cannot prefetch. That is why a list is often **slower than a vector** even when Big-O says otherwise.
+Every node is a separate heap allocation, so the nodes are **scattered**. The CPU has to finish reading one node before it knows the address of the next, so it cannot load ahead. That is why walking through a list is usually several times slower than walking through a `vector`, although both are O(n). See [caches](#/en/l/cpu-cache).
 
-`std::stack` and `std::queue` are not real containers but *adapters*: they wrap a `std::deque` and expose only a few operations.
+Each node also costs extra: an `int` has 4 bytes but the node has 16, not counting the bookkeeping of the allocator.
 
-### Reversing a list: the classic question
+### When to use it
+
+Rarely, in everyday work. Choose it when the **addresses of elements must not change** while others come and go, or when you have to remove an element from the middle in O(1) and already hold a pointer to it. The typical example is an LRU cache. Otherwise start with a `vector`.
+
+### Common mistakes
+
+**Reading a node that has just been deleted.** The classic bug when destroying a list:
+
+```cpp bad run asan expect=AddressSanitizer
+struct Node { int val; Node* next; };
+
+void destroy(Node* p) {
+    while (p) {
+        delete p;
+        p = p->next;                            // p is already gone
+    }
+}
+
+int main() { destroy(new Node{1, new Node{2, nullptr}}); }
+```
+
+Fix it like `destroy` above: save `next` before the `delete`.
+
+**A separate branch for the first node.** To remove a node in the middle you change the node before it. The first node has none before it, so you need a special case, and that is where bugs creep in. The trick is a **dummy node** in front of the head:
+
+```cpp good run
+#include <iostream>
+
+struct Node { int val; Node* next; };
+
+Node* removeAll(Node* head, int x) {
+    Node dummy{0, head};  // now every node has one before it
+    Node* prev = &dummy;
+    while (prev->next) {
+        if (prev->next->val == x) {
+            Node* dead = prev->next;
+            prev->next = dead->next;
+            delete dead;
+        } else {
+            prev = prev->next;
+        }
+    }
+    return dummy.next;
+}
+
+int main() {
+    Node* head = new Node{7, new Node{1, new Node{7, new Node{2, nullptr}}}};
+    head = removeAll(head, 7);
+    for (Node* p = head; p; p = p->next) std::cout << p->val << " ";
+    std::cout << "\n";
+    while (head) head = removeAll(head, head->val);         // clean up the rest
+}
+```
+```output
+1 2 
+```
+
+**Linking nodes with `unique_ptr` and letting them destroy themselves.** The first node destroys the second, the second destroys the third... that is recursion. A list with a few hundred thousand nodes overflows the stack. You have to write the destructor with a loop.
+
+## 2. Reversing a list
+
+### What it is
+
+Given `1 → 2 → 3`, return `3 → 2 → 1` without creating new nodes. This is the most frequently asked pointer question, because it is short and immediately shows who is still unsure.
 
 ```diagram list-reverse
 1. You need three pointers. `prev` is the part already reversed, and `cur` is the node being handled.
@@ -25,18 +151,20 @@ Each list node is usually its own allocation, scattered over the heap. When walk
 5. When `cur` is null, `prev` is the new head.
 ```
 
-```cpp good run
+### How to use it
+
+```cpp run
 #include <iostream>
 
 struct Node { int val; Node* next; };
 
-Node* reverse(Node* head) {
+Node* reverse(Node* cur) {
     Node* prev = nullptr;
-    while (head) {
-        Node* next = head->next;   // 1. remember the next node
-        head->next = prev;         // 2. flip the arrow
-        prev = head;               // 3. move on
-        head = next;
+    while (cur) {
+        Node* next = cur->next;                 // 1. remember the next node
+        cur->next = prev;                       // 2. turn the arrow around
+        prev = cur;  // 3. the reversed part grows by one node
+        cur = next;                             // 4. on to the next node
     }
     return prev;
 }
@@ -51,59 +179,164 @@ int main() {
 3 2 1 
 ```
 
-## 2. Usage and pitfalls
+Write down both pointers after each round and there is no mystery left:
 
-### Three tricks for lists
+| After round | `prev` (reversed) | `cur` (remaining) |
+|---|---|---|
+| start | empty | 1 → 2 → 3 |
+| 1 | 1 | 2 → 3 |
+| 2 | 2 → 1 | 3 |
+| 3 | 3 → 2 → 1 | empty |
 
-- **Dummy node** in front of the head: no special case when the head changes.
-- **Fast and slow**: one pointer moves two steps, the other one. Use it to find the middle or a cycle.
-- **Fixed gap**: let one pointer go n nodes ahead to find the n-th node from the end.
+Once you understand it, close the lesson and write it yourself in the coding practice at the end of the page. Code that looks familiar is far from code you can write.
 
-### Mistake 1: losing the rest of the list
+### Under the hood
 
-If you assign `cur->next = prev` before saving the old `cur->next`, nothing points to the rest any more: it is both wrong and a leak.
+Another way to think of it that is easier to remember: take the nodes off the old list one by one and attach each to the **front** of a new list. Take 1, put 2 in front of it, put 3 in front of that. It comes out reversed by itself. The four lines in the loop do exactly this.
 
-### Mistake 2: using a node after deleting it
+O(n) time and O(1) memory. The recursive version is shorter but needs O(n) of stack.
 
-```cpp bad run asan expect=AddressSanitizer
-struct Node { int val; Node* next; };
+### Common mistakes
 
-void destroy(Node* p) {
-    while (p) {
-        delete p;
-        p = p->next;      // reads the node just deleted
-    }
-}
+**Turning the arrow before remembering the next node.** After `cur->next = prev` the address of the rest is gone: the result is wrong and memory leaks.
 
-int main() { destroy(new Node{1, new Node{2, nullptr}}); }
+**Returning `cur`.** When the loop ends, `cur` is `nullptr`. The new head is `prev`.
+
+## 3. Fast and slow pointers
+
+### What it is
+
+A linked list does not tell you its length and you cannot jump to its middle. The trick: let **two pointers move at different speeds** and draw conclusions from where they are.
+
+```diagram fast-slow
+1. Both start at the first node.
+2. In each round the slow pointer takes one step and the fast pointer takes two.
+3. When the fast pointer is at the end, the slow one has only covered half the way: it is in the **middle**.
+4. If the list has a cycle, the fast pointer never reaches an end. It comes round again and **meets** the slow one.
 ```
 
-Save `next` before the `delete`.
+### How to use it
 
-### Mistake 3: calling top, front or pop when empty
+The same loop answers several questions. The third function uses a fixed distance instead of different speeds:
 
-For `std::stack`, `std::queue` and `std::priority_queue`, calling these on an empty container is UB, not an exception. Always check `empty()`. Also, `pop()` returns `void`, so call `top()` or `front()` first to get the value.
+```cpp run
+#include <iostream>
 
-### Mistake 4: destroying a long `unique_ptr` list overflows the stack
+struct Node { int val; Node* next; };
 
-`struct Node { std::unique_ptr<Node> next; };` is destroyed recursively: each node destroys the next. A list of a few hundred thousand nodes can overflow the stack. Write the destructor as a loop.
+const Node* middle(const Node* head) {
+    const Node *slow = head, *fast = head;
+    while (fast && fast->next) {
+        slow = slow->next;
+        fast = fast->next->next;
+    }
+    return slow;
+}
+bool hasCycle(const Node* head) {
+    const Node *slow = head, *fast = head;
+    while (fast && fast->next) {
+        slow = slow->next;
+        fast = fast->next->next;
+        if (slow == fast) return true;          // they met: there is a cycle
+    }
+    return false;                               // reached the end: no cycle
+}
+const Node* fromEnd(const Node* head, int n) {  // the n-th node from the end
+    const Node *ahead = head, *p = head;
+    for (int i = 0; i < n; ++i) ahead = ahead->next;        // n nodes ahead
+    while (ahead) { ahead = ahead->next; p = p->next; }
+    return p;
+}
 
-### When a stack is the answer
+int main() {
+    Node e{5, nullptr}, d{4, &e}, c{3, &d}, b{2, &c}, a{1, &b};
+    std::cout << middle(&a)->val << " " << fromEnd(&a, 2)->val << " " << hasCycle(&a) << "\n";
+    e.next = &c;                                // link the tail back to node 3
+    std::cout << hasCycle(&a) << "\n";
+}
+```
+```output
+3 4 0
+1
+```
 
-When the problem needs "the most recent thing not finished yet": matching brackets, evaluating expressions, the next greater element, undo, or turning recursion into a loop.
+### Under the hood
 
-```cpp good run
+**Why must they meet?** Once both are inside the cycle, the fast pointer chases the slow one. With each step the distance between them shrinks by exactly **one** node. Shrinking one node at a time, it cannot jump over the other, so sooner or later the distance is 0.
+
+The alternative is to store every visited node in a `set`. That is easier to come up with but takes O(n) memory, while this takes O(1).
+
+### Common mistakes
+
+**An incomplete check.** You need both `fast` and `fast->next`, in that order. If one is missing, you read through a null pointer, depending on whether the length is even or odd.
+
+**Forgetting the even case.** With 4 nodes, `middle` above returns the **third** node. If you need the second one (for example to split the list for merge sort), let `fast` start one node ahead.
+
+## 4. Stack
+
+### What it is
+
+A **stack** is like a pile of plates: you put things on top and can only take the top one. **Last** in is **first** out, LIFO for short. A **queue** is the opposite, like people standing in line.
+
+```diagram stack-queue
+1. Push 1, 2, 3 in that order.
+2. Take one out: the stack returns 3, the newest. The queue returns 1, which has waited longest.
+3. Add 4: in the stack it lies on top, in the queue it stands at the end of the line.
+```
+
+### How to use it
+
+Evaluate an expression in postfix notation, like `3 4 2 * +` (which means `3 + 4 * 2`). A number goes onto the stack. An operator takes the two **most recent** numbers and computes with them:
+
+```cpp run
+#include <iostream>
+#include <stack>
+#include <string>
+#include <vector>
+
+int eval(const std::vector<std::string>& tokens) {
+    std::stack<int> st;
+    for (const std::string& t : tokens) {
+        if (t == "+" || t == "*") {
+            int b = st.top(); st.pop();  // the later number comes out first
+            int a = st.top(); st.pop();
+            st.push(t == "+" ? a + b : a * b);
+        } else {
+            st.push(std::stoi(t));
+        }
+    }
+    return st.top();
+}
+
+int main() { std::cout << eval({"3", "4", "2", "*", "+"}) << "\n"; }
+```
+```output
+11
+```
+
+What the stack looks like: `3`, then `3 4`, then `3 4 2`. At `*`, 2 and 4 come out and 8 goes in: `3 8`. After `+` only `11` is left.
+
+### Under the hood
+
+`std::stack` is not a real container but an *adapter*: it wraps a `std::deque` and exposes just a few operations. `push`, `pop` and `top` are all O(1). Nested function calls form a stack too, so every recursion can be rewritten as a loop with a stack you manage yourself.
+
+### When to use it
+
+When the problem needs **"the most recent thing not finished yet"**: matching brackets, undo, the Back button of a browser, evaluating expressions.
+
+A more advanced pattern that comes up often is the **monotonic stack**. The task: for each number, find the nearest larger number to its right. Think of the stack as people *waiting for an answer*:
+
+```cpp run
 #include <iostream>
 #include <stack>
 #include <vector>
 
-// For each element: next greater value to the right
 std::vector<int> nextGreater(const std::vector<int>& a) {
     std::vector<int> out(a.size(), -1);
-    std::stack<int> waiting;                    // indexes still waiting
+    std::stack<int> waiting;  // indexes that still have no answer
     for (int i = 0; i < static_cast<int>(a.size()); ++i) {
         while (!waiting.empty() && a[waiting.top()] < a[i]) {
-            out[waiting.top()] = a[i];
+            out[waiting.top()] = a[i];          // a[i] is the answer for this one
             waiting.pop();
         }
         waiting.push(i);
@@ -120,27 +353,199 @@ int main() {
 5 5 -1 4 -1 
 ```
 
-Each index enters and leaves the stack exactly once, so it is O(n) despite the inner `while`. This pattern is called a **monotonic stack**.
+When 5 arrives, it answers both 1 and 2, which were waiting. Every index enters and leaves the stack exactly once, so the total is O(n) in spite of the inner `while`.
 
-## 3. Comparison
+### Common mistakes
+
+**Calling `top()` or `pop()` on an empty stack.** There is no exception, just UB. Always check `empty()` first.
+
+**Writing `int x = st.pop();`** This does not compile, because `pop()` returns `void`. Use `top()` to get the value and then `pop()`.
+
+## 5. Queue
+
+### What it is
+
+A **queue**: **first** in is **first** out, FIFO for short. It is used when things must be handled fairly in order of arrival: print jobs, work passed between threads, visiting a tree level by level.
+
+### How to use it
+
+`std::queue` has `push`, `front` and `pop`. A common question is *how to build a queue from two stacks*. It is worth learning because it shows how reversing twice restores the order:
+
+```cpp run
+#include <iostream>
+#include <stack>
+
+class TwoStackQueue {
+    std::stack<int> in_, out_;
+public:
+    void push(int x) { in_.push(x); }
+    int pop() {                                 // only call it when not empty
+        if (out_.empty())
+            while (!in_.empty()) {              // pour over: the order reverses
+                out_.push(in_.top());
+                in_.pop();
+            }
+        int x = out_.top();
+        out_.pop();
+        return x;
+    }
+};
+
+int main() {
+    TwoStackQueue q;
+    q.push(1); q.push(2); q.push(3);
+    std::cout << q.pop();
+    q.push(4);
+    std::cout << q.pop() << q.pop() << q.pop() << "\n";
+}
+```
+```output
+1234
+```
+
+Now and then a `pop` has to pour over a whole stack, but each element is only poured **once** in its life. So it is [amortized](#/en/l/big-o) O(1).
+
+### When to use it
+
+| What to take out | Use |
+|---|---|
+| the newest | `std::stack` |
+| the oldest | `std::queue` |
+| from both ends | `std::deque` |
+| the largest (or smallest) | `std::priority_queue`, see [heaps](#/en/l/trees-graphs) |
+
+### Common mistakes
+
+**Using a `vector` as a queue.** `v.erase(v.begin())` has to shift all remaining elements, O(n) each time. Use `std::queue`, `std::deque` or a ring buffer.
+
+## 6. Ring buffer
+
+### What it is
+
+A **ring buffer** is a queue inside an array of **fixed size**. There is a read index and a write index. When an index reaches the end of the array, it goes back to the start, like the hand of a clock.
+
+```diagram ring-buffer
+1. Write A, B, C. The write index stands at the cell to be written next.
+2. Read A and B: only the read index moves. No element has to be shifted.
+3. D, E and F fill the rest of the array. The write index goes back to cell 0, where A has already been read, and writes G there.
+```
+
+### How to use it
+
+```cpp run
+#include <array>
+#include <cstddef>
+#include <iostream>
+
+template <typename T, std::size_t N>
+class Ring {
+    std::array<T, N> a_{};
+    std::size_t read_ = 0, size_ = 0;
+public:
+    bool push(const T& x) {
+        if (size_ == N) return false;           // full
+        a_[(read_ + size_) % N] = x;  // past the end, wrap around to the front
+        ++size_;
+        return true;
+    }
+    bool pop(T& out) {
+        if (size_ == 0) return false;           // empty
+        out = a_[read_];
+        read_ = (read_ + 1) % N;
+        --size_;
+        return true;
+    }
+};
+
+int main() {
+    Ring<char, 4> r;
+    for (char c : {'A', 'B', 'C', 'D', 'E'}) std::cout << r.push(c);
+    std::cout << "\n";
+
+    char c = 0;
+    r.pop(c); std::cout << c;
+    r.pop(c); std::cout << c;
+    r.push('F');  // goes into cell 0, which A has just left
+    while (r.pop(c)) std::cout << c;
+    std::cout << "\n";
+}
+```
+```output
+11110
+ABCDF
+```
+
+E does not get in because the buffer is full, so `push` returns `false`. The `% N` is the whole secret behind the word "ring".
+
+### Under the hood
+
+No memory is allocated while it runs, the data is contiguous, and every operation takes the same time. If `N` is a power of 2, `% N` can be replaced by `& (N - 1)`, which is faster than a division.
+
+### When to use it
+
+Audio, network packets, logs, and passing data between two threads. With exactly **one** writing and **one** reading thread no mutex is needed, just two [atomic](#/en/l/atomics-memory-order) variables.
+
+### Common mistakes
+
+**Not being able to tell full from empty.** If you only keep a read and a write index, they are equal both when the buffer is full and when it is empty. Either keep the number of elements as above, or always leave one cell free as in the picture.
+
+## 7. Putting it together
 
 | | Array / `vector` | Linked list |
 |---|---|---|
-| Access the i-th element | O(1) | O(n) |
+| Access element i | O(1) | O(n) |
 | Insert at the front | O(n) | O(1) |
-| Insert, erase given the position | O(n) | O(1) |
-| Extra memory | spare capacity | one or two pointers per node, plus allocation overhead |
+| Insert or erase at a known position | O(n) | O(1) |
+| Extra memory | unused capacity | one or two pointers per node, plus the allocation overhead |
 | Cache | very good | poor |
-| Element addresses | may change | never change |
+| Address of an element | may change | never changes |
 
-| | `stack` | `queue` | `priority_queue` |
-|---|---|---|---|
-| Removes | the newest | the oldest | the largest |
-| Add, remove | O(1) | O(1) | O(log n) |
-| Wraps | `deque` | `deque` | a `vector` as a heap |
-| Used for | brackets, DFS, undo | BFS, buffers | top k, Dijkstra, scheduling |
+**Two structures that complement each other: the LRU cache.** A cache with limited room drops whatever has *not been used for the longest time*. A hash table finds things fast but has no order. A doubly linked list keeps the order but is slow to search. Combined, the hash table holds **pointers to the nodes**, so finding is O(1), and unlinking that node and moving it to the front is O(1) as well. It is one of the build tasks in the coding practice.
 
-## 4. Interview questions
+**Combining lists, a dummy node and a heap.** Merge `k` sorted lists into one. At any time you only need to know the **first** node of each list and take the smallest:
+
+```cpp run
+#include <iostream>
+#include <queue>
+#include <vector>
+
+struct Node { int val; Node* next; };
+
+Node* mergeAll(const std::vector<Node*>& lists) {
+    // the top is the smallest node
+    auto larger = [](const Node* a, const Node* b) { return a->val > b->val; };
+    std::priority_queue<Node*, std::vector<Node*>, decltype(larger)> heads(larger);
+    for (Node* p : lists)
+        if (p) heads.push(p);
+
+    Node dummy{0, nullptr};
+    Node* tail = &dummy;
+    while (!heads.empty()) {
+        Node* p = heads.top();
+        heads.pop();
+        if (p->next) heads.push(p->next);       // the next node takes its place
+        tail->next = p;                         // append to the result
+        tail = p;
+    }
+    tail->next = nullptr;
+    return dummy.next;
+}
+
+int main() {
+    Node a3{7, nullptr}, a2{4, &a3}, a1{1, &a2};
+    Node b2{5, nullptr}, b1{2, &b2};
+    Node c1{3, nullptr};
+    for (Node* p = mergeAll({&a1, &b1, &c1}); p; p = p->next) std::cout << p->val << " ";
+    std::cout << "\n";
+}
+```
+```output
+1 2 3 4 5 7 
+```
+
+The heap holds at most `k` nodes, so taking one out is O(log k). For `N` nodes in total that makes O(N log k) time and O(k) memory. The last step of an *external merge sort* (sorting data that is larger than RAM) does exactly this.
+
+## 8. Interview questions
 
 ### [ls-array-list] [fresher] Compare an array and a linked list.
 @short
@@ -253,7 +658,7 @@ The naive way merges the lists into the result one at a time: O(N · k), because
 - O(N log k)
 - or merge in pairs
 
-## 5. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 

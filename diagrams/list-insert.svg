@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 236">
+<g class="heap"><rect class="box" x="24" y="50" width="72" height="40"/><text x="60" y="75" class="m mid">10</text></g>
+<g data-to="3"><g class="heap"><rect class="box" x="168" y="50" width="72" height="40"/><text x="204" y="75" class="m mid">20</text></g><g class="heap"><rect class="box" x="300" y="50" width="72" height="40"/><text x="336" y="75" class="m mid">30</text></g><g class="heap"><path class="arr" d="M242 70L287.0 70.0"/><path class="tip" d="M298 70L287.0 75.0L287.0 65.0z"/></g></g><g data-from="4" data-to="4"><g class="red"><rect class="box dash" x="168" y="50" width="72" height="40"/><text x="204" y="75" class="m mid">20</text></g><g class="red"><rect class="box dash" x="300" y="50" width="72" height="40"/><text x="336" y="75" class="m mid">30</text></g><g class="red"><path class="arr dash" d="M242 70L287.0 70.0"/><path class="tip" d="M298 70L287.0 75.0L287.0 65.0z"/></g></g>
+<g class="stack"><text x="60" y="40" class="tc b mid">prev</text></g>
+<g data-to="2"><g class="heap"><path class="arr" d="M98 70L155.0 70.0"/><path class="tip" d="M166 70L155.0 75.0L155.0 65.0z"/></g></g>
+<g class="algo"><rect class="box hot" x="96" y="140" width="72" height="40"/><text x="132" y="165" class="m mid">15</text></g>
+<g data-from="2" data-to="3"><g class="algo"><path class="arr" d="M150 138L179.0 102.5"/><path class="tip" d="M186 94L182.9 105.7L175.2 99.3z"/></g></g>
+<g data-from="3"><g class="algo"><path class="arr" d="M74 94L104.8 129.7"/><path class="tip" d="M112 138L101.0 132.9L108.6 126.4z"/></g></g>
+<g data-from="4" data-to="4"><g class="red"><path class="arr" d="M170 160L210 160L210 196L132 196L132 195"/><path class="tip" d="M132 184L137.0 195.0L127.0 195.0z"/></g></g>
+<g data-to="1"><text x="14" y="224" class="d" data-en="create the new node, not linked yet">tạo nút mới, chưa nối</text></g><g data-from="2" data-to="2"><text x="14" y="224" class="d" data-en="first: new_node-&gt;next = prev-&gt;next">trước tiên: nut_moi-&gt;next = prev-&gt;next</text></g><g data-from="3" data-to="3"><text x="14" y="224" class="d" data-en="then: prev-&gt;next = new_node">sau đó: prev-&gt;next = nut_moi</text></g><g data-from="4"><text x="14" y="224" class="d" data-en="in the other order: 20 and 30 are lost">làm ngược: 20 và 30 mất dấu</text></g>
+</svg>

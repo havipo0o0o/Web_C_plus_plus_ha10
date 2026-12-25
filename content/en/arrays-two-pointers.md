@@ -1,13 +1,211 @@
 # Arrays, two pointers, sliding window
-@hook Most array and string questions have an obvious O(n²) answer and an O(n) one built on a few familiar patterns. This lesson helps you recognize which pattern applies.
+@hook Most array and string questions in interviews have an obvious O(n²) solution and an O(n) solution that uses one of a few well-known patterns. This lesson helps you see which one.
 
-## 1. Definition and how it works
+## Overview
 
-- **Two pointers**: two indexes moving over one sequence, where each step rules out a part that cannot contain the answer.
-- **Sliding window**: two indexes `l` and `r` enclose a contiguous range. `r` extends it, and `l` shrinks it when the range breaks the condition.
-- **Prefix sum**: precompute the sums from the start, so the sum of any range is one subtraction.
+The task: "find two numbers in the array whose sum is 11". The way everybody thinks of first is to try every pair: two loops, O(n²). With 100,000 numbers that makes 5 billion pairs and takes many seconds.
 
-"Pointer" here just means an index, not a C++ pointer.
+The point is that trying most of these pairs is **a waste of time**. All patterns in this lesson rest on one idea: find a reason to *skip possibilities in bulk* while being certain that no answer is missed.
+
+There are four patterns, and they solve most of the array and string questions in interviews:
+
+```map
+Two pointers from both ends :: Sorted array, find a pair. Or compare front and back.
+A read and a write pointer :: Change an array in place without a second one.
+Sliding window :: Find the longest or shortest contiguous stretch.
+Prefix sums :: The sum of any stretch is a single subtraction.
+```
+
+The word "pointer" here just means an **index** (a position in the array), not a C++ pointer.
+
+## 1. Two pointers from both ends
+
+### What it is
+
+Put one index at the front and one at the back and let them move towards each other. Every step rules out **one element** that cannot be part of the answer.
+
+```diagram two-pointers
+1. The array is sorted. Smallest plus largest is 12, too much. 11 would be too much with anybody, so drop it.
+2. 1 plus 8 is 9, too little. 1 was paired with the largest number left and it is still too little, so drop it.
+3. 3 plus 8 is 11. Found after three steps.
+```
+
+### How to use it
+
+Print every step to see the two indexes move:
+
+```cpp run
+#include <iostream>
+#include <vector>
+
+bool hasPair(const std::vector<int>& a, int t) {     // a is sorted ascending
+    int l = 0, r = static_cast<int>(a.size()) - 1;
+    while (l < r) {
+        int s = a[l] + a[r];
+        std::cout << a[l] << "+" << a[r] << "=" << s << " ";
+        if (s == t) return true;
+        if (s < t) ++l;  // too little: drop the smallest
+        else --r;                                    // too much: drop the largest
+    }
+    return false;
+}
+
+int main() {
+    std::cout << (hasPair({1, 3, 4, 8, 11}, 11) ? "yes" : "no") << "\n";
+    std::cout << (hasPair({1, 3, 4, 8}, 100) ? "yes" : "no") << "\n";
+}
+```
+```output
+1+11=12 1+8=9 3+8=11 yes
+1+8=9 3+8=11 4+8=12 no
+```
+
+In each round either `l` goes up or `r` goes down, so there are at most `n` rounds: O(n) time and O(1) memory.
+
+### Under the hood
+
+**Why is nothing missed?** Interviewers love this question. The argument: when `a[l] + a[r] < t`, `a[r]` is the **largest** number left. If `a[l]` is too little even with the largest one, it is too little with anybody. So `a[l]` cannot belong to any answer and it is safe to drop it. The other case works the same way in reverse.
+
+**Why does the CPU like it too?** Both indexes walk sequentially through contiguous memory, so the [cache](#/en/l/cpu-cache) can load the data ahead of time.
+
+### When to use it
+
+- A **sorted** array and a pair or a triple to find. For triples with sum 0, fix one number and use two pointers for the rest, O(n²).
+- Comparing front and back: palindromes, strings that read the same in both directions.
+- Swapping front and back: reversing an array in place.
+
+Reversing also gives a neat trick: **rotating** an array to the right by `k` positions takes just three reversals and no extra array.
+
+```cpp run
+#include <algorithm>
+#include <cctype>
+#include <iostream>
+#include <string_view>
+#include <vector>
+
+bool isPalindrome(std::string_view s) {  // only looks at letters and digits
+    auto ch = [&](int i) { return static_cast<unsigned char>(s[i]); };
+    int l = 0, r = static_cast<int>(s.size()) - 1;
+    while (l < r) {
+        if (!std::isalnum(ch(l))) ++l;
+        else if (!std::isalnum(ch(r))) --r;
+        else if (std::tolower(ch(l++)) != std::tolower(ch(r--))) return false;
+    }
+    return true;
+}
+
+int main() {
+    std::cout << isPalindrome("Was it a car or a cat I saw?") << isPalindrome("hello") << "\n";
+
+    std::vector<int> v{1, 2, 3, 4, 5};
+    int k = 2;
+    std::reverse(v.begin(), v.end());                // 5 4 3 2 1
+    std::reverse(v.begin(), v.begin() + k);          // 4 5 | 3 2 1
+    std::reverse(v.begin() + k, v.end());            // 4 5 | 1 2 3
+    for (int x : v) std::cout << x << " ";
+    std::cout << "\n";
+}
+```
+```output
+10
+4 5 1 2 3 
+```
+
+### Common mistakes
+
+**The array is not sorted.** The argument for dropping `a[l]` rests entirely on the order. If the array is not sorted, sort it first (O(n log n), and the original positions are lost) or use a hash table.
+
+**`size() - 1` with an empty array.** `size()` is **unsigned**, so 0 minus 1 is not -1. It wraps around to a huge number:
+
+```cpp bad run
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v;
+    std::cout << (v.size() - 1 > 1000) << "\n";
+}
+```
+```output
+1
+```
+
+That is why `for (int i = 0; i < v.size() - 1; ++i)` reads out of bounds for an empty array. Convert to `int` first as in `hasPair`, use C++20's `std::ssize(v)`, or write `i + 1 < v.size()`.
+
+**Overflow when adding.** `a[l] + a[r]` can exceed `int`, and signed overflow is UB. Use `long long`.
+
+## 2. A read and a write pointer
+
+### What it is
+
+Both indexes go from left to right, but at different speeds:
+
+- The **reader** looks at every element.
+- The **writer** stands where the next element to keep will go. Everything to its left is finished.
+
+For example "move all zeros to the end and keep the order of the other numbers":
+
+```diagram read-write
+1. The reader meets a 0 and skips it. The writer stays at the first cell.
+2. It meets 5: copy it to the writer's cell, then both move on.
+3. The same for 7 and then 9. To the left of the writer, everything is always finished.
+4. The whole array has been read. The cells from the writer on are filled with 0.
+```
+
+### How to use it
+
+```cpp run
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+void zerosToEnd(std::vector<int>& a) {
+    std::size_t w = 0;                               // the next place to write
+    for (std::size_t r = 0; r < a.size(); ++r)
+        if (a[r] != 0) a[w++] = a[r];
+    std::fill(a.begin() + w, a.end(), 0);            // fill the tail
+}
+
+int main() {
+    std::vector<int> v{0, 5, 0, 7, 9, 0};
+    zerosToEnd(v);
+    for (int x : v) std::cout << x << " ";
+    std::cout << "\n";
+}
+```
+```output
+5 7 9 0 0 0 
+```
+
+The writer never overtakes the reader, so nothing is overwritten before it has been read.
+
+### When to use it
+
+When the task says "in place" or "O(1) memory": filtering elements, removing duplicates from a sorted array, compressing a string. `std::remove` and `std::unique` in the STL work exactly like this.
+
+**Extended to three regions.** An array contains only 0, 1 and 2, and you should sort it in one pass. Use three indexes `low`, `mid` and `high`, and always keep this true:
+
+| Range | What it contains |
+|---|---|
+| `[0, low)` | only 0s |
+| `[low, mid)` | only 1s |
+| `[mid, high)` | not looked at yet |
+| `[high, n)` | only 2s |
+
+Each step looks at `a[mid]`: swap a 0 into the first region, swap a 2 into the last region, and for a 1 just move on. The "not looked at yet" region shrinks until it is gone. Try writing it yourself in the coding practice at the end of this page.
+
+### Common mistakes
+
+**Forgetting the tail.** After the loop, the cells behind the writer still hold old values. Fill them, or cut them off with `resize`.
+
+**In the three-region problem, swapping with the last region and then advancing `mid`.** The element that was swapped in has **not been looked at yet**, so `mid` must stay where it is.
+
+## 3. Sliding window
+
+### What it is
+
+A **window** is a contiguous stretch from `l` to `r`. Instead of computing every stretch from scratch, slide it: add an element on the right, drop elements on the left, and update only what has changed.
 
 ```diagram sliding-window
 1. Find the longest stretch with no repeated letter. `r` moves right and the window grows.
@@ -16,113 +214,210 @@
 4. Continue to the end. Each index moves at most n steps, so the total is O(n).
 ```
 
-### Under the hood: why these patterns are fast
+### How to use it
 
-There are two reasons. In terms of the algorithm, the number of steps drops from n² to n because neither index ever goes back. In terms of the CPU, the data is read **sequentially**, which makes the most of cache lines and prefetching.
+**Type 1: fixed length.** The easiest one. For the largest sum over `k` days in a row, each step adds the new day and subtracts the day that has just left the window.
 
-### Why two pointers from both ends are correct
+**Type 2: variable length.** `r` always moves on, while `l` only moves when the condition is broken. This frame with three steps works for a great many problems:
 
-The array is sorted and you want two numbers that add up to `t`. If `a[l] + a[r] < t`, then `a[l]` plus **any** remaining element is less than `t`, because `a[r]` is the largest. So you can drop `a[l]` for good without losing an answer. Interviewers very often ask for this argument.
-
-```cpp good run
-#include <iostream>
-#include <vector>
-
-bool hasPair(const std::vector<int>& a, int t) {   // a is sorted ascending
-    int l = 0, r = static_cast<int>(a.size()) - 1;
-    while (l < r) {
-        int s = a[l] + a[r];
-        if (s == t) return true;
-        if (s < t) ++l;
-        else --r;
-    }
-    return false;
-}
-
-int main() { std::cout << hasPair({1, 3, 4, 8, 11}, 12) << hasPair({1, 3, 4, 8}, 100) << "\n"; }
-```
-```output
-10
-```
-
-## 2. Usage and pitfalls
-
-Quick recognition:
-
-| Sign in the problem | Pattern to try |
-|---|---|
-| sorted array, find a pair or a triple | two pointers from both ends |
-| "longest/shortest contiguous subarray such that..." | sliding window |
-| "range sum", many queries, or negative numbers | prefix sums, possibly with a hash table |
-| modify in place, O(1) memory | a read pointer and a write pointer |
-| count occurrences, find duplicates | a hash table, or a 256-slot counting array for characters |
-
-The sliding window template:
-
-```cpp good run
+```cpp run
 #include <algorithm>
 #include <iostream>
 #include <string>
+#include <vector>
 
-// Longest stretch with at most k 'x'
-int longest(const std::string& s, int k) {
-    int best = 0, bad = 0;
-    for (int l = 0, r = 0; r < static_cast<int>(s.size()); ++r) {
-        if (s[r] == 'x') ++bad;              // 1. take in s[r]
-        while (bad > k)                      // 2. shrink until valid
-            if (s[l++] == 'x') --bad;
-        best = std::max(best, r - l + 1);    // 3. record
+int bestSumOf(const std::vector<int>& a, int k) {    // k days in a row
+    int sum = 0, best = 0;
+    for (int r = 0; r < static_cast<int>(a.size()); ++r) {
+        sum += a[r];
+        if (r >= k) sum -= a[r - k];                 // drop the oldest day
+        if (r >= k - 1) best = std::max(best, sum);
     }
     return best;
 }
 
-int main() { std::cout << longest("aaxaxaaa", 1) << "\n"; }
+// longest stretch with at most k letters x
+int longest(const std::string& s, int k) {
+    int best = 0, bad = 0;
+    for (int l = 0, r = 0; r < static_cast<int>(s.size()); ++r) {
+        if (s[r] == 'x') ++bad;                      // 1. add s[r]
+        while (bad > k)  // 2. shrink until it is valid
+            if (s[l++] == 'x') --bad;
+        best = std::max(best, r - l + 1);            // 3. record
+    }
+    return best;
+}
+
+int main() {
+    std::cout << bestSumOf({2, 1, 5, 1, 3, 2}, 3) << "\n";     // 5 + 1 + 3
+    std::cout << longest("aaxaxaaa", 1) << "\n";
+}
 ```
 ```output
+9
 5
 ```
 
-### Mistake 1: `size()` is unsigned
+### Under the hood
+
+There is a `while` inside a `for`, so why is it still O(n)? Count by **index** instead of by loop: `r` goes up exactly `n` times. `l` also only goes up and never back, so at most `n` times **over the whole function**. That makes no more than `2n` steps.
+
+### When to use it
+
+The task contains a phrase like "the longest (or shortest) **contiguous** stretch such that...". And the condition must be **monotonic**: if a long stretch is valid, every shorter stretch inside it is valid too (or the other way round).
+
+### Common mistakes
+
+**Recording the answer in the wrong place.** For the **longest** stretch, record after shrinking has made it valid. For the **shortest**, record *while* shrinking, as long as it is still valid:
 
 ```cpp run
 #include <iostream>
 #include <vector>
 
-int main() {
-    std::vector<int> v;
-    std::cout << (v.size() - 1 > 1000) << "\n";    // 0 - 1 wraps around
+// shortest stretch with sum >= t, all numbers > 0
+int shortest(const std::vector<int>& a, int t) {
+    int best = 0, sum = 0, l = 0;
+    for (int r = 0; r < static_cast<int>(a.size()); ++r) {
+        sum += a[r];
+        while (sum >= t) {  // still enough: record, then try shorter
+            if (best == 0 || r - l + 1 < best) best = r - l + 1;
+            sum -= a[l++];
+        }
+    }
+    return best;
 }
+
+int main() { std::cout << shortest({2, 3, 1, 2, 4, 3}, 7) << "\n"; }      // 4 + 3
 ```
 ```output
-1
+2
 ```
 
-`for (int i = 0; i < v.size() - 1; ++i)` reads out of bounds when the vector is empty. Convert to `int` first (`static_cast<int>(v.size())`, or C++20's `std::ssize(v)`), or write `i + 1 < v.size()`.
+**Using it with negative numbers.** `shortest` above relies on the sum never going down when an element is added. With negative numbers that is false, and the window misses answers. Use prefix sums instead.
 
-### Mistake 2: overflow when adding
+## 4. Prefix sums
 
-`a[l] + a[r]`, or the sum of the whole array, can exceed an `int`. Signed overflow is UB. Use `long long`.
+### What it is
 
-### Mistake 3: a sliding window with negative numbers
+The **prefix sums** are an array `p` in which `p[i]` is the sum of the first `i` numbers. Once you have it, the sum of **any** stretch is a single subtraction.
 
-Finding a range with sum ≥ t by sliding a window works only when every number is **non-negative**, because then extending never lowers the sum. With negative numbers, switch to prefix sums.
+```diagram prefix-sum
+1. One pass: each cell of `p` is the previous cell plus one number from `a`. `p` has one cell more than `a`, and `p[0] = 0`.
+2. The sum from `a[1]` to `a[3]` is "the sum of the first 4" minus "the sum of the first 1".
+```
 
-### Mistake 4: forgetting the edge cases
+It is like the kilometre stones along a highway: to find the distance between two towns you subtract their numbers and do not measure the road again.
 
-Always run these in your head: an empty array, one element, all elements equal, and an answer at the very start or end.
+### How to use it
 
-## 3. Comparison
+Preparing takes O(n) once, and after that every question "what is the sum from `l` to `r`" takes O(1).
+
+A stronger pattern combines it with a hash table. The task: *count the stretches whose sum is exactly k*, with negative numbers in the array. A stretch has sum `k` when `p[j] - p[i] = k`, that is `p[i] = p[j] - k`. So make one pass and ask at each position: how many times have we seen the sum `s - k` before?
+
+```cpp run
+#include <iostream>
+#include <unordered_map>
+#include <vector>
+
+int countWithSum(const std::vector<int>& a, int k) {
+    std::unordered_map<long, int> seen{{0, 1}};  // the sum of the first 0 numbers
+    long s = 0;
+    int count = 0;
+    for (int x : a) {
+        s += x;                                      // the prefix sum up to here
+        if (auto it = seen.find(s - k); it != seen.end()) count += it->second;
+        ++seen[s];
+    }
+    return count;
+}
+
+int main() { std::cout << countWithSum({3, 4, -7, 1, 3, 3, 1, -4}, 7) << "\n"; }
+```
+```output
+4
+```
+
+The four stretches are `3 4`, `3 4 -7 1 3 3`, `1 3 3` and `3 3 1`. Trying every stretch is O(n²), this way is O(n).
+
+### When to use it
+
+- Many questions about sums of stretches in an array that **does not change**.
+- Problems about sums of stretches with negative numbers.
+
+If the array keeps changing between the questions, every change means recomputing `p` in O(n). In that case use a *Fenwick tree* or a *segment tree*, where both changing and asking take O(log n).
+
+### Common mistakes
+
+**Off by one.** `p` has `n + 1` cells, and the sum from `l` to `r` (both included) is `p[r + 1] - p[l]`. Thanks to `p[0] = 0` you need no special case for stretches that start at the beginning.
+
+**Forgetting `{0, 1}` in the hash table.** Without it you miss every stretch that starts at the first element.
+
+**Overflow.** The sum of many `int`s easily exceeds `int`. Declare `p` as `long long`.
+
+## 5. Putting it together
+
+| The task says | Pattern to try |
+|---|---|
+| sorted array, find a pair or a triple | two pointers from both ends |
+| in place, O(1) memory | read and write pointer |
+| longest or shortest **contiguous** stretch | sliding window |
+| sums of stretches, many queries, or negative numbers | prefix sums, with a hash table |
+| duplicates, counting, unsorted array | hash table |
 
 | | Two pointers | Sliding window | Prefix sums | Hash table |
 |---|---|---|---|---|
-| Time | O(n), plus O(n log n) if you must sort | O(n) | O(n) setup, O(1) per query | O(n) average |
-| Extra memory | O(1) | O(1) or by alphabet size | O(n) | O(n) |
-| Requires | order or monotonicity | a contiguous range, monotonicity | an operation with an inverse | hashable keys |
-| Keeps original indexes | lost if you must sort | yes | yes | yes |
+| Time | O(n), plus O(n log n) if you must sort | O(n) | O(n) to prepare, O(1) per query | O(n) on average |
+| Extra memory | O(1) | O(1) or the number of distinct characters | O(n) | O(n) |
+| Needs | a sorted array | a contiguous stretch, monotonic | an operation you can undo (add, then subtract) | a key that can be hashed |
 
-**How to choose:** ask "is it a contiguous range?" first. If so, a window or prefix sums. If not, sort and use two pointers, or use a hash table.
+**Combining two patterns.** Find the **shortest** stretch with a sum of at least `k` in an array **with negative numbers**. A sliding window alone is wrong, prefix sums alone are O(n²). Together, with a `deque` added, they give O(n):
 
-## 4. Interview questions
+```cpp run
+#include <deque>
+#include <iostream>
+#include <vector>
+
+int shortestAny(const std::vector<int>& a, long k) {
+    std::vector<long> p(a.size() + 1);
+    for (std::size_t i = 0; i < a.size(); ++i) p[i + 1] = p[i] + a[i];
+
+    int best = -1;
+    std::deque<int> start;  // starting points still worth trying
+    for (int j = 0; j < static_cast<int>(p.size()); ++j) {
+        while (!start.empty() && p[j] - p[start.front()] >= k) {
+            int len = j - start.front();
+            if (best == -1 || len < best) best = len;
+            start.pop_front();                       // A
+        }
+        while (!start.empty() && p[start.back()] >= p[j]) start.pop_back();  // B
+        start.push_back(j);
+    }
+    return best;
+}
+
+// 32 + 40 + 95
+int main() { std::cout << shortestAny({84, -37, 32, 40, 95}, 167) << "\n"; }
+```
+```output
+3
+```
+
+The two places where elements are dropped are the heart of the solution, and the part you must be able to explain:
+
+- **A**: this starting point already reaches `k` at `j`. Going on would only make the stretch longer, so it is no longer needed.
+- **B**: `j` is closer and also has a smaller prefix sum. Choosing `j` is always better than the older starting point, so drop the older one.
+
+Every position enters and leaves the `deque` once, so the total is O(n).
+
+**When you meet an unfamiliar problem in an interview,** go through these steps:
+
+1. Ask about the task: how long is the array, are there negative numbers, are there duplicates, is it sorted, may it be changed?
+2. State the naive solution and its complexity. It is a starting point and nothing to be ashamed of.
+3. Find the place where work is repeated, then go through the table of hints above.
+4. Work through a small example by hand **before** writing code.
+5. When you are done, test an empty array, a single element, all elements equal, and an answer at the very beginning or end.
+
+## 6. Interview questions
 
 ### [tp-what] [fresher] What is the two-pointer technique? Give an example.
 @short
@@ -250,7 +545,7 @@ Each clarifying question should lead to a decision: "sorted" suggests two pointe
 - naive solution first, then improve
 - trace an example, check edge cases
 
-## 5. Before you walk into the interview
+## 7. Before you walk into the interview
 
 **Five things to remember**
 

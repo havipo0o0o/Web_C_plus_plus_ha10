@@ -1,12 +1,101 @@
 # Trees and graphs
-@hook Folders, the DOM, maps and library dependencies are all trees or graphs. Master DFS and BFS and you can answer most questions about them.
+@hook Folders, the DOM, maps and library dependencies are all trees or graphs. With a firm grasp of DFS and BFS you can solve most of the questions about them.
 
-## 1. Definition and how it works
+## Overview
 
-- **Tree**: nodes linked by parent-child relations, with no cycles. A **binary tree** has at most two children per node.
-- **Binary search tree (BST)**: every key in the left subtree is smaller than the node, and every key in the right subtree is larger.
-- **Graph**: a set of vertices and edges, directed or undirected, possibly with weights and cycles.
-- **Height** h: from the root to the farthest leaf. A balanced tree has h ≈ log n; a skewed one has h = n.
+Arrays and lists put data in a row. Many things in life are not in a row: folders contain folders, a company has managers and staff, cities are connected by roads.
+
+- A **tree** is a parent and child relation. There is exactly **one** way from the root to each node, and there are no cycles.
+- A **graph** is freer: anybody can be connected to anybody, and you may go round in circles.
+
+Most questions come down to one job: **visit every node, missing none and repeating none**. There are exactly two basic ways to walk, and the rest of the lesson applies them.
+
+```map
+Binary trees :: Every node has at most two children.
+Depth-first search (DFS) :: Finish one branch before turning back.
+Breadth-first search (BFS) :: Near nodes first, far nodes later.
+Binary search trees :: Smaller on the left, larger on the right.
+Heaps :: The largest element is always at hand.
+Graphs :: Vertices, edges, and going round in circles.
+Shortest paths :: BFS if all edges are equal, Dijkstra if they have weights.
+```
+
+## 1. Binary trees
+
+### What it is
+
+A tree in which each node has at most two children, called left and right. A few words to know: the **root** is the node at the top, a **leaf** is a node without children, and the **height** is the number of levels from the root to the farthest leaf.
+
+The key point: the left child of a node is itself the root of a **smaller tree**. A tree is defined in terms of itself, and so code for trees is almost always recursive.
+
+### How to use it
+
+Every recursive function on a tree only has to answer two questions:
+
+1. What do I return for an **empty** tree?
+2. Assuming I already have the results of both subtrees, how do I **combine** them?
+
+```cpp run
+#include <algorithm>
+#include <climits>
+#include <iostream>
+
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+
+int count(const Node* n)   { return n ? 1 + count(n->left) + count(n->right) : 0; }
+int height(const Node* n)  { return n ? 1 + std::max(height(n->left), height(n->right)) : 0; }
+int largest(const Node* n) {
+    return n ? std::max({n->val, largest(n->left), largest(n->right)}) : INT_MIN;
+}
+
+int main() {
+    // 1 is the root, 2 and 3 are its children
+    Node d{4}, e{5}, b{2, &d, &e}, c{3}, a{1, &b, &c};
+    std::cout << count(&a) << " " << height(&a) << " " << largest(&a) << "\n";
+}
+```
+```output
+5 3 5
+```
+
+Read `height`: an empty tree has height 0. Otherwise take the taller subtree and add 1 for this node. Do not try to follow every call in your head. *Trust* that both child calls return the right result and check how they are combined.
+
+### Under the hood
+
+The height decides everything. A **balanced** tree with a million nodes is only about 20 levels high. A **lopsided** one (every node has just one child) is a million levels high, and recursion on it overflows the stack, because each level is a [stack frame](#/en/l/stack-frame).
+
+### Common mistakes
+
+**Computing the height again and again.** Checking whether a tree is balanced (both sides differ by at most 1) by calling `height` at every node is O(n²) for a lopsided tree. Do both jobs in one walk:
+
+```cpp good run
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
+
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+
+int check(const Node* n) {  // the height, or -1 if some part is uneven
+    if (!n) return 0;
+    int l = check(n->left), r = check(n->right);
+    if (l < 0 || r < 0 || std::abs(l - r) > 1) return -1;
+    return 1 + std::max(l, r);
+}
+
+int main() {
+    Node c{3}, b{2, &c}, a{1, &b}, y{5}, x{4, &y, &c};
+    std::cout << check(&x) << " " << check(&a) << "\n";
+}
+```
+```output
+2 -1
+```
+
+## 2. Depth-first search (DFS)
+
+### What it is
+
+**DFS** goes down one branch to the very end before it backs up and tries another. It is like walking through a maze, always turning left, and going back to the nearest fork at a dead end.
 
 ```diagram bfs-dfs
 1. A small tree. There are two basic ways to visit every node.
@@ -14,42 +103,71 @@
 3. **BFS** visits level by level. It uses a queue, and its memory is the widest level.
 ```
 
-### Three DFS orders on a binary tree
+### How to use it
 
-| Order | Visits | Used for |
-|---|---|---|
-| Preorder | node, left, right | copying a tree, saving it to a file |
-| Inorder | left, node, right | getting a BST's keys in **ascending** order |
-| Postorder | left, right, node | deleting a tree, computing heights and sums |
+On a binary tree there are three orders, and they differ in just one point: **when the node itself is handled** relative to its two subtrees.
 
-### Representing a graph
-
-- **Adjacency list** `std::vector<std::vector<int>> adj(n)`: O(V + E) memory, good for sparse graphs. This is the default.
-- **Adjacency matrix**: O(V²) memory, answers "is there an edge u–v" in O(1).
-
-### Under the hood: recursion and memory
-
-Every recursive call takes a stack frame. A balanced tree of a million nodes is only about 20 levels deep, which is very safe. A skewed tree or a chain-like graph can be n deep and overflow the stack; then you need your own stack on the heap.
-
-```cpp good run
-#include <algorithm>
+```cpp run
 #include <iostream>
-#include <queue>
-#include <vector>
 
 struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
 
-int height(const Node* n) {                         // DFS, postorder
-    return n ? 1 + std::max(height(n->left), height(n->right)) : 0;
-}
+void pre(const Node* n)  { if (!n) return; std::cout << n->val << " "; pre(n->left); pre(n->right); }
+void in(const Node* n)   { if (!n) return; in(n->left); std::cout << n->val << " "; in(n->right); }
+void post(const Node* n) { if (!n) return; post(n->left); post(n->right); std::cout << n->val << " "; }
 
-void levels(const Node* root) {                     // BFS
+int main() {
+    Node n1{1}, n3{3}, n5{5}, n7{7}, n2{2, &n1, &n3}, n6{6, &n5, &n7}, root{4, &n2, &n6};
+    pre(&root);  std::cout << "\n";
+    in(&root);   std::cout << "\n";
+    post(&root); std::cout << "\n";
+}
+```
+```output
+4 2 1 3 6 5 7 
+1 2 3 4 5 6 7 
+1 3 2 5 7 6 4 
+```
+
+### When to use it
+
+| Order | Visits | Used for |
+|---|---|---|
+| Preorder | node, left, right | copying a tree, writing it to a file |
+| Inorder | left, node, right | getting the keys of a search tree in **ascending** order |
+| Postorder | left, right, node | deleting a tree, computing heights and sums |
+
+A way to remember it: if you need the results of the children first, handle the node **last**. The same goes for deleting: children first, because once the node is deleted, the way to its children is lost.
+
+### Common mistakes
+
+**Recursion on a very lopsided tree.** With hundreds of thousands of levels the stack overflows. In that case write it as a loop with your own `std::stack`, which lives on the heap and has far more room.
+
+## 3. Breadth-first search (BFS)
+
+### What it is
+
+**BFS** visits all nodes on level 1, then level 2, then level 3. It is like throwing a stone into water: the waves spread in rings and reach near places first. Its tool is a [queue](#/en/l/linked-stack-queue). See step 3 of the picture in the previous section.
+
+### How to use it
+
+```cpp run
+#include <cstddef>
+#include <iostream>
+#include <queue>
+
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+
+void levels(const Node* root) {
     std::queue<const Node*> q;
     if (root) q.push(root);
     while (!q.empty()) {
-        for (std::size_t k = q.size(); k > 0; --k) {   // exactly one level
-            const Node* n = q.front(); q.pop();
+        // exactly the nodes of this level
+        for (std::size_t k = q.size(); k > 0; --k) {
+            const Node* n = q.front();
+            q.pop();
             std::cout << n->val << " ";
+            // the children go to the end of the line
             if (n->left) q.push(n->left);
             if (n->right) q.push(n->right);
         }
@@ -60,86 +178,397 @@ void levels(const Node* root) {                     // BFS
 
 int main() {
     Node d{4}, e{5}, b{2, &d, &e}, c{3}, a{1, &b, &c};
-    std::cout << height(&a) << "\n";
     levels(&a);
 }
 ```
 ```output
-3
 1 | 2 3 | 4 5 | 
 ```
 
-## 2. Usage and pitfalls
+At the start of each round of the `while`, the queue holds **exactly one level**. The `for` loop takes that whole level out, and each node puts its children at the end. When the `for` loop is done, the queue again holds exactly one new level.
 
-**A template for recursion on trees:** answer two questions. What do you return for an empty tree? Given the results of both subtrees, how do you combine them?
+### When to use it
 
-**A template for graphs:** the same as for trees, plus a `visited` array because there may be cycles.
+When you need to work level by level, or need the **nearest** thing: the fewest moves, the fewest train changes, the closest acquaintance.
 
-### Mistake 1: forgetting to mark visited, or marking too late
+### Common mistakes
 
-In BFS, mark a vertex when you **push** it, not when you pop it. If you mark late, one vertex can enter the queue many times.
+**Writing `for (i = 0; i < q.size(); ++i)`.** `q.size()` changes as children are pushed, so the levels get mixed up. Read the size **once** before the loop, as above.
 
-```cpp good run
+## 4. Binary search trees
+
+### What it is
+
+A **binary search tree** (BST) is a binary tree with one more rule: for each node, **all** keys on the left are smaller and **all** keys on the right are larger. Thanks to this rule, each comparison rules out a whole branch.
+
+```diagram bst-search
+1. For each node, everything on the left is smaller and everything on the right is larger.
+2. Find 6: smaller than 8, so go left. Larger than 3, so go right. Three steps.
+3. Insert 7: walk as if searching for it. Where the path ends, hang the new node.
+4. This tree is **wrong**: 9 is larger than its parent 6, but it is in the left branch of 8.
+```
+
+### How to use it
+
+Insert the same seven numbers, only in a different order:
+
+```cpp run
+#include <algorithm>
+#include <iostream>
+
+struct Node { int val; Node* left = nullptr; Node* right = nullptr; };
+
+Node* insert(Node* n, int x) {
+    if (!n) return new Node{x};  // end of the road: put it here
+    if (x < n->val) n->left = insert(n->left, x);
+    else if (x > n->val) n->right = insert(n->right, x);
+    return n;
+}
+bool contains(const Node* n, int x) {
+    while (n && n->val != x) n = x < n->val ? n->left : n->right;
+    return n != nullptr;
+}
+int height(const Node* n) { return n ? 1 + std::max(height(n->left), height(n->right)) : 0; }
+void destroy(Node* n) { if (n) { destroy(n->left); destroy(n->right); delete n; } }
+
+int main() {
+    Node *a = nullptr, *b = nullptr;
+    for (int x : {4, 2, 6, 1, 3, 5, 7}) a = insert(a, x);
+    for (int x : {1, 2, 3, 4, 5, 6, 7}) b = insert(b, x);    // already sorted
+    std::cout << contains(a, 5) << contains(a, 9) << "\n";
+    std::cout << height(a) << " " << height(b) << "\n";
+    destroy(a);
+    destroy(b);
+}
+```
+```output
+10
+3 7
+```
+
+The second tree has 7 levels for 7 nodes: it has turned into a linked list, and searching takes O(n).
+
+### Under the hood
+
+To avoid lopsided trees, libraries use trees that **balance themselves**. `std::map` and `std::set` are usually red-black trees, whose height always stays around log n. See [maps](#/en/l/maps-hash).
+
+**Deleting a node with two children** is the hardest part: replace its key with the **smallest key of the right branch** and delete that other node. The other node has no left child, so it is easy to remove.
+
+### When to use it
+
+When you keep inserting and erasing and also need **order**: the smallest element, the next one, all keys within a range. If you do not need order, a hash table is faster.
+
+### Common mistakes
+
+**Checking a BST by comparing only parents with children.** Step 4 of the picture is the counterexample: every parent and child pair is fine, yet the tree as a whole is wrong. Each node must lie within a **range** set by all of its ancestors. There is a bug-fixing exercise about exactly this at the end of the page.
+
+## 5. Heaps
+
+### What it is
+
+A **heap** is a binary tree with a rule that is much weaker than that of a BST: **a parent is never smaller than its children**. So the largest element is always at the root. Which of the two children is larger does not matter.
+
+It has the same name as the heap memory area, but the two have nothing to do with each other.
+
+```diagram heap-array
+1. Parents are always larger than their children, so the largest number is at the root.
+2. The whole tree fits into one array without a single pointer. The children of cell `i` are in cells `2i + 1` and `2i + 2`.
+3. Insert 8: put it into the last free cell of the array.
+4. 8 is larger than its parent 5, so they swap. 8 is smaller than 9, so it stops. There are at most log n swaps.
+```
+
+### How to use it
+
+```cpp run
+#include <cstddef>
+#include <functional>
 #include <iostream>
 #include <queue>
+#include <utility>
 #include <vector>
 
-// Fewest edges from s, -1 if unreachable
-std::vector<int> distances(const std::vector<std::vector<int>>& adj, int s) {
-    std::vector<int> dist(adj.size(), -1);
-    std::queue<int> q;
+void push(std::vector<int>& h, int x) {
+    h.push_back(x);                                      // the last free cell
+    std::size_t i = h.size() - 1;
+    while (i > 0 && h[(i - 1) / 2] < h[i]) {  // larger than its parent: move up
+        std::swap(h[(i - 1) / 2], h[i]);
+        i = (i - 1) / 2;
+    }
+}
+
+int main() {
+    std::vector<int> h{9, 7, 5, 3, 6, 1};
+    push(h, 8);
+    for (int x : h) std::cout << x << " ";
+    std::cout << "\n";
+
+    std::priority_queue<int> big;                        // largest on top
+    // smallest on top
+    std::priority_queue<int, std::vector<int>, std::greater<>> small;
+    for (int x : {5, 1, 8, 3}) { big.push(x); small.push(x); }
+    std::cout << big.top() << " " << small.top() << "\n";
+}
+```
+```output
+9 7 8 3 6 1 5 
+8 1
+```
+
+At work you use `std::priority_queue`. By default it puts the **largest** element on top. For the smallest, add `std::greater<>`.
+
+### Under the hood
+
+**Taking out the largest element:** move the last element of the array to the root and let it sink, swapping it with its larger child each time. Inserting and removing are both O(log n), looking at the top is O(1). Building a heap from `n` existing elements (`std::make_heap`) takes only O(n).
+
+### When to use it
+
+When you keep needing "the largest (smallest) of the things **currently here**" while new data still arrives: scheduling jobs, merging several sorted sequences, Dijkstra's algorithm below.
+
+To keep the **k largest numbers**, use a heap with the *smallest* on top. It sounds backwards, but when a new number arrives you must know at once who is the weakest and has to go.
+
+### Common mistakes
+
+**Thinking a heap is a sorted array.** The result above is `9 7 8 3 6 1 5`, which is not in order. Only the first element can be relied on.
+
+**Changing the priority of an element inside a `priority_queue`.** There is no function for that. The usual way is to push a new copy, and to skip the outdated copy when it comes out.
+
+## 6. Graphs
+
+### What it is
+
+A set of **vertices** and the **edges** that connect them. Edges may go one way (**directed**) or both ways, and they may carry a **weight** such as the length of a road.
+
+The most common way to store a graph is an **adjacency list**: each vertex has an array with its neighbours.
+
+```diagram graph-adj
+1. Five vertices, four edges. Vertex 4 is not connected to anybody.
+2. The adjacency list notes the neighbours of each vertex. An edge that goes both ways is noted at both vertices.
+3. BFS from vertex 0: 1 and 2 are one step away, 3 is two steps away. Vertex 4 is never reached.
+```
+
+### How to use it
+
+DFS on a graph is like DFS on a tree plus an array of **visited** vertices, because you may come back to where you were. Count how many separate parts a graph has:
+
+```cpp run
+#include <iostream>
+#include <vector>
+using Graph = std::vector<std::vector<int>>;
+
+void visit(const Graph& g, int u, std::vector<bool>& seen) {
+    seen[u] = true;  // mark it before going on
+    for (int v : g[u])
+        if (!seen[v]) visit(g, v, seen);
+}
+
+int parts(const Graph& g) {
+    std::vector<bool> seen(g.size());
+    int n = 0;
+    for (int u = 0; u < static_cast<int>(g.size()); ++u)
+        if (!seen[u]) {  // nobody has been here: a new part
+            ++n;
+            visit(g, u, seen);
+        }
+    return n;
+}
+
+int main() {
+    std::cout << parts({{1, 2}, {0, 3}, {0, 3}, {1, 2}, {}}) << "\n";
+}
+```
+```output
+2
+```
+
+**Finding a cycle in a directed graph** needs three states instead of two: not visited, **on the current path**, and finished. It is a cycle only if you meet a vertex that is *on the current path*:
+
+```cpp run
+#include <iostream>
+#include <vector>
+using Graph = std::vector<std::vector<int>>;
+enum State { New, OnPath, Done };
+
+bool cycleFrom(const Graph& g, int u, std::vector<State>& st) {
+    st[u] = OnPath;
+    for (int v : g[u])
+        if (st[v] == OnPath || (st[v] == New && cycleFrom(g, v, st))) return true;
+    st[u] = Done;                                        // leaves the path
+    return false;
+}
+bool hasCycle(const Graph& g) {
+    std::vector<State> st(g.size(), New);
+    for (int u = 0; u < static_cast<int>(g.size()); ++u)
+        if (st[u] == New && cycleFrom(g, u, st)) return true;
+    return false;
+}
+
+int main() {
+    std::cout << hasCycle({{1}, {2}, {0}});              // 0 -> 1 -> 2 -> 0
+    // 0 -> 1 -> 3, 0 -> 2 -> 3
+    std::cout << hasCycle({{1, 2}, {3}, {3}, {}}) << "\n";
+}
+```
+```output
+10
+```
+
+In the second graph, vertex 3 is met twice, but by then it is `Done`, so it is not a cycle. This is how modules that depend on each other in a circle are detected.
+
+### When to use it
+
+| How it is stored | Memory | "Is u connected to v?" | Choose it when |
+|---|---|---|---|
+| adjacency list | O(V + E) | has to be searched | the default |
+| adjacency matrix | O(V²) | O(1) | few vertices, many edges |
+
+(`V` is the number of vertices, `E` the number of edges. DFS and BFS both take O(V + E).)
+
+In a directed graph **without cycles** the vertices can be put in a row so that every edge goes from earlier to later. This is a **topological sort**, for example the order in which to build libraries. The idea: keep taking out the vertices that no longer depend on anybody.
+
+### Common mistakes
+
+**Forgetting the visited array.** A cycle then keeps it running until the stack overflows.
+
+**Starting only from vertex 0.** You miss the separate parts, like vertex 4 in the picture. Loop over all vertices not visited yet.
+
+## 7. Shortest paths
+
+### What it is
+
+Two different problems that are often mixed up:
+
+- All edges are **equal** and you want the fewest edges: BFS is enough.
+- Every edge has its own **length**: you need Dijkstra.
+
+**Dijkstra** keeps a tentative distance for every vertex. In each step it *settles* the vertex with the smallest tentative distance and then checks whether its neighbours are closer when you go through it.
+
+```diagram dijkstra
+1. Start at A. From A it is 4 to B and 1 to C.
+2. C is the nearest, so settle it. Going through C, B costs only 1 + 2 = 3, shorter than the direct way.
+3. Settle B. Going through B, D costs 3 + 5 = 8, better than the 9 found so far.
+4. Settle D. The shortest path is A, C, B, D with length 8.
+```
+
+### How to use it
+
+```cpp run
+#include <climits>
+#include <functional>
+#include <iostream>
+#include <queue>
+#include <utility>
+#include <vector>
+using Pair = std::pair<int, int>;
+using Graph = std::vector<std::vector<Pair>>;            // {target, length}
+
+std::vector<int> dijkstra(const Graph& g, int s) {
+    std::vector<int> dist(g.size(), INT_MAX);
+    // {distance, vertex}
+    std::priority_queue<Pair, std::vector<Pair>, std::greater<>> q;
     dist[s] = 0;
-    q.push(s);
+    q.push({0, s});
     while (!q.empty()) {
-        int u = q.front(); q.pop();
-        for (int v : adj[u])
-            if (dist[v] == -1) {
-                dist[v] = dist[u] + 1;   // mark on push
-                q.push(v);
+        auto [d, u] = q.top();                           // the nearest one left
+        q.pop();
+        if (d > dist[u]) continue;  // outdated, a shorter way is known
+        for (auto [v, w] : g[u])
+            if (d + w < dist[v]) {
+                dist[v] = d + w;
+                q.push({dist[v], v});
             }
     }
     return dist;
 }
 
 int main() {
-    for (int d : distances({{1, 2}, {0, 3}, {0, 3}, {1, 2}, {}}, 0)) std::cout << d << " ";
+    enum { A, B, C, D };
+    Graph g{{{B, 4}, {C, 1}}, {{D, 5}}, {{B, 2}, {D, 8}}, {}};
+    for (int d : dijkstra(g, A)) std::cout << d << " ";
     std::cout << "\n";
 }
 ```
 ```output
-0 1 1 2 -1 
+0 3 1 8 
 ```
 
-### Mistake 2: validating a BST by direct children only
+### Under the hood
 
-Comparing `left->val < val < right->val` at each node is **not enough**: a node deep on the left can still be larger than the root. You must pass the allowed range (min, max) down.
+**Why can the smallest vertex be settled right away?** Any other way to it would have to pass through a vertex that is even farther and then add more. With lengths that are not negative it cannot become shorter. The same argument shows why **negative edges** break Dijkstra.
 
-### Mistake 3: using DFS for the shortest path
+### When to use it
 
-DFS finds **a** path, not necessarily the shortest. For unweighted edges use BFS. For non-negative weights use Dijkstra.
+| Situation | Algorithm | Complexity |
+|---|---|---|
+| all edges are equal | BFS | O(V + E) |
+| lengths are not negative | Dijkstra | O((V + E) log V) |
+| there are negative edges | Bellman-Ford | O(V · E) |
+| between all pairs of vertices | Floyd-Warshall | O(V³) |
+| the direction of the target is known (maps) | A* | depends on the estimate |
 
-### Mistake 4: a graph that is not connected
+### Common mistakes
 
-Starting only from vertex 0 misses the other parts. Wrap the search in a loop over every unvisited vertex.
+**Using DFS to find the shortest path.** DFS finds *a* path, not necessarily the shortest one.
 
-## 3. Comparison
+**In BFS, marking a vertex when it leaves the queue.** It may be pushed many times before it comes out. Mark it the moment you **push** it.
+
+## 8. Putting it together
 
 | | DFS | BFS |
 |---|---|---|
 | Structure | recursion or a stack | a queue |
-| Memory | depth | width |
-| Shortest path (unweighted) | no | **yes** |
-| Good for | cycles, topological sort, trying all options | levels, nearest first |
+| Memory | by depth | by width |
+| Path with the fewest edges | no | **yes** |
+| Good for | finding cycles, topological sort, trying all possibilities | level by level, near before far |
 | Time | O(V + E) | O(V + E) |
 
-| Shortest path | Condition | Complexity |
-|---|---|---|
-| BFS | all edges equal | O(V + E) |
-| Dijkstra | weights ≥ 0 | O((V + E) log V) |
-| Bellman-Ford | negative weights allowed | O(V · E) |
-| Floyd-Warshall | every pair of vertices | O(V³) |
+| The task says | Think of |
+|---|---|
+| a grid map, connected regions | every cell is a vertex, DFS or BFS |
+| "the fewest moves" | BFS |
+| "this must be done before that" | topological sort |
+| keys in order, within a range | BST, `std::map` |
+| "the k largest", data keeps arriving | heap |
 
-## 4. Interview questions
+**When the edges arrive one by one.** Running a BFS for each new edge to ask "are these two already connected?" is far too expensive. **Union-Find** does it in almost O(1). Every group elects a representative, and asking whether two are in the same group means asking whether they have the same representative:
+
+```cpp run
+#include <iostream>
+#include <numeric>
+#include <utility>
+#include <vector>
+
+class Groups {
+    std::vector<int> boss_;  // who each one reports to
+public:
+    // everyone starts as their own boss
+    explicit Groups(int n) : boss_(n) { std::iota(boss_.begin(), boss_.end(), 0); }
+    int find(int x) {
+        // remember the top boss for next time
+        if (boss_[x] != x) boss_[x] = find(boss_[x]);
+        return boss_[x];
+    }
+    bool join(int a, int b) {
+        a = find(a);
+        b = find(b);
+        if (a == b) return false;  // already in the same group
+        boss_[a] = b;
+        return true;
+    }
+};
+
+int main() {
+    Groups g(4);
+    for (auto [a, b] : {std::pair{0, 1}, {2, 3}, {1, 2}, {0, 3}}) std::cout << g.join(a, b);
+    std::cout << "\n";
+}
+```
+```output
+1110
+```
+
+The last edge returns 0: vertices 0 and 3 were already in the same group, so adding this edge creates a **cycle**. In return, Union-Find cannot split a group again, and it does not tell you the path between two vertices.
+
+## 9. Interview questions
 
 ### [tg-traversal] [fresher] What are the ways to traverse a binary tree?
 @short
@@ -269,7 +698,7 @@ Uses: Kruskal's minimum spanning tree, counting connected components, and detect
 - path compression, union by size, almost O(1)
 - good when edges are added over time
 
-## 5. Before you walk into the interview
+## 10. Before you walk into the interview
 
 **Five things to remember**
 
