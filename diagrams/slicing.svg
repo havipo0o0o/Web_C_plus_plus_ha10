@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 232">
+<g class="stack"><text x="14" y="22" class="m">Circle c;</text><rect class="box" x="14" y="34" width="150" height="34"/><text x="24" y="56" class="m">vptr → Circle</text></g>
+<g class="heap"><rect class="box" x="14" y="68" width="150" height="34"/><text x="24" y="90" class="m">r = 5</text></g>
+<text x="14" y="126" class="d" data-en="16 bytes">16 byte</text>
+<g data-from="2"><text x="236" y="22" class="m">Shape s = c;</text><g class="gray"><rect class="box" x="236" y="34" width="150" height="34"/><text x="246" y="56" class="m">vptr → Shape</text><path class="arr" d="M168 51h56"/><path class="tip" d="M233 51l-10-6v12z"/></g>
+<g class="red"><rect class="box dash" x="236" y="68" width="150" height="34"/><text x="311" y="90" class="mid tc" data-en="r is cut off">r bị cắt mất</text></g><text x="236" y="126" class="d" data-en="8 bytes">8 byte</text></g>
+<g data-from="3"><text x="14" y="172" class="m">Shape&amp; s = c;</text><g class="heap"><rect class="box" x="236" y="152" width="150" height="34"/><text x="311" y="174" class="mid" data-en="address of c">địa chỉ của c</text><path class="arr" d="M236 169h-52v-83h-10"/><path class="tip" d="M165 86l10-6v12z"/></g><text x="14" y="216" class="d" data-en="A reference copies nothing, so nothing is lost.">Tham chiếu không copy gì nên không mất gì.</text></g>
+</svg>

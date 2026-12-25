@@ -1,0 +1,304 @@
+=== ml-predict-static
+level: 1
+time: 5
+title.vi: Biến static nhớ được gì?
+title.en: What does a static remember?
+--- desc.vi
+Đọc code bên cạnh rồi viết ra những gì chương trình in, mỗi dòng một kết quả. Đừng chạy trước.
+
+Để ý: `total` nằm ở đâu, `count` nằm ở đâu, và mỗi biến được khởi tạo mấy lần.
+--- desc.en
+Read the code and write down what the program prints, one result per line. Do not run it first.
+
+Think about where `total` and `count` live, and how many times each one is initialized.
+--- code
+#include <iostream>
+
+int total;
+
+int next() {
+    static int count = 10;
+    int step = 1;
+    count += step;
+    step++;
+    total += count;
+    return count;
+}
+
+int main() {
+    std::cout << total << "\n";
+    std::cout << next() << "\n";
+    std::cout << next() << "\n";
+    std::cout << total << "\n";
+}
+--- expected
+0
+11
+12
+23
+--- hints.vi
+- `total` là biến toàn cục không ghi giá trị đầu. Nó nằm trong .bss.
+- Dòng `static int count = 10;` chỉ khởi tạo một lần, không phải mỗi lần gọi hàm.
+- `step` là biến cục bộ nên mỗi lần gọi lại bắt đầu bằng 1.
+--- hints.en
+- `total` is a global with no initializer. It is in .bss.
+- `static int count = 10;` initializes only once, not on every call.
+- `step` is a local, so it starts at 1 on every call.
+--- explain.vi
+- Dòng 1: `total` nằm trong `.bss` nên bằng **0**.
+- Dòng 2: `count` từ 10 thành **11**, `total` thành 11.
+- Dòng 3: `count` nhớ giá trị cũ nên thành **12**. `step` là biến cục bộ, lại bắt đầu bằng 1, nên `step++` ở lần trước không có tác dụng.
+- Dòng 4: `total` = 11 + 12 = **23**.
+--- explain.en
+- Line 1: `total` is in `.bss`, so it is **0**.
+- Line 2: `count` goes from 10 to **11**, and `total` becomes 11.
+- Line 3: `count` keeps its old value, so it becomes **12**. `step` is a local and starts at 1 again, so the earlier `step++` has no effect.
+- Line 4: `total` = 11 + 12 = **23**.
+
+=== ml-fill-counter
+level: 2
+time: 5
+title.vi: Cấp số thứ tự
+title.en: Hand out ticket numbers
+--- desc.vi
+Điền vào các chỗ `____` để `nextTicket()` trả về 1, 2, 3... qua các lần gọi. Không dùng biến toàn cục.
+
+Khi điền xong, bấm **Chạy thử** để xem `main` in gì, rồi **Nộp bài**.
+--- desc.en
+Fill in the `____` blanks so that `nextTicket()` returns 1, 2, 3... on successive calls. Do not use a global variable.
+
+When you are done, press **Run** to see what `main` prints, then **Submit**.
+--- starter
+#include <iostream>
+
+int nextTicket() {
+    ____ int last = ____;
+    ____;
+    return last;
+}
+
+int main() {
+    std::cout << nextTicket() << "\n";
+    std::cout << nextTicket() << "\n";
+}
+--- solution
+#include <iostream>
+
+int nextTicket() {
+    static int last = 0;
+    ++last;
+    return last;
+}
+
+int main() {
+    std::cout << nextTicket() << "\n";
+    std::cout << nextTicket() << "\n";
+}
+--- wrong
+int nextTicket() {
+    int last = 0;
+    ++last;
+    return last;
+}
+--- tests
+TEST("Lần gọi đầu trả về 1|The first call returns 1") { CHECK_EQ(nextTicket(), 1); }
+TEST("Các lần gọi tiếp tăng dần|Later calls keep counting") { nextTicket(); CHECK_EQ(nextTicket(), 2); CHECK_EQ(nextTicket(), 3); }
+HIDDEN("Gọi 1000 lần|1000 calls") { int x = 0; for (int i = 0; i < 1000; ++i) x = nextTicket(); CHECK_EQ(x, 1000); }
+--- hints.vi
+- Biến cục bộ thường bị tạo lại mỗi lần gọi. Bạn cần một biến sống suốt chương trình.
+- Từ khóa đứng trước kiểu dữ liệu để biến giữ giá trị giữa các lần gọi là `static`.
+- Muốn lần đầu trả về 1 mà tăng trước khi return, giá trị đầu phải là 0.
+--- hints.en
+- An ordinary local is created again on every call. You need a variable that lives for the whole program.
+- The keyword before the type that keeps a value between calls is `static`.
+- To return 1 the first time while incrementing before the return, start from 0.
+--- explain.vi
+`static` đưa `last` ra khỏi stack, vào vùng tĩnh. Dòng khởi tạo chỉ chạy một lần, và giá trị còn nguyên cho lần gọi sau. Phạm vi nhìn thấy vẫn chỉ trong hàm, nên an toàn hơn biến toàn cục.
+
+Nếu nhiều thread cùng gọi, `++last` bị data race. Khi đó dùng `static std::atomic<int> last{0};` và `return ++last;`.
+--- explain.en
+`static` moves `last` from the stack to static memory. The initializer runs once, and the value is still there on the next call. It is visible only inside the function, which makes it safer than a global.
+
+If several threads call it, `++last` is a data race. Then use `static std::atomic<int> last{0};` and `return ++last;`.
+
+=== ml-fix-local-array
+level: 3
+time: 10
+title.vi: Mảng biến mất sau khi return
+title.en: The array that vanishes after return
+--- desc.vi
+`makeSquares(n)` phải trả về mảng `n` số bình phương: 1, 4, 9... Người gọi sẽ dùng `delete[]` để giải phóng.
+
+Code hiện tại trả về địa chỉ vùng nhớ đã hết hạn. Hãy sửa, **giữ nguyên** tên hàm, tham số và kiểu trả về.
+
+Bài này chạy kèm AddressSanitizer: đọc sai vùng nhớ hay leak đều bị tính là sai.
+--- desc.en
+`makeSquares(n)` must return an array of `n` squares: 1, 4, 9... The caller releases it with `delete[]`.
+
+The current code returns the address of memory that is no longer valid. Fix it and **keep** the function name, parameters and return type.
+
+This exercise runs with AddressSanitizer: any invalid access or leak counts as a failure.
+--- starter
+#include <iostream>
+
+int* makeSquares(int n) {
+    int result[100];
+    for (int i = 0; i <= n; ++i)
+        result[i] = i * i;
+    int* p = result;
+    return p;
+}
+
+int main() {
+    int* a = makeSquares(4);
+    for (int i = 0; i < 4; ++i)
+        std::cout << a[i] << " ";
+    std::cout << "\n";
+    // delete[] a;   // bật dòng này khi đã sửa / enable this once fixed
+}
+--- solution
+#include <iostream>
+
+int* makeSquares(int n) {
+    int* result = new int[n];
+    for (int i = 0; i < n; ++i)
+        result[i] = (i + 1) * (i + 1);
+    return result;
+}
+
+int main() {
+    int* a = makeSquares(4);
+    for (int i = 0; i < 4; ++i)
+        std::cout << a[i] << " ";
+    std::cout << "\n";
+    delete[] a;
+}
+--- wrong
+int* makeSquares(int n) {
+    int* result = new int[n];
+    for (int i = 0; i <= n; ++i)
+        result[i] = (i + 1) * (i + 1);
+    return result;
+}
+--- tests
+TEST("n = 4") { int* a = makeSquares(4); CHECK_EQ(std::vector<int>(a, a + 4), (std::vector<int>{1, 4, 9, 16})); delete[] a; }
+TEST("Hai lần gọi cho hai mảng riêng|Two calls give two separate arrays") { int* a = makeSquares(2); int* b = makeSquares(3); CHECK(a != b); CHECK_EQ(a[1], 4); CHECK_EQ(b[2], 9); delete[] a; delete[] b; }
+HIDDEN("n = 1") { int* a = makeSquares(1); CHECK_EQ(a[0], 1); delete[] a; }
+HIDDEN("n lớn hơn 100|n greater than 100") { int* a = makeSquares(1000); CHECK_EQ(a[999], 1000000); delete[] a; }
+HIDDEN("n = 0") { int* a = makeSquares(0); delete[] a; }
+--- hints.vi
+- Có ba lỗi: chỗ đặt mảng, điều kiện vòng lặp, và số đầu tiên phải là 1 chứ không phải 0.
+- Mảng phải sống lâu hơn hàm nên cần nằm trên heap: `new int[n]`.
+- Mảng n phần tử có chỉ số từ 0 tới n - 1, nên điều kiện là `i < n`.
+--- hints.en
+- There are three bugs: where the array lives, the loop condition, and the first value, which must be 1, not 0.
+- The array must outlive the function, so it belongs on the heap: `new int[n]`.
+- An array of n elements has indices 0 to n - 1, so the condition is `i < n`.
+--- explain.vi
+- `int result[100];` nằm trong stack frame của hàm. Hàm kết thúc thì frame bị thu hồi, con trỏ trả về thành dangling pointer.
+- `new int[n]` cấp trên heap nên còn sống sau khi return. Đổi lại, **người gọi** phải `delete[]`.
+- `i <= n` ghi thừa một ô, là lỗi tràn mảng (heap-buffer-overflow).
+
+Trong phỏng vấn, hãy nói thêm: "Trong code thật tôi sẽ trả về `std::vector<int>`, để không ai phải nhớ gọi `delete[]`."
+--- explain.en
+- `int result[100];` is in the function's stack frame. When the function returns the frame is gone, and the returned pointer dangles.
+- `new int[n]` allocates on the heap, so the array survives the return. In exchange, the **caller** must call `delete[]`.
+- `i <= n` writes one element too many, a heap-buffer-overflow.
+
+In an interview, add: "In real code I would return `std::vector<int>`, so nobody has to remember `delete[]`."
+
+=== ml-write-grid
+level: 4
+time: 15
+title.vi: Cấp phát ma trận trên heap
+title.en: Allocate a grid on the heap
+--- desc.vi
+Viết hai hàm:
+
+- `int** createGrid(int rows, int cols, int value)`: tạo ma trận `rows` hàng, `cols` cột, mọi ô bằng `value`.
+- `void freeGrid(int** grid, int rows)`: giải phóng hết bộ nhớ đã cấp. Nhận `nullptr` thì không làm gì.
+
+Dùng `new[]` và `delete[]`, không dùng `std::vector`. Đây là bài interviewer hay dùng để xem bạn có nắm chắc con trỏ hai cấp không.
+--- desc.en
+Write two functions:
+
+- `int** createGrid(int rows, int cols, int value)`: creates a grid with `rows` rows and `cols` columns, every cell set to `value`.
+- `void freeGrid(int** grid, int rows)`: releases all the memory. If it receives `nullptr`, it does nothing.
+
+Use `new[]` and `delete[]`, not `std::vector`. Interviewers use this to check that you are comfortable with pointers to pointers.
+--- starter
+#include <iostream>
+
+int** createGrid(int rows, int cols, int value) {
+    // viết ở đây / write here
+    return nullptr;
+}
+
+void freeGrid(int** grid, int rows) {
+    // viết ở đây / write here
+}
+
+int main() {
+    int** g = createGrid(2, 3, 7);
+    if (g) std::cout << g[1][2] << "\n";
+    freeGrid(g, 2);
+}
+--- solution
+#include <iostream>
+
+int** createGrid(int rows, int cols, int value) {
+    int** grid = new int*[rows];
+    for (int r = 0; r < rows; ++r) {
+        grid[r] = new int[cols];
+        for (int c = 0; c < cols; ++c)
+            grid[r][c] = value;
+    }
+    return grid;
+}
+
+void freeGrid(int** grid, int rows) {
+    if (grid == nullptr) return;
+    for (int r = 0; r < rows; ++r)
+        delete[] grid[r];
+    delete[] grid;
+}
+
+int main() {
+    int** g = createGrid(2, 3, 7);
+    std::cout << g[1][2] << "\n";
+    freeGrid(g, 2);
+}
+--- wrong
+int** createGrid(int rows, int cols, int value) {
+    int** grid = new int*[rows];
+    for (int r = 0; r < rows; ++r) {
+        grid[r] = new int[cols];
+        for (int c = 0; c < cols; ++c)
+            grid[r][c] = value;
+    }
+    return grid;
+}
+void freeGrid(int** grid, int) {
+    delete[] grid;
+}
+--- tests
+TEST("2 hàng, 3 cột|2 rows, 3 columns") { int** g = createGrid(2, 3, 7); CHECK(g != nullptr); if (!g) return; for (int r = 0; r < 2; ++r) CHECK_EQ(std::vector<int>(g[r], g[r] + 3), (std::vector<int>{7, 7, 7})); freeGrid(g, 2); }
+TEST("Các hàng độc lập|Rows are independent") { int** g = createGrid(3, 2, 0); CHECK(g != nullptr); if (!g) return; g[0][1] = 5; CHECK_EQ(g[1][1], 0); CHECK_EQ(g[2][1], 0); freeGrid(g, 3); }
+HIDDEN("freeGrid(nullptr)") { freeGrid(nullptr, 3); int** g = createGrid(1, 1, 9); CHECK(g != nullptr); if (!g) return; CHECK_EQ(g[0][0], 9); freeGrid(g, 1); }
+HIDDEN("Ma trận lớn không vuông|A large non-square grid") { int** g = createGrid(200, 50, -1); CHECK(g != nullptr); if (!g) return; CHECK_EQ(g[199][49], -1); freeGrid(g, 200); }
+--- hints.vi
+- `int**` trỏ tới một mảng các `int*`. Mỗi `int*` lại trỏ tới một hàng.
+- Bước 1: `int** grid = new int*[rows];`. Bước 2: trong vòng lặp, `grid[r] = new int[cols];`.
+- Giải phóng theo thứ tự ngược: từng hàng trước, mảng con trỏ sau cùng. Mỗi `new[]` cần đúng một `delete[]`.
+--- hints.en
+- An `int**` points to an array of `int*`. Each `int*` points to one row.
+- Step 1: `int** grid = new int*[rows];`. Step 2: in a loop, `grid[r] = new int[cols];`.
+- Release in reverse order: the rows first, the array of pointers last. Every `new[]` needs exactly one `delete[]`.
+--- explain.vi
+Tổng cộng có `rows + 1` lần cấp phát, nên phải có `rows + 1` lần giải phóng. Xóa `grid` trước thì mất địa chỉ các hàng và bị leak.
+
+**Interviewer thường hỏi tiếp:** làm sao nhanh hơn? Cấp một khối liền `new int[rows * cols]` và truy cập `data[r * cols + c]`. Chỉ một lần cấp phát, và dữ liệu nằm liền nhau nên tận dụng được cache.
+--- explain.en
+There are `rows + 1` allocations, so there must be `rows + 1` releases. If you delete `grid` first, you lose the row addresses and leak them.
+
+**A likely follow-up:** how would you make it faster? Allocate one contiguous block, `new int[rows * cols]`, and access `data[r * cols + c]`. That is a single allocation, and the data is contiguous, so it uses the cache well.

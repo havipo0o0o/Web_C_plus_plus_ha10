@@ -1,0 +1,211 @@
+import { esc, md, mdInline, cpp, load, save, onFence, parseLesson, parseExercises } from "./util.js";
+import { t, pick, lang, setLang, LEVEL, KIND, explain } from "./i18n.js";
+import { editor } from "./editor.js";
+import * as J from "./judge/judge.js";
+
+const app = document.getElementById("app"), top = document.getElementById("top");
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+// Tiến độ: q = {id câu: 1 chắc | 0 cần ôn}, ex = {id bài: {src, ok}}, last = bài học gần nhất
+const P = { q: {}, ex: {}, last: null, ...load("cpp-prep", {}) };
+const keep = () => save("cpp-prep", P);
+const cache = {};
+const get = (url, as = "text") => cache[url] ??= fetch(url).then(r => { if (!r.ok) throw new Error(url + " " + r.status); return r[as](); }).catch(e => { delete cache[url]; throw e; });
+const index = () => get("content/topics.json", "json");
+const all = async () => (await index()).groups.flatMap(g => g.topics.map(x => ({ ...x, color: g.color })));
+const lesson = (id, l = lang()) => get(`content/${l}/${id}.md`).then(parseLesson);
+const exercises = id => get(`exercises/${id}.txt`).then(s => parseExercises(s, id));
+const url = (...p) => "#/" + [lang(), ...p].join("/");
+
+/* ── Khối đặc biệt trong bài học ── */
+const blocks = [];
+onFence((info, body) => {
+  const f = info.split(/\s+/), k = f[0];
+  if (k === "diagram") return `<figure class="dia" data-src="${esc(f[1])}" data-caps="${esc(body)}"></figure>`;
+  if (k === "output") return `<div class="out"><span>${t("expected")}</span><pre>${esc(body)}</pre></div>`;
+  if (k !== "cpp") return null;
+  const bad = f.includes("bad"), good = f.includes("good"), n = blocks.push({ code: body, asan: f.includes("asan") }) - 1;
+  const tools = (f.includes("run") ? `<button data-act="run" data-n="${n}">${t("run")}</button><button data-act="edit" data-n="${n}">${t("edit")}</button>` : "") + (f.includes("asm") ? `<button data-act="asm" data-n="${n}">${t("asm")}</button>` : "");
+  return `<div class="code ${bad ? "bad" : good ? "good" : ""}" id="b${n}">${bad || good ? `<b class="tag">${t(bad ? "wrongCode" : "goodCode")}</b>` : ""}<div class="src"><pre tabindex="0"><code>${cpp(body)}</code></pre></div>${tools ? `<div class="tools">${tools}</div><div class="live" role="status"></div>` : ""}</div>`;
+});
+async function diagrams(root) {
+  await Promise.all($$(".dia", root).map(async f => {
+    const svg = new DOMParser().parseFromString(await get(`diagrams/${f.dataset.src}.svg`), "image/svg+xml").documentElement;
+    if (lang() === "en") svg.querySelectorAll("[data-en]").forEach(e => e.textContent = e.dataset.en);
+    const caps = f.dataset.caps.split("\n").filter(Boolean).map(c => c.replace(/^\d+\.\s*/, "")), steps = caps.length;
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", caps.join(" "));
+    f.innerHTML = `<div class="pic"></div><figcaption><p aria-live="polite"></p>${steps > 1 ? `<div class="steps"><button data-d="-1">${t("prev")}</button><span></span><button data-d="1" class="go">${t("next")}</button></div>` : ""}</figcaption>`;
+    $(".pic", f).append(document.importNode(svg, true));
+    let s = 1;
+    const show = () => {
+      $$("[data-from],[data-to]", f).forEach(e => e.classList.toggle("off", s < +(e.dataset.from || 1) || s > +(e.dataset.to || 99)));
+      $("figcaption p", f).innerHTML = mdInline(caps[s - 1]);
+      if (steps > 1) { $(".steps span", f).textContent = `${t("step")} ${s}/${steps}`; $("[data-d='-1']", f).disabled = s === 1; $("[data-d='1']", f).disabled = s === steps; }
+    };
+    f.addEventListener("click", e => { const d = +e.target.dataset?.d; if (d) { s = Math.min(steps, Math.max(1, s + d)); show(); } });
+    show();
+  }));
+}
+
+/* ── Hiển thị kết quả chạy ── */
+const errorsHtml = r => `<div class="fail-box"><b>${t("compileErr")}</b>${r.errors.length ? `<ul class="errs">${r.errors.slice(0, 6).map(e => `<li>${e.line && e.file !== "tests" ? `<button class="ln" data-act="goto" data-line="${e.line}">${t("line")} ${e.line}</button>` : ""}<code>${esc(e.msg)}</code>${explain(e.msg) ? `<p>${esc(explain(e.msg))}</p>` : ""}</li>`).join("")}</ul>` : `<pre>${esc((r.log || "").slice(0, 1500))}</pre>`}</div>`;
+const warnHtml = r => { const w = (r.warnings || []).filter(w => w.file === "solution.cpp"); return w.length ? `<details class="warns"><summary>${t("warn")} (${w.length})</summary><ul class="errs">${w.slice(0, 8).map(e => `<li><button class="ln" data-act="goto" data-line="${e.line}">${t("line")} ${e.line}</button><code>${esc(e.msg)}</code></li>`).join("")}</ul></details>` : ""; };
+const endHtml = e => !e ? "" : `<p class="why"><b>${e.kind === "exit" ? `${t("stopped")} ${esc(e.detail)}` : t(e.kind)}</b>${e.kind !== "exit" && e.detail ? ` <code>${esc(e.detail)}</code>` : ""}${e.at ? ` <button class="ln" data-act="goto" data-line="${e.at}">${t("line")} ${e.at}</button>` : ""}${e.note ? `<br><code>${esc(e.note)}</code>` : ""}</p>`;
+const runHtml = r => r.build ? errorsHtml(r) : `<div class="out real"><span>${t("actual")}</span>${r.out ? `<pre>${esc(r.out)}</pre>` : `<p>${t("noout")}</p>`}</div>${endHtml(r.end)}${!r.end && r.err ? `<pre>${esc(r.err.slice(0, 1500))}</pre>` : ""}${warnHtml(r)}`;
+const netHtml = code => `<div class="fail-box"><p>${t("netErr")}</p><p><a href="${J.link(code)}" target="_blank" rel="noopener">${t("openCE")}</a></p></div>`;
+async function busy(btns, out, label, code, job) {
+  btns.forEach(b => b.disabled = true); out.innerHTML = `<p class="dim">${label}</p>`;
+  try { out.innerHTML = await job(); } catch (e) { console.warn(e); out.innerHTML = netHtml(code); }
+  btns.forEach(b => b.disabled = false);
+}
+
+/* ── Các trang ── */
+let ed = null, timer = 0, token = 0;
+const lvl = l => `<span class="lvl ${l}">${LEVEL[l]}</span>`;
+async function home() {
+  const { groups } = await index(), list = await all(), last = list.find(x => x.id === P.last) || list.find(x => x.ready);
+  const stats = Object.fromEntries(await Promise.all(list.filter(x => x.ready).map(async x => { const [L, E] = await Promise.all([lesson(x.id), exercises(x.id)]); return [x.id, { q: L.questions, e: E }]; })));
+  let n = 0;
+  return `<section class="hero"><h1>${t("h1")}</h1><p>${t("sub")}</p><div class="row"><a class="btn go" href="${url("l", last.id)}">${t(P.last ? "cont" : "begin")}: ${esc(last[lang()])}</a><a class="btn" href="${url("code")}">${t("practice")}</a></div></section>
+  <label class="find"><input type="search" id="find" placeholder="${t("search")}" aria-label="${t("search")}"></label>
+  <div class="map">${groups.map(g => `<section class="seg ${g.color}"><h2>${esc(g[lang()])}</h2><ul>${g.topics.map(x => { const s = stats[x.id], addr = "0x" + (++n).toString(16).padStart(2, "0").toUpperCase();
+    const inner = `<span class="addr">${addr}</span><span class="nm">${esc(x[lang()])}</span><span class="st">${s ? `${s.q.filter(q => P.q[q.id]).length}/${s.q.length} ${t("sure")}, ${s.e.filter(e => P.ex[e.id]?.ok).length}/${s.e.length} code` : t("soon")}</span>`;
+    return `<li data-k="${esc((x.vi + " " + x.en + " " + (x.tags || "")).toLowerCase())}">${s ? `<a href="${url("l", x.id)}">${inner}</a>` : `<div class="soon">${inner}</div>`}</li>`; }).join("")}</ul></section>`).join("")}</div><p id="none" class="dim" hidden>${t("none")}</p>`;
+}
+const qHtml = (q, o) => `<details class="q" id="q-${q.id}"><summary><span>${mdInline(q.q)}</span>${lvl(q.level)}</summary><div class="qa">
+  <div class="short"><b>${t("q30")}</b>${md(q.short)}</div>
+  <div class="other" hidden lang="${lang() === "vi" ? "en" : "vi"}"><b>${mdInline(o.q)}</b>${md(o.short)}</div>
+  <h4>${t("detail")}</h4>${md(q.detail)}
+  ${q.follow.map(([a, b]) => `<h4>${t("follow")}</h4><p><strong>${mdInline(a)}</strong></p>${md(b)}`).join("")}
+  ${q.trap ? `<aside class="call warn"><b>${t("trap")}</b>${md(q.trap)}</aside>` : ""}
+  <div class="row mark" data-id="${q.id}">${marks(q.id)}</div></div></details>`;
+const marks = id => [["markSure", 1], ["markWeak", 0]].map(([k, v]) => `<button data-act="mark" data-id="${id}" data-v="${v}" aria-pressed="${P.q[id] === v}">${t(k)}</button>`).join("");
+const exRow = e => `<li><a href="${url("code", e.topic, e.id)}"><span class="lv">${e.level}</span><span class="nm">${esc(e["title." + lang()])}<small>${pick(KIND[e.level])}</small></span><span class="st ${P.ex[e.id]?.ok ? "ok" : ""}">${t(P.ex[e.id]?.ok ? "done" : "todo")}</span></a></li>`;
+async function lessonPage(id) {
+  const list = await all(), me = list.find(x => x.id === id && x.ready);
+  if (!me) return `<p>${t("notFound")}</p>`;
+  const [L, O, E] = await Promise.all([lesson(id), lesson(id, lang() === "vi" ? "en" : "vi"), exercises(id)]), ready = list.filter(x => x.ready), i = ready.findIndex(x => x.id === id);
+  P.last = id; keep(); blocks.length = 0;
+  const heads = L.parts.map((p, k) => [`s${k}`, p.head]).concat([["ex", t("tryCode")]]);
+  const toc = `<ol>${heads.map(([a, h]) => `<li><button data-act="jump" data-to="${a}">${esc(h)}</button></li>`).join("")}</ol>`;
+  return `<div class="lesson ${me.color}"><nav class="toc"><b>${t("toc")}</b>${toc}</nav><article>
+    <p><a href="${url()}">${t("back")}</a></p><h1>${esc(L.title)}</h1><p class="hook">${mdInline(L.hook)}</p>
+    <details class="toc-m"><summary>${t("toc")}</summary>${toc}</details>
+    ${L.parts.map((p, k) => `<section id="s${k}"><h2>${esc(p.head)}</h2>${md(p.body)}${p.quiz ? `<div class="row qtools"><button data-act="dual" aria-pressed="false">${t("dual")}</button><button data-act="open">${t("openAll")}</button></div>${L.questions.map(q => qHtml(q, O.questions.find(o => o.id === q.id) || q)).join("")}` : ""}</section>`).join("")}
+    <section id="ex"><h2>${t("tryCode")}</h2><ul class="exs">${E.map(exRow).join("")}</ul></section>
+    <nav class="pn">${i > 0 ? `<a href="${url("l", ready[i - 1].id)}">${t("prev")}: ${esc(ready[i - 1][lang()])}</a>` : "<span></span>"}${ready[i + 1] ? `<a href="${url("l", ready[i + 1].id)}">${t("next")}: ${esc(ready[i + 1][lang()])}</a>` : ""}</nav></article></div>`;
+}
+async function practice() {
+  const list = (await all()).filter(x => x.ready), E = (await Promise.all(list.map(x => exercises(x.id)))).flat();
+  return `<h1>${t("practice")}</h1><p class="lead">${t("practiceSub")}</p>${[1, 2, 3, 4, 5].map(l => { const x = E.filter(e => e.level === l); return x.length ? `<section class="lvs"><h2>${l}. ${pick(KIND[l])}</h2><ul class="exs">${x.map(exRow).join("")}</ul></section>` : ""; }).join("")}`;
+}
+let exam = false;
+async function exercisePage(topic, id) {
+  const e = (await exercises(topic)).find(e => e.id === id), L = lang();
+  if (!e) return `<p>${t("notFound")}</p>`;
+  const hints = (e["hints." + L] || "").split("\n").map(h => h.replace(/^-\s*/, "")).filter(Boolean), pre = e.level === 1;
+  after = () => mount(e, hints);
+  return `<div class="work ${exam ? "exam" : ""}" data-tab="problem"><div class="tabs" role="tablist">${["problem", "code", "result"].map(k => `<button role="tab" data-act="tab" data-tab="${k}">${t(k)}</button>`).join("")}</div>
+    <section class="p-problem"><p><a href="${url("l", topic)}">${t("back")}</a></p><h1>${esc(e["title." + L])}</h1><p class="dim">${e.level}. ${pick(KIND[e.level])}${e.time ? `, ${e.time} ${t("min")}` : ""}</p>${md(e["desc." + L])}
+      ${pre ? "" : `<div class="row"><button data-act="exam">${t(exam ? "examOff" : "exam")}</button><strong id="clock"></strong></div>${exam ? `<p class="dim">${t("examNote")}</p>` : ""}`}
+      ${exam ? "" : `<div id="hints"></div><div class="row">${hints.length ? `<button data-act="hint">${t("showHint")} (${hints.length})</button>` : ""}<button data-act="solve">${t("solution")}</button></div><div id="solution"></div>`}</section>
+    <section class="p-code">${pre ? `<div class="code"><div class="src"><pre><code>${cpp(e.code)}</code></pre></div></div><label class="fld">${t("yourGuess")}<textarea id="guess" rows="6" spellcheck="false" autocapitalize="off"></textarea></label><div class="row"><button class="go" data-act="guess">${t("check")}</button></div>`
+      : `<div id="ed"></div><div class="row bar"><button class="go" data-act="submit">${t("submit")}</button>${exam ? "" : `<button data-act="try">${t("tryRun")}</button>`}<button data-act="reset">${t("reset")}</button></div><div id="sure"></div>
+      ${exam || !/cin|scanf|getline/.test(e.starter) ? "" : `<label class="fld">${t("stdin")}<textarea id="stdin" rows="2" spellcheck="false">${esc(e.stdin || "")}</textarea></label>`}<p class="dim small">${t("sent")}</p>`}</section>
+    <section class="p-result"><div id="res" role="status"></div></section></div>`;
+}
+let after = null;
+function mount(e, hints) {
+  let shown = 0;
+  const res = $("#res"), W = $(".work"), tab = k => { W.dataset.tab = k; $$("[role=tab]", W).forEach(b => b.setAttribute("aria-selected", b.dataset.tab === k)); };
+  tab("problem");
+  const store = v => { P.ex[e.id] = { ...P.ex[e.id], ...v }; keep(); };
+  if ($("#ed")) ed = editor($("#ed"), { value: P.ex[e.id]?.src ?? e.starter, plain: exam, label: t("code"), onInput: v => store({ src: v }), onRun: () => $(exam ? "[data-act=submit]" : "[data-act=try]").click() });
+  clearInterval(timer);
+  if (exam) { const t0 = Date.now(); timer = setInterval(() => { const c = $("#clock"); if (!c) return clearInterval(timer); const s = (Date.now() - t0) / 1000 | 0; c.textContent = `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; }, 500); }
+  const btns = () => $$("[data-act=submit],[data-act=try]");
+  const A = {
+    tab: b => tab(b.dataset.tab),
+    exam: () => { exam = !exam; render(); },
+    hint: b => { $("#hints").insertAdjacentHTML("beforeend", `<aside class="call"><b>${t("hint")} ${shown + 1}</b><p>${mdInline(hints[shown++])}</p></aside>`); b.textContent = `${t("showHint")} (${hints.length - shown})`; if (shown >= hints.length) b.remove(); },
+    solve: b => { b.remove(); $("#solution").innerHTML = `<h2>${t("solutionH")}</h2>${e.solution ? `<div class="code"><div class="src"><pre tabindex="0"><code>${cpp(e.solution)}</code></pre></div></div>` : `<div class="out"><span>${t("expected")}</span><pre>${esc(e.expected)}</pre></div>`}${md(e["explain." + lang()] || "")}`; },
+    reset: () => { $("#sure").innerHTML = `<div class="call row"><span>${t("resetSure")}</span><button data-act="wipe">${t("yes")}</button><button data-act="nowipe">${t("no")}</button></div>`; },
+    wipe: () => { ed.value = e.starter; $("#sure").innerHTML = ""; }, nowipe: () => $("#sure").innerHTML = "",
+    goto: b => { tab("code"); ed?.goto(+b.dataset.line); },
+    guess: () => {
+      const n = s => s.replace(/\r/g, "").split("\n").map(x => x.trimEnd()).join("\n").trim().split("\n"), a = n($("#guess").value), w = n(e.expected), i = w.findIndex((x, k) => x !== a[k]), d = i >= 0 ? i : a.length > w.length ? w.length : -1;
+      if (d < 0) store({ ok: true });
+      res.innerHTML = d < 0 ? `<div class="ok-box"><b>${t("guessOk")}</b>${md(e["explain." + lang()] || "")}</div>` : `<div class="fail-box"><b>${t("guessNo")}</b><p>${t("line")} ${d + 1}</p><dl><dt>${t("you")}</dt><dd><code>${esc(a[d] ?? t("emptyLine"))}</code></dd></dl></div>`;
+      tab("result");
+    },
+    try: () => {
+      if (/____/.test(ed.value)) { res.innerHTML = `<div class="fail-box">${t("blanks")}</div>`; return tab("result"); }
+      tab("result"); const code = ed.value;
+      busy(btns(), res, t("running"), code, async () => { const r = await J.run(code, { stdin: $("#stdin")?.value || "", asan: e.flags !== "noasan" }); if (r.build) ed.mark(r.errors.map(x => x.line)); return runHtml(r); });
+    },
+    submit: () => {
+      if (/____/.test(ed.value)) { res.innerHTML = `<div class="fail-box">${t("blanks")}</div>`; return tab("result"); }
+      tab("result"); const code = ed.value;
+      busy(btns(), res, t("grading"), code, async () => {
+        const r = await J.submit(e, code);
+        if (r.build) { ed.mark(r.errors.filter(x => x.file !== "tests").map(x => x.line)); return errorsHtml(r); }
+        const ok = r.tests.filter(x => x.ok).length, full = ok === r.tests.length && ok > 0;
+        if (full) store({ ok: true });
+        return `<div class="${full ? "ok-box" : "fail-box"}"><b>${full ? t("allPass") : `${ok}/${r.tests.length} ${t("passed")}`}</b></div><ul class="tests">${r.tests.map(x => { const nm = x.name.split("|")[lang() === "en" ? 1 : 0] || x.name;
+          return `<li class="${x.ok ? "ok" : "no"}"><span>${esc(nm)}${x.hidden ? `<small>${t("hiddenT")}</small>` : ""}</span>${x.ok ? "" : endHtml(x.end) + (x.hidden ? "" : x.fails.slice(0, 3).map(f => `<dl><dt>${t("calls")}</dt><dd><code>${esc(f.expr)}</code></dd><dt>${t("got")}</dt><dd><code>${esc(f.got)}</code></dd><dt>${t("want")}</dt><dd><code>${esc(f.want)}</code></dd></dl>`).join(""))}</li>`; }).join("")}</ul>${warnHtml(r)}`;
+      });
+    },
+  };
+  W.addEventListener("click", ev => { const b = ev.target.closest("[data-act]"); if (b && A[b.dataset.act]) { ev.stopPropagation(); A[b.dataset.act](b); } });
+}
+
+/* ── Thao tác trong bài học ── */
+const live = {};
+const acts = {
+  run: b => { const x = blocks[b.dataset.n], box = $("#b" + b.dataset.n), code = live[b.dataset.n]?.value ?? x.code; busy([b], $(".live", box), t("running"), code, async () => { const r = await J.run(code, { asan: x.asan }); if (r.build) live[b.dataset.n]?.mark(r.errors.map(e => e.line)); return runHtml(r); }); },
+  asm: b => { const x = blocks[b.dataset.n], code = live[b.dataset.n]?.value ?? x.code; busy([b], $(".live", $("#b" + b.dataset.n)), t("running"), code, async () => `<pre class="asm" tabindex="0">${esc(await J.asm(code))}</pre>`); },
+  edit: b => { const n = b.dataset.n; live[n] = editor($(".src", $("#b" + n)), { value: blocks[n].code, label: t("code"), onRun: () => $(`[data-act=run][data-n="${n}"]`).click() }); b.remove(); },
+  goto: b => { const box = b.closest(".code"); if (box) live[box.id.slice(1)]?.goto(+b.dataset.line); },
+  mark: b => { const id = b.dataset.id, v = +b.dataset.v; if (P.q[id] === v) delete P.q[id]; else P.q[id] = v; keep(); b.parentElement.innerHTML = marks(id); },
+  dual: b => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); $$(".other").forEach(e => e.hidden = !on); if (on && !$(".q[open]")) $(".q").open = true; },
+  open: b => { const on = b.dataset.on !== "1"; b.dataset.on = on ? "1" : ""; b.textContent = t(on ? "closeAll" : "openAll"); $$(".q").forEach(d => d.open = on); },
+  jump: b => { $("#" + b.dataset.to).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" }); const m = $(".toc-m"); if (m) m.open = false; },
+  lang: b => { const h = location.hash.replace(/^#\/(vi|en)/, "") || "/"; anchor = spot(); location.hash = "#/" + b.dataset.l + h; },
+  theme: () => { const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light"); document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark"; save("cpp-theme", document.documentElement.dataset.theme); },
+};
+document.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b && acts[b.dataset.act]) acts[b.dataset.act](b); });
+app.addEventListener("input", e => {
+  if (e.target.id !== "find") return;
+  const w = e.target.value.toLowerCase().trim().split(/\s+/); let n = 0;
+  $$(".map li").forEach(l => { l.hidden = !w.every(x => l.dataset.k.includes(x)); n += !l.hidden; });
+  $$(".seg").forEach(s => s.hidden = !$$("li", s).some(l => !l.hidden)); $("#none").hidden = n > 0;
+});
+// Đổi ngôn ngữ mà vẫn ở đúng chỗ đang đọc: nhớ khối nằm đầu màn hình
+let anchor = null;
+// Tiêu đề, code, hình và câu hỏi có số lượng bằng nhau ở hai ngôn ngữ nên dùng làm mốc được
+const marksOf = () => $$("article h1, article section > h2, article section > h3, article section > .code, article section > .dia, article section > .q");
+const spot = () => { if (scrollY < 80) return null; const m = marksOf(), i = m.findLastIndex(e => e.getBoundingClientRect().top <= 90); return i < 0 ? null : { i, y: m[i].getBoundingClientRect().top, open: $$(".q[open]").map(q => q.id), dual: $("[data-act=dual]")?.getAttribute("aria-pressed") === "true" }; };
+
+function chrome(route) {
+  top.innerHTML = `<div class="hd"><a class="brand" href="${url()}">${t("brand")}</a><nav><a href="${url()}" ${route !== "code" ? 'aria-current="page"' : ""}>${t("lessons")}</a><a href="${url("code")}" ${route === "code" ? 'aria-current="page"' : ""}>${t("practice")}</a></nav>
+    <div class="sw" role="group" aria-label="Language">${["vi", "en"].map(l => `<button data-act="lang" data-l="${l}" aria-pressed="${lang() === l}" lang="${l}">${l.toUpperCase()}</button>`).join("")}</div><button class="ico" data-act="theme" aria-label="${t("theme")}" title="${t("theme")}"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg></button></div>`;
+}
+async function render() {
+  const me = ++token, [l, page, a, b] = location.hash.replace(/^#\/?/, "").split("/");
+  if (l !== "vi" && l !== "en") return location.replace("#/" + load("cpp-lang", "vi"));
+  setLang(l); save("cpp-lang", l); chrome(page); after = null; ed = null; clearInterval(timer);
+  Object.keys(live).forEach(k => delete live[k]);
+  let html;
+  try { html = await (page === "l" ? lessonPage(a) : page === "code" ? (b ? exercisePage(a, b) : practice()) : home()); }
+  catch (e) { console.warn(e); html = `<p>${t("loadErr")}</p>`; }
+  if (me !== token) return;
+  app.innerHTML = html; app.className = page === "code" && b ? "wide" : page === "l" ? "read" : "";
+  document.title = ($("h1", app)?.textContent || "C++") + " · " + t("brand");
+  after?.();
+  await diagrams(app).catch(e => console.warn(e));
+  if (me !== token) return;
+  if (anchor) { anchor.open.forEach(id => { const q = document.getElementById(id); if (q) q.open = true; }); if (anchor.dual) acts.dual($("[data-act=dual]")); const e = marksOf()[anchor.i]; if (e) scrollTo(0, scrollY + e.getBoundingClientRect().top - anchor.y); anchor = null; }
+  else scrollTo(0, 0);
+}
+const theme = load("cpp-theme", ""); if (theme) document.documentElement.dataset.theme = theme;
+addEventListener("hashchange", render);
+render();

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 452">
+<text x="8" y="24" class="d" data-en="high">địa chỉ</text><text x="8" y="40" class="d" data-en="address">cao</text><text x="8" y="428" class="d" data-en="low">địa chỉ</text><text x="8" y="444" class="d" data-en="address">thấp</text>
+<g class="stack"><rect class="box" x="76" y="8" width="236" height="68" rx="4"/><text x="88" y="29" class="h tc">stack</text><text x="88" y="48" class="d" data-en="locals, parameters">biến cục bộ, tham số</text></g>
+<g class="stack"><path class="arr" d="M194 80v22"/><path class="tip" d="M194 110l-6-9h12z"/><text x="206" y="100" class="d" data-en="grows down">lớn dần xuống</text></g>
+<g class="gray"><rect class="box" x="76" y="118" width="236" height="50" rx="4"/><text x="88" y="138" class="h tc" data-en="mmap area">vùng mmap</text><text x="88" y="157" class="d" data-en="shared libraries, big allocations">thư viện .so, khối cấp phát lớn</text></g>
+<g class="heap"><path class="arr" d="M194 206v-20"/><path class="tip" d="M194 177l-6 9h12z"/><text x="206" y="198" class="d" data-en="grows up">lớn dần lên</text>
+<rect class="box" x="76" y="212" width="236" height="62" rx="4"/><text x="88" y="232" class="h tc">heap</text><text x="88" y="250" class="d">new, malloc</text></g>
+<g class="data"><rect class="box" x="76" y="282" width="236" height="32" rx="4"/><text x="88" y="303" class="h tc">.bss</text><text x="134" y="303" class="m">int a;  int b = 0;</text>
+<rect class="box" x="76" y="318" width="236" height="32" rx="4"/><text x="88" y="339" class="h tc">.data</text><text x="134" y="339" class="m">int c = 42;</text></g>
+<g class="ro"><rect class="box" x="76" y="358" width="236" height="32" rx="4"/><text x="88" y="379" class="h tc">.rodata</text><text x="150" y="379" class="m">"hello"</text></g>
+<g class="text"><rect class="box" x="76" y="394" width="236" height="46" rx="4"/><text x="88" y="414" class="h tc">.text</text><text x="88" y="431" class="d" data-en="machine code of functions">mã máy của các hàm</text></g>
+<g data-from="2" data-to="2" class="gray"><path class="arr hot" d="M320 284h8v154h-8"/><text x="336" y="352" data-en="size">kích</text><text x="336" y="368" data-en="fixed at">thước</text><text x="336" y="384" data-en="link time">cố định</text></g>
+<g data-from="3"><g class="heap"><rect class="box hot" x="214" y="226" width="84" height="36" rx="3"/><text x="256" y="249" class="m mid">int 7</text></g></g>
+<g data-from="4"><g class="stack"><rect class="box hot" x="232" y="20" width="70" height="40" rx="3"/><text x="267" y="45" class="m mid">p</text><path class="arr" d="M302 40h26v204h-20"/><path class="tip" d="M299 244l10-6v12z"/></g></g>
+<g data-from="5" class="m"><text x="346" y="30" class="m">rw-</text><text x="346" y="146" class="m d">r-x rw-</text><text x="346" y="222" class="m">rw-</text><text x="346" y="303" class="m">rw-</text><text x="346" y="339" class="m">rw-</text><text x="346" y="379" class="m">r--</text><text x="346" y="421" class="m">r-x</text></g>
+</svg>

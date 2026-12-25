@@ -1,0 +1,432 @@
+=== vt-predict-order
+level: 1
+time: 5
+title.vi: Thứ tự tạo và hủy
+title.en: Order of construction and destruction
+--- desc.vi
+Viết ra những gì chương trình in, mỗi dòng một kết quả.
+
+Có hai điều phải nghĩ: constructor của lớp nào chạy trước, và hàm `name()` nào được gọi ở mỗi thời điểm.
+--- desc.en
+Write down what the program prints, one result per line.
+
+Two things to work out: whose constructor runs first, and which `name()` is called at each moment.
+--- code
+#include <iostream>
+
+struct Base {
+    Base() { std::cout << "+" << name() << "\n"; }
+    virtual ~Base() { std::cout << "-" << name() << "\n"; }
+    virtual const char* name() const { return "Base"; }
+};
+struct Derived : Base {
+    Derived() { std::cout << "+" << name() << "\n"; }
+    ~Derived() override { std::cout << "-" << name() << "\n"; }
+    const char* name() const override { return "Derived"; }
+};
+
+int main() {
+    Base* b = new Derived;
+    std::cout << b->name() << "\n";
+    delete b;
+}
+--- expected
++Base
++Derived
+Derived
+-Derived
+-Base
+--- hints.vi
+- Lớp cha luôn được tạo trước, và hủy sau cùng.
+- Trong constructor của Base, object chưa phải là Derived.
+- Destructor là virtual nên `delete b` bắt đầu từ destructor của Derived.
+--- hints.en
+- The base is always constructed first and destroyed last.
+- Inside the Base constructor, the object is not a Derived yet.
+- The destructor is virtual, so `delete b` starts with the Derived destructor.
+--- explain.vi
+- Tạo: `Base` trước, `Derived` sau. Khi constructor `Base` chạy, vptr trỏ tới vtable của `Base` nên in **+Base**.
+- `b->name()` tra vtable, object lúc này đã là `Derived`.
+- Hủy theo thứ tự ngược: destructor `Derived` chạy trước. Tới destructor `Base`, vptr đã được đặt lại về `Base` nên in **-Base**.
+--- explain.en
+- Construction: `Base` first, then `Derived`. While the `Base` constructor runs, the vptr points to the vtable of `Base`, so it prints **+Base**.
+- `b->name()` goes through the vtable, and by now the object is a `Derived`.
+- Destruction is in reverse: the `Derived` destructor runs first. By the time the `Base` destructor runs, the vptr has been set back to `Base`, so it prints **-Base**.
+
+=== vt-fill-shape
+level: 2
+time: 8
+title.vi: Hoàn thành interface Shape
+title.en: Complete the Shape interface
+--- desc.vi
+Điền vào các chỗ `____` để:
+
+- `Shape` là lớp trừu tượng, xóa được an toàn qua con trỏ `Shape*`;
+- `Square` ghi đè `area()` và compiler kiểm tra giúp việc ghi đè đó.
+--- desc.en
+Fill in the `____` blanks so that:
+
+- `Shape` is abstract and can be deleted safely through a `Shape*`;
+- `Square` overrides `area()` and the compiler verifies the override.
+--- starter
+#include <iostream>
+#include <memory>
+
+struct Shape {
+    virtual double area() const ____;
+    ____ ~Shape() = default;
+};
+
+struct Square : Shape {
+    double side;
+    explicit Square(double s) : side(s) {}
+    double area() const ____ { return ____; }
+};
+
+int main() {
+    std::unique_ptr<Shape> s = std::make_unique<Square>(3);
+    std::cout << s->area() << "\n";
+}
+--- solution
+#include <iostream>
+#include <memory>
+
+struct Shape {
+    virtual double area() const = 0;
+    virtual ~Shape() = default;
+};
+
+struct Square : Shape {
+    double side;
+    explicit Square(double s) : side(s) {}
+    double area() const override { return side * side; }
+};
+
+int main() {
+    std::unique_ptr<Shape> s = std::make_unique<Square>(3);
+    std::cout << s->area() << "\n";
+}
+--- wrong
+#include <memory>
+struct Shape {
+    virtual double area() const { return 0; }
+    ~Shape() = default;
+};
+struct Square : Shape {
+    double side;
+    explicit Square(double s) : side(s) {}
+    double area() const override { return side * side; }
+};
+--- tests
+#include <memory>
+TEST("Diện tích qua con trỏ lớp cha|Area through a base pointer") { std::unique_ptr<Shape> s = std::make_unique<Square>(3); CHECK_EQ(s->area(), 9.0); }
+TEST("Shape là lớp trừu tượng|Shape is abstract") { CHECK(std::is_abstract_v<Shape>); }
+TEST("Shape có virtual destructor|Shape has a virtual destructor") { CHECK(std::has_virtual_destructor_v<Shape>); }
+HIDDEN("Cạnh là số lẻ thập phân|Fractional side") { Square q(0.5); const Shape& s = q; CHECK_EQ(s.area(), 0.25); }
+--- hints.vi
+- Hàm thuần ảo được khai báo bằng hai ký tự ở cuối: `= 0`.
+- Muốn `delete` qua con trỏ lớp cha an toàn, destructor phải có từ khóa `virtual`.
+- Từ khóa để compiler kiểm tra việc ghi đè là `override`, viết sau `const`.
+--- hints.en
+- A pure virtual function ends with `= 0`.
+- For a safe `delete` through a base pointer, the destructor needs the `virtual` keyword.
+- The keyword that makes the compiler check the override is `override`, written after `const`.
+--- explain.vi
+- `= 0` làm `area` thành hàm thuần ảo, nên `Shape` là lớp trừu tượng.
+- `unique_ptr<Shape>` gọi `delete` trên `Shape*`. Không có `virtual ~Shape()` thì đó là UB.
+- `override` không đổi cách chạy, nhưng compiler báo lỗi nếu chữ ký không khớp.
+--- explain.en
+- `= 0` makes `area` pure virtual, so `Shape` is abstract.
+- `unique_ptr<Shape>` calls `delete` on a `Shape*`. Without `virtual ~Shape()` that is UB.
+- `override` does not change what runs, but the compiler reports an error if the signature does not match.
+
+=== vt-fix-zoo
+level: 3
+time: 12
+title.vi: Con vật nào cũng im lặng
+title.en: Every animal is silent
+--- desc.vi
+`chorus` phải ghép tiếng kêu của mọi con vật, cách nhau bằng dấu cách. Ví dụ một `Dog` và một `Cat` cho ra `"gau meo"`.
+
+Hiện tại kết quả sai và bộ nhớ bị rò rỉ. Có **ba lỗi** liên quan tới hàm ảo. Giữ nguyên tên class và tên hàm.
+--- desc.en
+`chorus` must join the sounds of all the animals, separated by spaces. A `Dog` and a `Cat` give `"gau meo"`.
+
+At the moment the result is wrong and memory leaks. There are **three bugs** related to virtual functions. Keep the class and function names.
+--- starter
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Animal {
+    std::string sound() const { return "..."; }
+    ~Animal() = default;
+};
+struct Dog : Animal {
+    std::string voice = std::string("gau");
+    std::string sound() { return voice; }
+};
+struct Cat : Animal {
+    std::string voice = std::string("meo");
+    std::string sound() const { return voice; }
+};
+
+std::string chorus(const std::vector<std::unique_ptr<Animal>>& zoo) {
+    std::string out;
+    for (const auto& a : zoo) {
+        if (!out.empty()) out += " ";
+        out += a->sound();
+    }
+    return out;
+}
+
+int main() {
+    std::vector<std::unique_ptr<Animal>> zoo;
+    zoo.push_back(std::make_unique<Dog>());
+    zoo.push_back(std::make_unique<Cat>());
+    std::cout << chorus(zoo) << "\n";
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Animal {
+    virtual std::string sound() const { return "..."; }
+    virtual ~Animal() = default;
+};
+struct Dog : Animal {
+    std::string voice = std::string("gau");
+    std::string sound() const override { return voice; }
+};
+struct Cat : Animal {
+    std::string voice = std::string("meo");
+    std::string sound() const override { return voice; }
+};
+
+std::string chorus(const std::vector<std::unique_ptr<Animal>>& zoo) {
+    std::string out;
+    for (const auto& a : zoo) {
+        if (!out.empty()) out += " ";
+        out += a->sound();
+    }
+    return out;
+}
+
+int main() {
+    std::vector<std::unique_ptr<Animal>> zoo;
+    zoo.push_back(std::make_unique<Dog>());
+    zoo.push_back(std::make_unique<Cat>());
+    std::cout << chorus(zoo) << "\n";
+}
+--- wrong
+#include <memory>
+#include <string>
+#include <vector>
+struct Animal {
+    virtual std::string sound() const { return "..."; }
+    virtual ~Animal() = default;
+};
+struct Dog : Animal {
+    std::string voice = std::string("gau");
+    std::string sound() { return voice; }
+};
+struct Cat : Animal {
+    std::string voice = std::string("meo");
+    std::string sound() const { return voice; }
+};
+std::string chorus(const std::vector<std::unique_ptr<Animal>>& zoo) {
+    std::string out;
+    for (const auto& a : zoo) {
+        if (!out.empty()) out += " ";
+        out += a->sound();
+    }
+    return out;
+}
+--- tests
+TEST("Dog và Cat|Dog and Cat") { std::vector<std::unique_ptr<Animal>> z; z.push_back(std::make_unique<Dog>()); z.push_back(std::make_unique<Cat>()); CHECK_EQ(chorus(z), "gau meo"); }
+TEST("Xóa qua con trỏ lớp cha|Deleting through a base pointer") { std::unique_ptr<Animal> a = std::make_unique<Dog>(); a.reset(); CHECK(std::has_virtual_destructor_v<Animal>); }
+HIDDEN("Danh sách rỗng|Empty list") { std::vector<std::unique_ptr<Animal>> z; CHECK_EQ(chorus(z), ""); z.push_back(std::make_unique<Cat>()); CHECK_EQ(chorus(z), "meo"); }
+HIDDEN("Animal gốc|A plain Animal") { std::vector<std::unique_ptr<Animal>> z; z.push_back(std::make_unique<Animal>()); z.push_back(std::make_unique<Dog>()); CHECK_EQ(chorus(z), "... gau"); }
+--- hints.vi
+- Gọi qua `unique_ptr<Animal>`: compiler chọn hàm theo kiểu `Animal` nếu hàm không phải virtual.
+- Thêm `override` vào mọi hàm `sound` ở lớp con rồi biên dịch. Compiler sẽ chỉ ra chỗ sai chữ ký.
+- `unique_ptr<Animal>` xóa object qua `Animal*`, nên destructor của `Animal` cũng cần `virtual`.
+--- hints.en
+- Calls go through `unique_ptr<Animal>`: if the function is not virtual, the compiler picks the `Animal` version.
+- Add `override` to every `sound` in the derived classes and compile. The compiler will point at the wrong signature.
+- `unique_ptr<Animal>` deletes through an `Animal*`, so the destructor of `Animal` must be `virtual` too.
+--- explain.vi
+1. `Animal::sound` thiếu `virtual`, nên luôn chạy bản của `Animal`.
+2. `~Animal()` thiếu `virtual`, nên phần `voice` của lớp con không được hủy: UB.
+3. `Dog::sound` thiếu `const`, nên là một hàm khác chứ không ghi đè.
+
+Lỗi thứ ba khó thấy nhất. Thói quen luôn ghi `override` biến nó thành lỗi biên dịch.
+--- explain.en
+1. `Animal::sound` is not `virtual`, so the `Animal` version always runs.
+2. `~Animal()` is not `virtual`, so the derived `voice` is never destroyed: UB.
+3. `Dog::sound` is missing `const`, so it is a different function and overrides nothing.
+
+The third one is the hardest to spot. Always writing `override` turns it into a compile error.
+
+=== vt-build-vtable
+level: 5
+time: 25
+title.vi: Tự làm vtable bằng tay
+title.en: Build a vtable by hand
+--- desc.vi
+Làm lại đa hình **không dùng từ khóa `virtual`**, đúng cách compiler làm bên dưới.
+
+- `VTable` chứa hai con trỏ hàm: `area` và `scale`. Tham số đầu của mỗi hàm đóng vai trò `this`.
+- Mỗi object có thành viên đầu tiên là `const VTable* vptr`.
+- `Rect` và `Circle` mỗi loại có **một** vtable dùng chung: `rectVTable` và `circleVTable`.
+- `area(s)` và `scale(s, k)` gọi hàm qua vtable, không được kiểm tra kiểu bằng `if`.
+
+`scale` nhân mọi kích thước với `k`. Diện tích hình tròn là `3 * r * r` cho dễ tính.
+--- desc.en
+Rebuild polymorphism **without the `virtual` keyword**, the way the compiler does it underneath.
+
+- `VTable` holds two function pointers: `area` and `scale`. The first parameter of each function plays the role of `this`.
+- Every object has `const VTable* vptr` as its first member.
+- `Rect` and `Circle` each have **one** shared vtable: `rectVTable` and `circleVTable`.
+- `area(s)` and `scale(s, k)` call through the vtable, with no `if` on the type.
+
+`scale` multiplies every dimension by `k`. The area of a circle is `3 * r * r` to keep the arithmetic simple.
+--- starter
+#include <iostream>
+
+struct Shape;
+
+struct VTable {
+    double (*area)(const Shape*);
+    void (*scale)(Shape*, double);
+};
+
+struct Shape {
+    const VTable* vptr;
+};
+
+struct Rect : Shape {
+    double w, h;
+    Rect(double w, double h);
+};
+struct Circle : Shape {
+    double r;
+    explicit Circle(double r);
+};
+
+// 1. Viết các hàm cho từng loại / write the functions for each type
+
+// 2. Tạo hai vtable / create the two vtables
+extern const VTable rectVTable;
+extern const VTable circleVTable;
+
+// 3. Constructor gán vptr / constructors set the vptr
+
+// 4. Gọi qua vtable / call through the vtable
+double area(const Shape* s);
+void scale(Shape* s, double k);
+
+int main() {
+    // Bỏ chú thích khi đã viết xong / uncomment when you are done
+    // Rect r(2, 3);
+    // scale(&r, 2);
+    // std::cout << area(&r) << "\n";   // 24
+}
+--- solution
+#include <iostream>
+
+struct Shape;
+
+struct VTable {
+    double (*area)(const Shape*);
+    void (*scale)(Shape*, double);
+};
+
+struct Shape {
+    const VTable* vptr;
+};
+
+struct Rect : Shape {
+    double w, h;
+    Rect(double w, double h);
+};
+struct Circle : Shape {
+    double r;
+    explicit Circle(double r);
+};
+
+double rectArea(const Shape* s) {
+    auto self = static_cast<const Rect*>(s);
+    return self->w * self->h;
+}
+void rectScale(Shape* s, double k) {
+    auto self = static_cast<Rect*>(s);
+    self->w *= k;
+    self->h *= k;
+}
+double circleArea(const Shape* s) {
+    auto self = static_cast<const Circle*>(s);
+    return 3 * self->r * self->r;
+}
+void circleScale(Shape* s, double k) {
+    static_cast<Circle*>(s)->r *= k;
+}
+
+extern const VTable rectVTable{rectArea, rectScale};
+extern const VTable circleVTable{circleArea, circleScale};
+
+Rect::Rect(double w, double h) : Shape{&rectVTable}, w(w), h(h) {}
+Circle::Circle(double r) : Shape{&circleVTable}, r(r) {}
+
+double area(const Shape* s) { return s->vptr->area(s); }
+void scale(Shape* s, double k) { s->vptr->scale(s, k); }
+
+int main() {
+    Rect r(2, 3);
+    scale(&r, 2);
+    std::cout << area(&r) << "\n";   // 24
+}
+--- wrong
+struct Shape;
+struct VTable { double (*area)(const Shape*); void (*scale)(Shape*, double); };
+struct Shape { const VTable* vptr; };
+struct Rect : Shape { double w, h; Rect(double w, double h); };
+struct Circle : Shape { double r; explicit Circle(double r); };
+double rectArea(const Shape* s) { auto p = static_cast<const Rect*>(s); return p->w * p->h; }
+void rectScale(Shape* s, double k) { static_cast<Rect*>(s)->w *= k; }
+double circleArea(const Shape* s) { auto p = static_cast<const Circle*>(s); return 3 * p->r * p->r; }
+void circleScale(Shape* s, double k) { static_cast<Circle*>(s)->r *= k; }
+extern const VTable rectVTable{rectArea, rectScale};
+extern const VTable circleVTable{circleArea, circleScale};
+Rect::Rect(double w, double h) : Shape{&rectVTable}, w(w), h(h) {}
+Circle::Circle(double r) : Shape{&circleVTable}, r(r) {}
+double area(const Shape* s) { return s->vptr->area(s); }
+void scale(Shape* s, double k) { s->vptr->scale(s, k); }
+--- tests
+TEST("Diện tích gọi qua Shape*|Area through a Shape*") { Rect r(2, 3); Circle c(2); const Shape* a[] = {&r, &c}; CHECK_EQ(area(a[0]), 6.0); CHECK_EQ(area(a[1]), 12.0); }
+TEST("scale rồi tính lại|Scale, then compute again") { Rect r(2, 3); Circle c(1); scale(&r, 2); scale(&c, 2); CHECK_EQ(area(&r), 24.0); CHECK_EQ(area(&c), 12.0); }
+TEST("Object cùng loại dùng chung vtable|Objects of one type share a vtable") { Rect a(1, 1), b(5, 5); Circle c(1); CHECK(a.vptr == b.vptr); CHECK(a.vptr == &rectVTable); CHECK(c.vptr == &circleVTable); }
+HIDDEN("Đổi vptr thì đổi hàm được gọi|Changing the vptr changes the call") { static const VTable fake{[](const Shape*) { return 99.0; }, [](Shape*, double) {}}; Rect r(1, 1); r.vptr = &fake; CHECK_EQ(area(&r), 99.0); }
+--- hints.vi
+- Mỗi hàm nhận `Shape*` rồi ép về kiểu thật: `static_cast<const Rect*>(s)`. Điều này an toàn vì vtable của Rect chỉ gắn vào object Rect.
+- Vtable là một biến toàn cục hằng: `extern const VTable rectVTable{rectArea, rectScale};`. Cần `extern` vì biến const toàn cục mặc định chỉ thấy trong file.
+- Constructor gán con trỏ: `Rect::Rect(double w, double h) : Shape{&rectVTable}, w(w), h(h) {}`. Hàm gọi chỉ có một dòng: `return s->vptr->area(s);`.
+--- hints.en
+- Each function takes a `Shape*` and casts to the real type: `static_cast<const Rect*>(s)`. This is safe because the vtable of Rect is only attached to Rect objects.
+- A vtable is a constant global: `extern const VTable rectVTable{rectArea, rectScale};`. The `extern` is needed because const globals are local to the file by default.
+- The constructor sets the pointer: `Rect::Rect(double w, double h) : Shape{&rectVTable}, w(w), h(h) {}`. The calling function is one line: `return s->vptr->area(s);`.
+--- explain.vi
+`s->vptr->area(s)` chính là ba bước trong bài học: đọc vptr, đọc ô trong bảng, nhảy tới hàm và truyền `this`.
+
+Đây cũng là cách viết đa hình trong C. Kernel Linux làm vậy với `struct file_operations`: mỗi driver điền một bảng con trỏ hàm.
+
+**Nếu bị hỏi "vtable là gì?"**, viết được đoạn này lên bảng là câu trả lời rất thuyết phục.
+--- explain.en
+`s->vptr->area(s)` is exactly the three steps from the lesson: read the vptr, read the slot, jump to the function and pass `this`.
+
+This is also how you write polymorphism in C. The Linux kernel does it with `struct file_operations`: each driver fills in a table of function pointers.
+
+**If you are asked "what is a vtable?"**, writing this on the board is a very convincing answer.

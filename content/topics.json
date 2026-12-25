@@ -1,0 +1,247 @@
+{
+ "groups": [
+  {
+   "color": "text",
+   "vi": "Biên dịch và kiểu dữ liệu",
+   "en": "Compilation and types",
+   "topics": [
+    {
+     "id": "build-link",
+     "vi": "Quá trình biên dịch và link",
+     "en": "Compiling and linking",
+     "tags": "preprocessor linker symbol odr undefined reference header include guard"
+    },
+    {
+     "id": "macro-inline-constexpr",
+     "vi": "Macro, inline, const, constexpr",
+     "en": "Macros, inline, const, constexpr",
+     "tags": "define consteval"
+    },
+    {
+     "id": "integers-ub",
+     "vi": "Kiểu số, ép kiểu ngầm và UB",
+     "en": "Integers, conversions and UB",
+     "tags": "overflow unsigned signed undefined behavior enum class"
+    },
+    {
+     "id": "static-linkage",
+     "vi": "static, extern và linkage",
+     "en": "static, extern and linkage",
+     "tags": "storage duration global"
+    }
+   ]
+  },
+  {
+   "color": "stack",
+   "vi": "Bộ nhớ",
+   "en": "Memory",
+   "topics": [
+    {
+     "id": "memory-layout",
+     "vi": "Memory layout của chương trình",
+     "en": "Program memory layout",
+     "tags": "text data bss heap stack rodata segment bộ nhớ",
+     "ready": true
+    },
+    {
+     "id": "stack-frame",
+     "vi": "Stack frame và lời gọi hàm",
+     "en": "Stack frames and function calls",
+     "tags": "return address recursion stack overflow rvo"
+    },
+    {
+     "id": "heap-new-malloc",
+     "vi": "Heap, malloc và new",
+     "en": "The heap, malloc and new",
+     "tags": "delete free allocator placement fragmentation"
+    },
+    {
+     "id": "pointers-references",
+     "vi": "Con trỏ, tham chiếu và const",
+     "en": "Pointers, references and const",
+     "tags": "pointer nullptr const tham trị"
+    },
+    {
+     "id": "arrays-cstrings",
+     "vi": "Mảng, chuỗi C, memcpy",
+     "en": "Arrays, C strings, memcpy",
+     "tags": "memmove strcpy strncpy decay sizeof"
+    },
+    {
+     "id": "struct-alignment",
+     "vi": "struct, union và alignment",
+     "en": "struct, union and alignment",
+     "tags": "padding bit-field căn lề"
+    },
+    {
+     "id": "memory-bugs",
+     "vi": "Lỗi bộ nhớ và cách dò",
+     "en": "Memory bugs and how to find them",
+     "tags": "leak dangling double free asan valgrind sanitizer"
+    }
+   ]
+  },
+  {
+   "color": "data",
+   "vi": "OOP",
+   "en": "Object-oriented C++",
+   "topics": [
+    {
+     "id": "classes-oop",
+     "vi": "Class và 4 tính chất OOP",
+     "en": "Classes and the four OOP pillars",
+     "tags": "constructor destructor encapsulation struct class this"
+    },
+    {
+     "id": "copy-rule-of-five",
+     "vi": "Copy và Rule of 3/5/0",
+     "en": "Copying and the rule of 3/5/0",
+     "tags": "shallow deep copy constructor assignment"
+    },
+    {
+     "id": "virtual-vtable",
+     "vi": "Virtual, vtable và object slicing",
+     "en": "Virtual functions, vtables and slicing",
+     "tags": "vptr override destructor pure virtual abstract đa hình polymorphism",
+     "ready": true
+    },
+    {
+     "id": "static-dynamic-poly",
+     "vi": "Đa hình tĩnh và động",
+     "en": "Static and dynamic polymorphism",
+     "tags": "crtp overload override variant final"
+    },
+    {
+     "id": "casts-rtti",
+     "vi": "Cast và RTTI",
+     "en": "Casts and RTTI",
+     "tags": "static_cast dynamic_cast reinterpret_cast const_cast typeid aliasing"
+    }
+   ]
+  },
+  {
+   "color": "heap",
+   "vi": "Modern C++",
+   "en": "Modern C++",
+   "topics": [
+    {
+     "id": "raii-exceptions",
+     "vi": "RAII và exception",
+     "en": "RAII and exceptions",
+     "tags": "noexcept unwinding exception safety"
+    },
+    {
+     "id": "smart-pointers",
+     "vi": "Smart pointer",
+     "en": "Smart pointers",
+     "tags": "unique_ptr shared_ptr weak_ptr control block"
+    },
+    {
+     "id": "move-semantics",
+     "vi": "Move semantics",
+     "en": "Move semantics",
+     "tags": "rvalue lvalue std::move forward"
+    },
+    {
+     "id": "lambda-function",
+     "vi": "Lambda, function pointer, std::function",
+     "en": "Lambdas, function pointers, std::function",
+     "tags": "capture closure callback con trỏ hàm"
+    },
+    {
+     "id": "templates",
+     "vi": "Template",
+     "en": "Templates",
+     "tags": "concepts sfinae specialization instantiation"
+    }
+   ]
+  },
+  {
+   "color": "ro",
+   "vi": "STL",
+   "en": "The standard library",
+   "topics": [
+    {
+     "id": "sequence-containers",
+     "vi": "vector, array, deque, list",
+     "en": "vector, array, deque, list",
+     "tags": "reserve capacity"
+    },
+    {
+     "id": "maps-hash",
+     "vi": "map và unordered_map",
+     "en": "map and unordered_map",
+     "tags": "set hash red black tree rehash"
+    },
+    {
+     "id": "strings-views",
+     "vi": "string, string_view, span",
+     "en": "string, string_view, span",
+     "tags": "sso"
+    },
+    {
+     "id": "iterators-algorithms",
+     "vi": "Iterator và thuật toán",
+     "en": "Iterators and algorithms",
+     "tags": "invalidation erase remove sort"
+    }
+   ]
+  },
+  {
+   "color": "red",
+   "vi": "CPU, hệ điều hành và đa luồng",
+   "en": "CPU, operating system and threads",
+   "topics": [
+    {
+     "id": "cpu-cache",
+     "vi": "Cache, pipeline, branch prediction",
+     "en": "Caches, pipelines, branch prediction",
+     "tags": "cache line locality prefetch"
+    },
+    {
+     "id": "virtual-memory",
+     "vi": "Virtual memory, page table, TLB",
+     "en": "Virtual memory, page tables, the TLB",
+     "tags": "page fault mmap swap"
+    },
+    {
+     "id": "process-thread-ipc",
+     "vi": "Process, thread và IPC",
+     "en": "Processes, threads and IPC",
+     "tags": "fork context switch shared memory pipe"
+    },
+    {
+     "id": "race-mutex",
+     "vi": "Race condition, mutex, semaphore",
+     "en": "Races, mutexes, semaphores",
+     "tags": "spinlock lock_guard data race"
+    },
+    {
+     "id": "deadlock-condvar",
+     "vi": "Deadlock và condition_variable",
+     "en": "Deadlock and condition_variable",
+     "tags": "producer consumer spurious wakeup"
+    },
+    {
+     "id": "atomics-memory-order",
+     "vi": "atomic và memory order",
+     "en": "Atomics and memory order",
+     "tags": "volatile false sharing cas acquire release"
+    }
+   ]
+  },
+  {
+   "color": "gray",
+   "vi": "Thiết kế",
+   "en": "Design",
+   "topics": [
+    {
+     "id": "solid-patterns",
+     "vi": "SOLID và design pattern",
+     "en": "SOLID and design patterns",
+     "tags": "singleton observer factory dependency injection"
+    }
+   ]
+  }
+ ]
+}
