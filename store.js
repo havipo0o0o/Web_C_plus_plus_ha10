@@ -56,7 +56,8 @@ export function keep() {
   if (linked()) { clearTimeout(timer); timer = setTimeout(sync, Math.max(8000, lastPush + 60000 - Date.now())); }
 }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const did = () => { P.days[today()] = (P.days[today()] || 0) + 1; keep(); };
+let asked = false;      // xin trình duyệt đừng tự dọn tiến độ khi máy đầy
+const did = () => { P.days[today()] = (P.days[today()] || 0) + 1; keep(); if (!asked) { asked = true; navigator.storage?.persist?.().catch(() => {}); } };
 export const daysIn = n => Array.from({ length: n }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }).filter(k => P.days[k]).length;
 export const setQ = (id, v) => { if (v === null) delete P.q[id]; else P.q[id] = v; P.qt[id] = Date.now(); did(); };
 // Điểm dưới 6 thì đưa vào danh sách cần ôn, từ 8 trở lên coi là chắc
