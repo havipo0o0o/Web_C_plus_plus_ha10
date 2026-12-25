@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">
+<text x="14" y="22" class="d" data-en="objects: data only">object: chỉ có dữ liệu</text>
+<g class="stack"><rect class="box" x="14" y="34" width="130" height="56"/><text x="24" y="54" class="h tc">a</text><text x="24" y="76" class="m">balance = 10</text><rect class="box" x="14" y="110" width="130" height="56"/><text x="24" y="130" class="h tc">b</text><text x="24" y="152" class="m">balance = 99</text></g>
+<g data-from="2"><text x="216" y="22" class="d" data-en="text: one copy of the code">text: code chỉ có một bản</text><g class="text"><rect class="box" x="216" y="34" width="170" height="78"/><text x="226" y="56" class="m">Account::add:</text><text x="226" y="78" class="m">[rdi] += esi</text><text x="226" y="100" class="m">ret</text></g></g>
+<g data-from="3"><g class="data"><rect class="box" x="216" y="150" width="170" height="54"/><text x="226" y="172" class="m">rdi = this</text><text x="226" y="194" class="m">esi = 5</text></g></g>
+<g data-from="3" data-to="3"><g class="data"><path class="arr" d="M216 168L156 76"/><path class="tip" d="M149 65l11 7-9 6z"/></g><text x="14" y="236" class="m">a.add(5);</text></g>
+<g data-from="4"><g class="data"><path class="arr" d="M216 168L156 141"/><path class="tip" d="M145 136l13 0-5 11z"/></g><text x="14" y="236" class="m">b.add(5);</text></g>
+</svg>

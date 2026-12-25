@@ -1,0 +1,241 @@
+=== co-predict-order
+level: 1
+time: 8
+title.vi: Thứ tự tạo và hủy
+title.en: Construction and destruction order
+--- desc.vi
+Viết ra những gì chương trình in, trên một dòng.
+--- desc.en
+Write down what the program prints, on one line.
+--- code
+#include <iostream>
+
+struct P {
+    char c;
+    P(char c) : c(c) { std::cout << c; }
+    ~P() { std::cout << char(c - 32); }     // chữ hoa / upper case
+};
+
+struct Animal {
+    P a{'a'};
+    Animal() { std::cout << "1"; }
+    ~Animal() { std::cout << "2"; }
+};
+
+struct Dog : Animal {
+    P x, y;
+    Dog() : y('y'), x('x') { std::cout << "3"; }
+    ~Dog() { std::cout << "4"; }
+};
+
+int main() {
+    Dog d;
+    std::cout << "|";
+}
+--- expected
+a1xy3|4YX2A
+--- hints.vi
+- Lớp cha được tạo hoàn chỉnh trước, gồm cả thành viên và thân constructor của nó.
+- `x` khai báo trước `y`, dù danh sách khởi tạo viết ngược lại.
+- Khi hủy, thân destructor chạy **trước**, rồi tới các thành viên theo thứ tự ngược.
+--- hints.en
+- The base is fully constructed first, including its members and constructor body.
+- `x` is declared before `y`, even though the initializer list is written the other way.
+- On destruction the destructor body runs **first**, then the members in reverse order.
+--- explain.vi
+Tạo: `a`, `1`, `x`, `y`, `3`. Hủy là ảnh trong gương: `4`, `Y`, `X`, `2`, `A`.
+
+Mẹo kiểm tra nhanh: đọc phần sau dấu `|` từ phải sang trái phải khớp với phần trước.
+--- explain.en
+Construction: `a`, `1`, `x`, `y`, `3`. Destruction is its mirror image: `4`, `Y`, `X`, `2`, `A`.
+
+A quick check: reading the part after `|` from right to left must match the part before it.
+
+=== co-write-account
+level: 4
+time: 15
+title.vi: Class giữ được invariant
+title.en: A class that keeps its invariant
+--- desc.vi
+Viết `Account`. Số dư **không bao giờ** được âm.
+
+- `explicit Account(long long initial = 0)`: ném `std::invalid_argument` nếu âm.
+- `long long balance() const`
+- `Account& deposit(long long n)`: cộng tiền, trả về chính object để gọi nối tiếp. `n <= 0` thì ném `std::invalid_argument`.
+- `bool withdraw(long long n)`: `n <= 0` thì ném `std::invalid_argument`; không đủ tiền thì trả `false` và không đổi gì.
+--- desc.en
+Write `Account`. The balance must **never** be negative.
+
+- `explicit Account(long long initial = 0)`: throws `std::invalid_argument` if negative.
+- `long long balance() const`
+- `Account& deposit(long long n)`: adds money and returns the object itself for chained calls. Throws `std::invalid_argument` if `n <= 0`.
+- `bool withdraw(long long n)`: throws `std::invalid_argument` if `n <= 0`; if there is not enough money, returns `false` and changes nothing.
+--- starter
+#include <iostream>
+#include <stdexcept>
+
+class Account {
+public:
+    explicit Account(long long initial = 0) { (void)initial; }
+    long long balance() const { return 0; }
+    Account& deposit(long long n) { (void)n; return *this; }
+    bool withdraw(long long n) { (void)n; return false; }
+};
+
+int main() {
+    Account a(10);
+    a.deposit(5).deposit(5);
+    std::cout << a.withdraw(100) << " " << a.balance() << "\n";   // 0 20
+}
+--- solution
+#include <iostream>
+#include <stdexcept>
+
+class Account {
+    long long balance_;
+    static void requirePositive(long long n) {
+        if (n <= 0) throw std::invalid_argument("amount must be positive");
+    }
+public:
+    explicit Account(long long initial = 0) : balance_(initial) {
+        if (initial < 0) throw std::invalid_argument("negative balance");
+    }
+    long long balance() const { return balance_; }
+    Account& deposit(long long n) {
+        requirePositive(n);
+        balance_ += n;
+        return *this;
+    }
+    bool withdraw(long long n) {
+        requirePositive(n);
+        if (n > balance_) return false;
+        balance_ -= n;
+        return true;
+    }
+};
+
+int main() {
+    Account a(10);
+    a.deposit(5).deposit(5);
+    std::cout << a.withdraw(100) << " " << a.balance() << "\n";   // 0 20
+}
+--- wrong
+#include <stdexcept>
+class Account {
+    long long b;
+public:
+    explicit Account(long long i = 0) : b(i) { if (i < 0) throw std::invalid_argument(""); }
+    long long balance() const { return b; }
+    Account deposit(long long n) { if (n <= 0) throw std::invalid_argument(""); b += n; return *this; }
+    bool withdraw(long long n) { if (n <= 0) throw std::invalid_argument(""); if (n > b) return false; b -= n; return true; }
+};
+--- tests
+#include <type_traits>
+template <class F> bool throwsBad(F f) { try { f(); } catch (const std::invalid_argument&) { return true; } return false; }
+TEST("Gọi nối tiếp|Chained calls") { Account a; a.deposit(1).deposit(2).deposit(3); CHECK_EQ(a.balance(), 6); }
+TEST("Rút tiền|Withdrawing") { Account a(10); CHECK(a.withdraw(10)); CHECK_EQ(a.balance(), 0); CHECK(!a.withdraw(1)); CHECK_EQ(a.balance(), 0); }
+TEST("Từ chối giá trị sai|Rejects bad values") { CHECK(throwsBad([] { Account a(-1); })); Account a(5); CHECK(throwsBad([&] { a.deposit(-5); })); CHECK(throwsBad([&] { a.withdraw(-5); })); CHECK(throwsBad([&] { a.withdraw(0); })); CHECK_EQ(a.balance(), 5); }
+HIDDEN("Không đổi kiểu ngầm từ số|No implicit conversion from a number") { CHECK(!(std::is_convertible_v<long long, Account>)); }
+--- hints.vi
+- `deposit` phải trả về tham chiếu. Trả về theo giá trị thì lời gọi thứ hai cộng vào một bản copy.
+- Kiểm tra trước, sửa sau. Nhờ vậy khi ném exception thì object chưa đổi gì.
+- `withdraw(-5)` mà không kiểm tra sẽ thành gửi thêm tiền.
+--- hints.en
+- `deposit` must return a reference. Returning by value makes the second call add to a copy.
+- Check first, modify second. Then nothing has changed if you throw.
+- Without a check, `withdraw(-5)` would add money.
+--- explain.vi
+Không có `setBalance`: mọi thay đổi đều qua hành động có kiểm tra, nên invariant không thể bị phá từ ngoài.
+
+Câu hỏi tiếp hay gặp: hai thread cùng `withdraw` thì sao? Cả hai có thể cùng thấy đủ tiền. Phải khóa mutex bao cả bước kiểm tra lẫn bước trừ.
+--- explain.en
+There is no `setBalance`: every change goes through an action that checks, so nothing outside can break the invariant.
+
+A common follow-up: what if two threads call `withdraw`? Both may see enough money. A mutex must cover both the check and the subtraction.
+
+=== co-fix-stack
+level: 3
+time: 12
+title.vi: Kế thừa sai chỗ
+title.en: Inheritance in the wrong place
+--- desc.vi
+`Stack` kế thừa `std::vector<int>` nên người dùng gọi được `insert`, `[]`, `begin`... và phá thứ tự vào sau ra trước. Sửa sang composition. Chỉ còn: `push`, `pop` (trả giá trị đỉnh; rỗng thì ném `std::out_of_range`), `size`, `empty`.
+--- desc.en
+`Stack` inherits from `std::vector<int>`, so users can call `insert`, `[]`, `begin`... and break the last-in, first-out order. Switch to composition. Keep only `push`, `pop` (returns the top value; throws `std::out_of_range` when empty), `size` and `empty`.
+--- starter
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+class Stack : public std::vector<int> {
+public:
+    void push(int v) { push_back(v); }
+    int pop() {
+        int v = back();
+        pop_back();
+        return v;
+    }
+};
+
+int main() {
+    Stack s;
+    s.push(1);
+    s.push(2);
+    std::cout << s.pop() << s.size() << "\n";    // 21
+}
+--- solution
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+class Stack {
+    std::vector<int> data_;
+public:
+    void push(int v) { data_.push_back(v); }
+    int pop() {
+        if (data_.empty()) throw std::out_of_range("pop on empty stack");
+        int v = data_.back();
+        data_.pop_back();
+        return v;
+    }
+    std::size_t size() const { return data_.size(); }
+    bool empty() const { return data_.empty(); }
+};
+
+int main() {
+    Stack s;
+    s.push(1);
+    s.push(2);
+    std::cout << s.pop() << s.size() << "\n";    // 21
+}
+--- wrong
+#include <stdexcept>
+#include <vector>
+class Stack : public std::vector<int> {
+public:
+    void push(int v) { push_back(v); }
+    int pop() { if (empty()) throw std::out_of_range(""); int v = back(); pop_back(); return v; }
+};
+--- tests
+#include <type_traits>
+template <class T> concept HasInsert = requires(T t) { t.insert(t.begin(), 1); };
+template <class T> concept HasIndex = requires(T t) { t[0]; };
+TEST("Vào sau ra trước|Last in, first out") { Stack s; s.push(1); s.push(2); s.push(3); CHECK_EQ(s.pop(), 3); CHECK_EQ(s.pop(), 2); CHECK_EQ(s.size(), 1u); CHECK(!s.empty()); }
+TEST("pop khi rỗng ném exception|pop on empty throws") { Stack s; bool ok = false; try { s.pop(); } catch (const std::out_of_range&) { ok = true; } CHECK(ok); }
+HIDDEN("Không lộ hàm của vector|Does not expose vector's functions") { CHECK(!HasInsert<Stack>); CHECK(!HasIndex<Stack>); CHECK(!(std::is_convertible_v<Stack*, std::vector<int>*>)); }
+--- hints.vi
+- Đưa vector thành thành viên `private`.
+- `size` và `empty` gọi tiếp sang vector. Nhớ `const`.
+- `back()` trên vector rỗng là UB, nên kiểm tra trước.
+--- hints.en
+- Make the vector a `private` member.
+- `size` and `empty` forward to the vector. Remember `const`.
+- `back()` on an empty vector is UB, so check first.
+--- explain.vi
+Stack không phải "là một" vector, nó chỉ *được cài bằng* vector. Dùng composition thì sau này đổi sang `std::deque` cũng không ai biết.
+
+Thêm một lý do: `std::vector` không có destructor ảo, nên `delete` một `Stack` qua con trỏ `vector*` là UB.
+--- explain.en
+A stack is not "a" vector; it is only *implemented with* one. With composition you could switch to `std::deque` later and nobody would notice.
+
+One more reason: `std::vector` has no virtual destructor, so deleting a `Stack` through a `vector*` is UB.

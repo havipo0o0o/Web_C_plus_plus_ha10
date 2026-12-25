@@ -1,0 +1,297 @@
+=== cr-predict-calls
+level: 1
+time: 8
+title.vi: Hàm đặc biệt nào được gọi?
+title.en: Which special function is called?
+--- desc.vi
+Viết ra những gì chương trình in. `C` là copy constructor, `M` là move constructor, `=c` là copy assignment, `=m` là move assignment.
+--- desc.en
+Write down what the program prints. `C` is the copy constructor, `M` the move constructor, `=c` copy assignment and `=m` move assignment.
+--- code
+#include <iostream>
+#include <utility>
+
+struct T {
+    T() { std::cout << "D "; }
+    T(const T&) { std::cout << "C "; }
+    T(T&&) noexcept { std::cout << "M "; }
+    T& operator=(const T&) { std::cout << "=c "; return *this; }
+    T& operator=(T&&) noexcept { std::cout << "=m "; return *this; }
+};
+
+T make() { return T(); }
+void take(T) {}
+
+int main() {
+    T a;
+    T b = a;
+    b = a;
+    T c = make();
+    c = make();
+    take(a);
+    take(std::move(a));
+    take(T());
+}
+--- expected
+D C =c D D =m C M D
+--- hints.vi
+- `T b = a;` tạo object mới, dù có dấu `=`.
+- Từ C++17, object tạm trả về được dựng thẳng vào đích: không có `M`.
+- `c = make()` gán vào object đã có, từ một object tạm.
+--- hints.en
+- `T b = a;` creates a new object, despite the `=`.
+- Since C++17 a returned temporary is built directly in its destination: no `M`.
+- `c = make()` assigns to an existing object from a temporary.
+--- explain.vi
+Theo từng dòng: `D` · `C` · `=c` · `D` (không move) · `D =m` · `C` · `M` · `D` (dựng thẳng vào tham số).
+--- explain.en
+Line by line: `D` · `C` · `=c` · `D` (no move) · `D =m` · `C` · `M` · `D` (built directly in the parameter).
+
+=== cr-write-string
+level: 5
+time: 30
+title.vi: Viết class String (Rule of 5)
+title.en: Write a String class (rule of 5)
+--- desc.vi
+Bài kinh điển nhất của phỏng vấn C++. Viết `String` tự quản lý mảng `char` trên heap, không dùng `std::string` hay `std::vector`:
+
+- `String(const char* s = "")`, destructor, copy và move constructor, toán tử gán cho cả copy và move.
+- `size_t size() const`, `const char* c_str() const` (luôn kết thúc bằng `\0`).
+- `String& operator+=(const String& o)`; `s += s` phải đúng.
+- `bool operator==(const String& o) const`.
+
+Sau khi bị move đi, object vẫn phải dùng được: `size()` là 0 và `c_str()` là chuỗi rỗng.
+--- desc.en
+The most classic C++ interview task. Write a `String` that manages a `char` array on the heap by itself, without `std::string` or `std::vector`:
+
+- `String(const char* s = "")`, destructor, copy and move constructors, assignment for both copy and move.
+- `size_t size() const`, `const char* c_str() const` (always ends with `\0`).
+- `String& operator+=(const String& o)`; `s += s` must work.
+- `bool operator==(const String& o) const`.
+
+After being moved from, an object must still be usable: `size()` is 0 and `c_str()` is an empty string.
+--- starter
+#include <cstddef>
+#include <cstring>
+#include <iostream>
+#include <utility>
+
+class String {
+public:
+    String(const char* s = "") { (void)s; }
+    // destructor, copy, move, operator=
+
+    std::size_t size() const { return 0; }
+    const char* c_str() const { return ""; }
+    String& operator+=(const String& o) { (void)o; return *this; }
+    bool operator==(const String& o) const { (void)o; return false; }
+};
+
+int main() {
+    String a("ab"), b = a;
+    b += a;
+    std::cout << b.c_str() << " " << b.size() << "\n";    // abab 4
+}
+--- solution
+#include <cstddef>
+#include <cstring>
+#include <iostream>
+#include <utility>
+
+class String {
+    std::size_t size_ = 0;
+    char* data_ = nullptr;                     // nullptr nghĩa là rỗng / nullptr means empty
+public:
+    String(const char* s = "") : size_(std::strlen(s)) {
+        if (size_) {
+            data_ = new char[size_ + 1];
+            std::memcpy(data_, s, size_ + 1);
+        }
+    }
+    ~String() { delete[] data_; }
+
+    String(const String& o) : String(o.c_str()) {}
+    String(String&& o) noexcept : size_(std::exchange(o.size_, 0)), data_(std::exchange(o.data_, nullptr)) {}
+    String& operator=(String o) noexcept {     // copy hoặc move vào o, rồi tráo / copied or moved into o, then swapped
+        std::swap(size_, o.size_);
+        std::swap(data_, o.data_);
+        return *this;
+    }
+
+    std::size_t size() const { return size_; }
+    const char* c_str() const { return data_ ? data_ : ""; }
+
+    String& operator+=(const String& o) {
+        std::size_t n = size_ + o.size_;
+        char* p = new char[n + 1];             // cấp phát trước, chưa đụng dữ liệu cũ / allocate first, old data untouched
+        std::memcpy(p, c_str(), size_);
+        std::memcpy(p + size_, o.c_str(), o.size_);
+        p[n] = '\0';
+        delete[] data_;                        // o đã chép xong, kể cả khi o là chính mình / o is fully copied, even if it is *this
+        data_ = p;
+        size_ = n;
+        return *this;
+    }
+    bool operator==(const String& o) const {
+        return size_ == o.size_ && std::memcmp(c_str(), o.c_str(), size_) == 0;
+    }
+};
+
+int main() {
+    String a("ab"), b = a;
+    b += a;
+    std::cout << b.c_str() << " " << b.size() << "\n";    // abab 4
+}
+--- wrong
+#include <cstddef>
+#include <cstring>
+#include <utility>
+class String {
+    std::size_t n; char* p;
+public:
+    String(const char* s = "") : n(std::strlen(s)), p(new char[n + 1]) { std::strcpy(p, s); }
+    ~String() { delete[] p; }
+    String(const String& o) : String(o.p) {}
+    String(String&& o) noexcept : n(o.n), p(o.p) { o.p = nullptr; o.n = 0; }
+    String& operator=(const String& o) { delete[] p; n = o.n; p = new char[n + 1]; std::strcpy(p, o.p); return *this; }
+    std::size_t size() const { return n; }
+    const char* c_str() const { return p; }
+    String& operator+=(const String& o) { char* q = new char[n + o.n + 1]; std::strcpy(q, p); std::strcat(q, o.p); delete[] p; p = q; n = std::strlen(p); return *this; }
+    bool operator==(const String& o) const { return !std::strcmp(p, o.p); }
+};
+--- tests
+#include <string>
+#include <type_traits>
+#include <vector>
+TEST("Tạo và copy độc lập|Create and copy independently") { String a("hello"); String b = a; b += String("!"); CHECK_EQ(std::string(a.c_str()), "hello"); CHECK_EQ(std::string(b.c_str()), "hello!"); CHECK_EQ(b.size(), 6u); }
+TEST("Gán|Assignment") { String a("one"), b("a longer text"); b = a; CHECK(b == a); a = String("two"); CHECK_EQ(std::string(b.c_str()), "one"); }
+TEST("Move|Move") { String a("move me"); String b = std::move(a); CHECK_EQ(std::string(b.c_str()), "move me"); CHECK_EQ(a.size(), 0u); CHECK_EQ(std::string(a.c_str()), ""); a = b; CHECK(a == b); }
+HIDDEN("Tự gán và s += s|Self-assignment and s += s") { String s("xy"); String& r = s; s = r; CHECK_EQ(std::string(s.c_str()), "xy"); s += r; CHECK_EQ(std::string(s.c_str()), "xyxy"); }
+HIDDEN("Chuỗi rỗng|Empty strings") { String a, b(""); CHECK(a == b); a += b; CHECK_EQ(a.size(), 0u); a += String("z"); CHECK_EQ(std::string(a.c_str()), "z"); CHECK(!(a == b)); }
+HIDDEN("Move là noexcept, dùng được trong vector|noexcept move, works in a vector") { CHECK(std::is_nothrow_move_constructible_v<String>); std::vector<String> v; for (int i = 0; i < 50; ++i) v.push_back(String("item")); CHECK_EQ(std::string(v[0].c_str()), "item"); }
+--- hints.vi
+- Bắt đầu với constructor và destructor. Nhớ `strlen + 1`.
+- Move: lấy con trỏ của `o` rồi đặt `o` về trạng thái rỗng, bằng `std::exchange`. Quyết định: `nullptr` nghĩa là chuỗi rỗng, và `c_str()` xử lý trường hợp đó.
+- Toán tử gán: nhận `String o` theo giá trị rồi `swap`. `+=`: cấp phát vùng mới, chép cả hai, rồi mới xóa vùng cũ.
+--- hints.en
+- Start with the constructor and destructor. Remember `strlen + 1`.
+- Move: take `o`'s pointer and leave `o` empty with `std::exchange`. Decide that `nullptr` means an empty string, and handle that in `c_str()`.
+- Assignment: take `String o` by value, then `swap`. For `+=`: allocate the new block, copy both parts, and only then delete the old one.
+--- explain.vi
+Khi viết trên bảng, hãy nói to các quyết định: vì sao move `noexcept`, vì sao trạng thái sau move là chuỗi rỗng, vì sao cấp phát trước khi xóa.
+
+Cải tiến có thể nêu thêm: giữ `capacity` để `+=` nhiều lần là O(1) khấu hao; thêm SSO để chuỗi ngắn không cần heap.
+--- explain.en
+When writing this on a whiteboard, say your decisions out loud: why the moves are `noexcept`, why the moved-from state is an empty string, why you allocate before deleting.
+
+Improvements you can mention: keep a `capacity` so repeated `+=` is amortized O(1); add SSO so short strings need no heap.
+
+=== cr-fix-clone
+level: 3
+time: 12
+title.vi: Copy danh sách hình
+title.en: Copy a list of shapes
+--- desc.vi
+`Canvas` giữ các `unique_ptr<Shape>`. Hàm `copy()` tạo ra canvas mới nhưng mọi hình đều có diện tích 0, vì phần lớp con bị cắt mất. Thêm hàm ảo `clone` và sửa `copy()`.
+--- desc.en
+`Canvas` holds `unique_ptr<Shape>`s. Its `copy()` creates a new canvas, but every shape has area 0 because the derived part is sliced off. Add a virtual `clone` and fix `copy()`.
+--- starter
+#include <iostream>
+#include <memory>
+#include <vector>
+
+struct Shape {
+    virtual ~Shape() = default;
+    virtual int area() const { return 0; }
+};
+struct Square : Shape {
+    int a;
+    explicit Square(int a) : a(a) {}
+    int area() const override { return a * a; }
+};
+struct Rect : Shape {
+    int w, h;
+    Rect(int w, int h) : w(w), h(h) {}
+    int area() const override { return w * h; }
+};
+
+struct Canvas {
+    std::vector<std::unique_ptr<Shape>> shapes;
+    int total() const { int s = 0; for (auto& p : shapes) s += p->area(); return s; }
+    Canvas copy() const {
+        Canvas c;
+        for (auto& p : shapes) c.shapes.push_back(std::make_unique<Shape>(*p));
+        return c;
+    }
+};
+
+int main() {
+    Canvas c;
+    c.shapes.push_back(std::make_unique<Square>(3));
+    std::cout << c.copy().total() << "\n";    // 9
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <vector>
+
+struct Shape {
+    virtual ~Shape() = default;
+    virtual int area() const { return 0; }
+    virtual std::unique_ptr<Shape> clone() const = 0;
+};
+struct Square : Shape {
+    int a;
+    explicit Square(int a) : a(a) {}
+    int area() const override { return a * a; }
+    std::unique_ptr<Shape> clone() const override { return std::make_unique<Square>(*this); }
+};
+struct Rect : Shape {
+    int w, h;
+    Rect(int w, int h) : w(w), h(h) {}
+    int area() const override { return w * h; }
+    std::unique_ptr<Shape> clone() const override { return std::make_unique<Rect>(*this); }
+};
+
+struct Canvas {
+    std::vector<std::unique_ptr<Shape>> shapes;
+    int total() const { int s = 0; for (auto& p : shapes) s += p->area(); return s; }
+    Canvas copy() const {
+        Canvas c;
+        for (auto& p : shapes) c.shapes.push_back(p->clone());
+        return c;
+    }
+};
+
+int main() {
+    Canvas c;
+    c.shapes.push_back(std::make_unique<Square>(3));
+    std::cout << c.copy().total() << "\n";    // 9
+}
+--- wrong
+#include <memory>
+#include <vector>
+struct Shape { virtual ~Shape() = default; virtual int area() const { return 0; } };
+struct Square : Shape { int a; explicit Square(int a) : a(a) {} int area() const override { return a * a; } };
+struct Rect : Shape { int w, h; Rect(int w, int h) : w(w), h(h) {} int area() const override { return w * h; } };
+struct Canvas {
+    std::vector<std::unique_ptr<Shape>> shapes;
+    int total() const { int s = 0; for (auto& p : shapes) s += p->area(); return s; }
+    Canvas copy() const { Canvas c; for (auto& p : shapes) c.shapes.push_back(std::make_unique<Square>(p->area() == 9 ? 3 : 0)); return c; }
+};
+--- tests
+TEST("Copy giữ đúng diện tích|The copy keeps its area") { Canvas c; c.shapes.push_back(std::make_unique<Square>(3)); c.shapes.push_back(std::make_unique<Rect>(2, 5)); CHECK_EQ(c.copy().total(), 19); }
+TEST("Hai canvas độc lập|Independent canvases") { Canvas c; c.shapes.push_back(std::make_unique<Square>(3)); Canvas d = c.copy(); static_cast<Square*>(c.shapes[0].get())->a = 10; CHECK_EQ(c.total(), 100); CHECK_EQ(d.total(), 9); }
+HIDDEN("Giữ đúng kiểu và canvas rỗng|Keeps the type; empty canvas") { Canvas c; CHECK_EQ(c.copy().total(), 0); c.shapes.push_back(std::make_unique<Rect>(4, 1)); Canvas d = c.copy(); auto* r = dynamic_cast<Rect*>(d.shapes[0].get()); CHECK(r != nullptr); if (r) CHECK_EQ(r->h, 1); }
+--- hints.vi
+- `make_unique<Shape>(*p)` luôn tạo ra đúng một `Shape`, dù `*p` thật là gì.
+- Chỉ object mới biết kiểu thật của nó. Vậy hãy bảo nó tự copy, qua một hàm ảo.
+- `clone` trong `Square`: `return std::make_unique<Square>(*this);`
+--- hints.en
+- `make_unique<Shape>(*p)` always creates a plain `Shape`, whatever `*p` really is.
+- Only the object knows its real type. So ask it to copy itself, through a virtual function.
+- `clone` in `Square`: `return std::make_unique<Square>(*this);`
+--- explain.vi
+Để `clone` thuần ảo thì `Shape` thành class trừu tượng, và dòng sai ban đầu không biên dịch được nữa. Đó là điểm hay: lỗi slicing bị chặn từ lúc biên dịch.
+--- explain.en
+Making `clone` pure virtual turns `Shape` into an abstract class, so the original faulty line no longer compiles. That is a bonus: slicing is now blocked at compile time.

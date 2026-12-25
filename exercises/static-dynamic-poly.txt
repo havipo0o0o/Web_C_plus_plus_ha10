@@ -1,0 +1,242 @@
+=== sp-predict-overload
+level: 1
+time: 8
+title.vi: Compiler chọn hàm nào?
+title.en: Which function does the compiler pick?
+--- desc.vi
+Viết ra những gì chương trình in.
+--- desc.en
+Write down what the program prints.
+--- code
+#include <iostream>
+
+void f(int)          { std::cout << "int "; }
+void f(double)       { std::cout << "double "; }
+void f(const char*)  { std::cout << "text "; }
+template <class T>
+void f(T)            { std::cout << "template "; }
+
+struct Base { void g(int) { std::cout << "B.int "; } };
+struct Derived : Base { void g(double) { std::cout << "D.double "; } };
+
+int main() {
+    f(1);
+    f(1.5f);
+    f('a');
+    f("hi");
+    Derived d;
+    d.g(1);
+    static_cast<Base&>(d).g(1);
+}
+--- expected
+int template template text D.double B.int
+--- hints.vi
+- Khớp chính xác thắng thăng kiểu. Template với `T = float` là khớp chính xác.
+- `'a'` là `char`. `f(int)` cần thăng kiểu, còn template thì không.
+- `Derived::g` che `Base::g`, dù `g(int)` khớp hơn.
+--- hints.en
+- An exact match beats a promotion. The template with `T = float` is an exact match.
+- `'a'` is a `char`. `f(int)` needs a promotion; the template does not.
+- `Derived::g` hides `Base::g`, even though `g(int)` matches better.
+--- explain.vi
+- `f(1)`: cả `f(int)` và template đều khớp chính xác, hàm thường thắng.
+- `f(1.5f)`: thăng lên `double` thua template với `T = float`.
+- `f('a')`: thăng lên `int` thua template với `T = char`.
+- `f("hi")`: mảng đổi thành con trỏ vẫn tính là khớp chính xác, hàm thường thắng.
+- Hai dòng cuối: tìm tên theo phạm vi của kiểu tĩnh.
+--- explain.en
+- `f(1)`: both `f(int)` and the template match exactly, and the ordinary function wins.
+- `f(1.5f)`: promoting to `double` loses to the template with `T = float`.
+- `f('a')`: promoting to `int` loses to the template with `T = char`.
+- `f("hi")`: array-to-pointer still counts as an exact match, so the ordinary function wins.
+- The last two lines: names are looked up in the scope of the static type.
+
+=== sp-write-variant
+level: 4
+time: 15
+title.vi: Hình học với std::variant
+title.en: Shapes with std::variant
+--- desc.vi
+Có ba kiểu `Circle`, `Rect`, `Triangle` không liên quan nhau. Viết:
+
+- `double area(const Shape& s)`: tròn `3 * r * r` (dùng 3 cho dễ tính), chữ nhật `w * h`, tam giác `b * h / 2`.
+- `size_t countCircles(const std::vector<Shape>& v)`
+
+Không dùng kế thừa hay hàm ảo.
+--- desc.en
+`Circle`, `Rect` and `Triangle` are three unrelated types. Write:
+
+- `double area(const Shape& s)`: circle `3 * r * r` (use 3 to keep it simple), rectangle `w * h`, triangle `b * h / 2`.
+- `size_t countCircles(const std::vector<Shape>& v)`
+
+Do not use inheritance or virtual functions.
+--- starter
+#include <iostream>
+#include <variant>
+#include <vector>
+
+struct Circle { double r; };
+struct Rect { double w, h; };
+struct Triangle { double b, h; };
+using Shape = std::variant<Circle, Rect, Triangle>;
+
+double area(const Shape& s) {
+    // viết ở đây / write here
+    (void)s;
+    return 0;
+}
+
+std::size_t countCircles(const std::vector<Shape>& v) {
+    (void)v;
+    return 0;
+}
+
+int main() {
+    std::cout << area(Rect{2, 3}) << "\n";     // 6
+}
+--- solution
+#include <iostream>
+#include <variant>
+#include <vector>
+
+struct Circle { double r; };
+struct Rect { double w, h; };
+struct Triangle { double b, h; };
+using Shape = std::variant<Circle, Rect, Triangle>;
+
+struct AreaOf {
+    double operator()(const Circle& c) const { return 3 * c.r * c.r; }
+    double operator()(const Rect& r) const { return r.w * r.h; }
+    double operator()(const Triangle& t) const { return t.b * t.h / 2; }
+};
+
+double area(const Shape& s) { return std::visit(AreaOf{}, s); }
+
+std::size_t countCircles(const std::vector<Shape>& v) {
+    std::size_t n = 0;
+    for (const auto& s : v) n += std::holds_alternative<Circle>(s);
+    return n;
+}
+
+int main() {
+    std::cout << area(Rect{2, 3}) << "\n";     // 6
+}
+--- wrong
+#include <variant>
+#include <vector>
+struct Circle { double r; };
+struct Rect { double w, h; };
+struct Triangle { double b, h; };
+using Shape = std::variant<Circle, Rect, Triangle>;
+double area(const Shape& s) {
+    if (auto* c = std::get_if<Circle>(&s)) return 3 * c->r * c->r;
+    if (auto* r = std::get_if<Rect>(&s)) return r->w * r->h;
+    return 0;
+}
+std::size_t countCircles(const std::vector<Shape>& v) { std::size_t n = 0; for (auto& s : v) n += s.index() == 0; return n; }
+--- tests
+TEST("Diện tích từng loại|Area of each kind") { CHECK_EQ(area(Circle{2}), 12.0); CHECK_EQ(area(Rect{2, 3}), 6.0); CHECK_EQ(area(Triangle{4, 5}), 10.0); }
+TEST("Đếm hình tròn|Counts circles") { std::vector<Shape> v{Circle{1}, Rect{1, 1}, Circle{2}}; CHECK_EQ(countCircles(v), 2u); CHECK_EQ(countCircles({}), 0u); }
+HIDDEN("Đổi kiểu đang giữ|Changing the held type") { Shape s = Circle{1}; CHECK_EQ(area(s), 3.0); s = Triangle{2, 2}; CHECK_EQ(area(s), 2.0); }
+--- hints.vi
+- `std::visit(f, s)` gọi `f` với giá trị đang giữ, đúng kiểu của nó.
+- `f` có thể là một struct có ba `operator()` nhận ba kiểu.
+- `std::holds_alternative<Circle>(s)` cho biết đang giữ `Circle` hay không.
+--- hints.en
+- `std::visit(f, s)` calls `f` with the held value in its real type.
+- `f` can be a struct with three `operator()`s taking the three types.
+- `std::holds_alternative<Circle>(s)` tells you whether it holds a `Circle`.
+--- explain.vi
+Lợi thế của `visit` so với chuỗi `if (get_if...)`: thêm `Hexagon` vào `Shape` mà quên viết `operator()` thì **không biên dịch được**. Với chuỗi `if`, chương trình lặng lẽ trả 0.
+--- explain.en
+The advantage of `visit` over a chain of `if (get_if...)`: if you add `Hexagon` to `Shape` and forget its `operator()`, the code **does not compile**. With the `if` chain, the program silently returns 0.
+
+=== sp-write-crtp
+level: 4
+time: 15
+title.vi: Đếm object bằng CRTP
+title.en: Count objects with CRTP
+--- desc.vi
+Viết template `Counted<D>` để class nào kế thừa nó cũng có hàm static `alive()` cho biết **số object đang sống của riêng class đó**. Đếm đúng cả khi object được copy, move, và bị hủy.
+
+`Cat` và `Dog` có bộ đếm riêng.
+--- desc.en
+Write a template `Counted<D>` so that any class inheriting from it gets a static function `alive()` returning **how many objects of that class are alive**. Count correctly when objects are copied, moved and destroyed.
+
+`Cat` and `Dog` have separate counters.
+--- starter
+#include <iostream>
+#include <vector>
+
+template <class D>
+class Counted {
+public:
+    static int alive() { return 0; }
+};
+
+struct Cat : Counted<Cat> {};
+struct Dog : Counted<Dog> {};
+
+int main() {
+    Cat a, b;
+    Dog d;
+    std::cout << Cat::alive() << Dog::alive() << "\n";    // 21
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+template <class D>
+class Counted {
+    static inline int alive_ = 0;                  // mỗi D một biến riêng / one variable per D
+protected:
+    Counted() { ++alive_; }
+    Counted(const Counted&) { ++alive_; }          // copy cũng tạo object mới / a copy is a new object too
+    Counted& operator=(const Counted&) = default;
+    ~Counted() { --alive_; }                       // protected nên không cần virtual / protected, so no virtual needed
+public:
+    static int alive() { return alive_; }
+};
+
+struct Cat : Counted<Cat> {};
+struct Dog : Counted<Dog> {};
+
+int main() {
+    Cat a, b;
+    Dog d;
+    std::cout << Cat::alive() << Dog::alive() << "\n";    // 21
+}
+--- wrong
+template <class D>
+class Counted {
+    static inline int n = 0;
+public:
+    Counted() { ++n; }
+    ~Counted() { --n; }
+    static int alive() { return n; }
+};
+struct Cat : Counted<Cat> {};
+struct Dog : Counted<Dog> {};
+--- tests
+#include <utility>
+#include <vector>
+TEST("Hai class đếm riêng|Separate counters") { Cat a, b; Dog d; CHECK_EQ(Cat::alive(), 2); CHECK_EQ(Dog::alive(), 1); }
+TEST("Hủy thì giảm|Destruction decrements") { { Cat a; CHECK_EQ(Cat::alive(), 1); } CHECK_EQ(Cat::alive(), 0); }
+HIDDEN("Copy và move|Copy and move") { { Dog a; Dog b = a; Dog c = std::move(a); CHECK_EQ(Dog::alive(), 3); b = c; CHECK_EQ(Dog::alive(), 3); } CHECK_EQ(Dog::alive(), 0); }
+HIDDEN("Trong vector|In a vector") { { std::vector<Cat> v(5); v.push_back(Cat()); CHECK_EQ(Cat::alive(), 6); v.pop_back(); CHECK_EQ(Cat::alive(), 5); } CHECK_EQ(Cat::alive(), 0); }
+--- hints.vi
+- `Counted<Cat>` và `Counted<Dog>` là hai class khác nhau, nên biến static của chúng cũng khác nhau.
+- `static inline int alive_ = 0;` khai báo và định nghĩa ngay trong class.
+- Copy constructor mặc định của `Counted` không tăng bộ đếm. Còn move thì sao?
+--- hints.en
+- `Counted<Cat>` and `Counted<Dog>` are different classes, so their static variables are different too.
+- `static inline int alive_ = 0;` declares and defines it inside the class.
+- The default copy constructor of `Counted` does not increment the counter. What about moves?
+--- explain.vi
+Đã khai báo copy constructor thì move tự sinh biến mất, và `std::move` gọi copy constructor, nên vẫn đếm đúng.
+
+Chạy nhiều thread thì phải đổi thành `std::atomic<int>`.
+--- explain.en
+Once you declare a copy constructor, the generated move disappears and `std::move` calls the copy constructor, so the count is still right.
+
+With several threads, change it to a `std::atomic<int>`.

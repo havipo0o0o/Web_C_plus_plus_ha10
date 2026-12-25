@@ -96,13 +96,15 @@
      "id": "classes-oop",
      "vi": "Class và 4 tính chất OOP",
      "en": "Classes and the four OOP pillars",
-     "tags": "constructor destructor encapsulation struct class this"
+     "tags": "constructor destructor encapsulation struct class this",
+     "ready": true
     },
     {
      "id": "copy-rule-of-five",
      "vi": "Copy và Rule of 3/5/0",
      "en": "Copying and the rule of 3/5/0",
-     "tags": "shallow deep copy constructor assignment"
+     "tags": "shallow deep copy constructor assignment",
+     "ready": true
     },
     {
      "id": "virtual-vtable",
@@ -115,13 +117,15 @@
      "id": "static-dynamic-poly",
      "vi": "Đa hình tĩnh và động",
      "en": "Static and dynamic polymorphism",
-     "tags": "crtp overload override variant final"
+     "tags": "crtp overload override variant final",
+     "ready": true
     },
     {
      "id": "casts-rtti",
      "vi": "Cast và RTTI",
      "en": "Casts and RTTI",
-     "tags": "static_cast dynamic_cast reinterpret_cast const_cast typeid aliasing"
+     "tags": "static_cast dynamic_cast reinterpret_cast const_cast typeid aliasing",
+     "ready": true
     }
    ]
   },

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220">
+<g data-to="2" class="stack"><rect class="box" x="24" y="40" width="80" height="40"/><text x="64" y="65" class="m mid">a.p</text></g>
+<g data-from="3" data-to="3" class="gray"><rect class="box dash" x="24" y="40" width="80" height="40"/><text x="64" y="65" class="d mid" data-en="a is dead">a đã hủy</text></g>
+<g data-from="4" class="stack"><rect class="box" x="24" y="40" width="80" height="40"/><text x="64" y="65" class="m mid">a.p</text></g>
+<g data-from="2" class="stack"><rect class="box" x="24" y="130" width="80" height="40"/><text x="64" y="155" class="m mid">b.p</text></g>
+<g data-to="2" class="heap"><rect class="box" x="230" y="40" width="130" height="40"/><text x="295" y="65" class="m mid">h i \0</text></g>
+<g data-from="3" data-to="3" class="red"><rect class="box dash" x="230" y="40" width="130" height="40"/><text x="295" y="65" class="tc mid" data-en="freed">đã trả</text></g>
+<g data-from="4" class="heap"><rect class="box" x="230" y="40" width="130" height="40"/><text x="295" y="65" class="m mid">h i \0</text><rect class="box" x="230" y="130" width="130" height="40"/><text x="295" y="155" class="m mid">h i \0</text></g>
+<g data-to="2" class="gray"><path class="arr" d="M104 60h114"/><path class="tip" d="M230 60l-12-6v12z"/></g>
+<g data-from="4" class="gray"><path class="arr" d="M104 60h114"/><path class="tip" d="M230 60l-12-6v12z"/><path class="arr" d="M104 150h114"/><path class="tip" d="M230 150l-12-6v12z"/></g>
+<g data-from="2" data-to="2" class="gray"><path class="arr" d="M104 150L222 88"/><path class="tip" d="M233 82l-8 11-6-11z"/></g>
+<g data-from="3" data-to="3" class="red"><path class="arr dash" d="M104 150L222 88"/><path class="tip" d="M233 82l-8 11-6-11z"/></g>
+<g data-to="1"><text x="24" y="206" class="m">Str a("hi");</text></g>
+<g data-from="2" data-to="2"><text x="24" y="206" class="d" data-en="shallow copy: both own one block">copy nông: hai object, một vùng nhớ</text></g>
+<g data-from="3" data-to="3"><text x="24" y="206" class="d" data-en="b dangles, then a double free">b bị treo, rồi double free</text></g>
+<g data-from="4"><text x="24" y="206" class="d" data-en="deep copy: each owns its own">copy sâu: mỗi object một vùng riêng</text></g>
+</svg>

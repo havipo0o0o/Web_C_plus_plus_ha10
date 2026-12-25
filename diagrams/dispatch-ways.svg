@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210">
+<g data-to="1"><text x="14" y="26" class="m">area(circle)</text>
+<g class="text"><rect class="box" x="14" y="50" width="150" height="50"/><text x="89" y="72" class="tc mid" data-en="compiler picks">compiler chọn</text><text x="89" y="90" class="m mid">area(Circle)</text><rect class="box" x="240" y="50" width="146" height="50"/><text x="313" y="80" class="m mid">Circle code</text></g>
+<g class="gray"><path class="arr" d="M164 75h64"/><path class="tip" d="M239 75l-12-6v12z"/></g>
+<text x="14" y="136" class="d" data-en="direct call, can be inlined">gọi thẳng, inline được</text></g>
+<g data-from="2" data-to="2"><text x="14" y="26" class="m">shape-&gt;area()</text>
+<g class="stack"><rect class="box" x="14" y="50" width="96" height="50"/><text x="62" y="72" class="h tc mid">object</text><text x="62" y="90" class="m mid">vptr</text></g>
+<g class="ro"><rect class="box" x="152" y="50" width="96" height="50"/><text x="200" y="72" class="h tc mid">vtable</text><text x="200" y="90" class="m mid">&amp;area</text></g>
+<g class="text"><rect class="box" x="290" y="50" width="96" height="50"/><text x="338" y="80" class="m mid">code</text></g>
+<g class="gray"><path class="arr" d="M110 75h30"/><path class="tip" d="M151 75l-12-6v12z"/><path class="arr" d="M248 75h30"/><path class="tip" d="M289 75l-12-6v12z"/></g>
+<text x="14" y="136" class="d" data-en="two loads, then an indirect call">đọc bộ nhớ hai lần, rồi gọi gián tiếp</text></g>
+<g data-from="3"><text x="14" y="26" class="m">visit(area, variant)</text>
+<g class="stack"><rect class="box" x="14" y="50" width="120" height="50"/><text x="74" y="72" class="m mid">index = 1</text><text x="74" y="90" class="m mid">Square</text></g>
+<g class="text"><rect class="box" x="250" y="36" width="136" height="34"/><text x="318" y="58" class="m mid">0: Circle</text><rect class="box" x="250" y="80" width="136" height="34"/><text x="318" y="102" class="m mid">1: Square</text></g>
+<g class="gray"><path class="arr" d="M134 75L238 95"/><path class="tip" d="M249 97l-13 3 2-12z"/></g>
+<text x="14" y="136" class="d" data-en="a jump by index, no heap">nhảy theo chỉ số, không cần heap</text></g>
+<g data-to="1"><text x="14" y="180" class="h" data-en="chosen at compile time">chọn lúc biên dịch</text></g>
+<g data-from="2" data-to="2"><text x="14" y="180" class="h" data-en="run time, open set of types">lúc chạy, thêm kiểu tự do</text></g>
+<g data-from="3"><text x="14" y="180" class="h" data-en="run time, fixed set of types">lúc chạy, số kiểu cố định</text></g>
+</svg>
