@@ -1,13 +1,94 @@
 # Stack frame và lời gọi hàm
 @hook Mỗi lần gọi hàm, CPU dành một vùng nhỏ trên stack cho lời gọi đó, rồi bỏ đi khi hàm trả về. Hiểu cơ chế này là hiểu vì sao biến cục bộ nhanh, và vì sao trả về địa chỉ của nó là lỗi.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **Stack**: vùng nhớ hoạt động theo kiểu vào sau ra trước. Mỗi thread có stack riêng.
-- **Stack frame**: phần stack của **một lời gọi hàm**, chứa địa chỉ trả về, biến cục bộ, thanh ghi cần giữ lại và tham số không vừa thanh ghi.
-- **Stack pointer** (`rsp` trên x86-64): thanh ghi trỏ tới đỉnh stack.
+Khi `main` gọi `area`, và `area` lại gọi `square`, máy phải nhớ được nhiều thứ cùng lúc: mỗi hàm có biến riêng của mình, và khi `square` xong thì phải quay về **đúng chỗ** trong `area`.
 
-Trên x86, ARM và hầu hết máy phổ biến, stack lớn dần về phía **địa chỉ thấp**.
+Cách giải quyết rất gọn: mỗi lời gọi hàm được phát một mảnh bộ nhớ riêng, xếp chồng lên nhau. Hàm nào gọi sau cùng thì xong trước tiên, nên mảnh trên cùng luôn là mảnh bỏ đi đầu tiên. Đó chính là **stack** (chồng).
+
+```diagram frames-lifo
+1. Chương trình bắt đầu. Trên stack chỉ có frame của `main`.
+2. `main` gọi `area`. Một frame mới đặt sát bên dưới, `main` tạm dừng nhưng biến của nó vẫn còn nguyên.
+3. `area` gọi `square`. Lúc này có ba frame, chỉ hàm ở đỉnh đang chạy.
+4. `square` trả về. Frame của nó bị bỏ, `area` chạy tiếp từ đúng chỗ đã dừng.
+```
+
+Hình vẽ frame mới nằm **bên dưới** vì trên x86, ARM và hầu hết máy phổ biến, stack lớn dần về phía địa chỉ thấp.
+
+```map
+Stack frame :: Mảnh bộ nhớ của một lời gọi hàm chứa những gì.
+Lời gọi hàm :: Từng bước CPU làm khi gọi và khi quay về.
+Truyền tham số :: Đối số đi bằng thanh ghi hay bằng stack.
+Trả về giá trị và RVO :: Trả object lớn mà không copy.
+Tràn stack :: Khi chồng quá cao.
+```
+
+## 1. Stack frame
+
+### Là gì
+
+**Stack frame** là phần stack thuộc về **một lời gọi hàm**. Bên trong có:
+
+- **Địa chỉ trả về**: hàm xong thì nhảy về lệnh nào.
+- **Biến cục bộ** mà compiler không giữ được trong thanh ghi.
+- **Thanh ghi cần giữ hộ**: hàm được gọi muốn dùng thanh ghi của người gọi thì phải cất giá trị cũ rồi trả lại.
+- **Tham số** không vừa thanh ghi.
+
+**Thanh ghi** (register) là vài chục ô nhớ nằm ngay trong CPU, nhanh nhất có thể. Trên x86-64, thanh ghi `rsp` (stack pointer) luôn trỏ tới đỉnh stack.
+
+Lưu ý chữ "lời gọi": hàm đệ quy gọi chính nó 5 lần thì có 5 frame, mỗi frame một bộ biến riêng.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+void countdown(int n) {             // mỗi lời gọi có một biến n riêng
+    if (n == 0) return;
+    countdown(n - 1);
+    std::cout << n << " ";          // n của lời gọi này vẫn nguyên sau khi lời gọi trong xong
+}
+
+int main() {
+    countdown(3);
+    std::cout << "\n";
+}
+```
+```output
+1 2 3
+```
+
+Vì sao in ra `1 2 3` chứ không phải `3 2 1`? Lời gọi `n = 3` dừng lại chờ `n = 2`, lời gọi đó lại chờ `n = 1`. Lời gọi trong cùng xong trước nên in trước. Ba biến `n` cùng tồn tại một lúc, trong ba frame khác nhau.
+
+### Bên dưới
+
+Frame không nhất thiết phải có. Compiler chỉ tạo **khi cần**: hàm nhỏ, biến ít thì mọi thứ nằm gọn trong thanh ghi, không đụng tới stack. Hàm được inline thì không có lời gọi nào, nên cũng không có frame.
+
+### Lỗi hay gặp
+
+**Giữ con trỏ hoặc tham chiếu tới biến cục bộ sau khi hàm kết thúc.** Frame đã trả lại, hàm được gọi tiếp theo sẽ ghi đè lên. Trả về `int&` tới biến cục bộ, hay lambda `[&]` chạy sau khi hàm xong, đều là lỗi này:
+
+```cpp bad run asan expect=null
+#include <iostream>
+
+int* broken() {
+    int x = 42;
+    return &x;          // x chết khi hàm trả về
+}
+
+int main() { std::cout << *broken() << "\n"; }
+```
+
+Ở đây GCC nhìn ra lỗi nên cho hàm trả về con trỏ null, và chương trình báo đọc con trỏ null. Compiler khác có thể trả địa chỉ cũ và vẫn in 42, vì chưa ai ghi đè. Cả hai đều là UB. Cách sửa: trả về giá trị.
+
+## 2. Lời gọi hàm
+
+### Là gì
+
+Gọi một hàm là nhảy sang chỗ khác trong code, làm việc, rồi quay về đúng chỗ cũ với một kết quả. Hai lệnh máy làm phần chính: `call` để đi và `ret` để về.
+
+### Bên dưới
 
 ```diagram stack-frame
 1. `main` đang chạy. `rsp` trỏ tới đỉnh frame của nó.
@@ -17,23 +98,16 @@ Trên x86, ARM và hầu hết máy phổ biến, stack lớn dần về phía *
 5. `ret` lấy lại địa chỉ trả về và `rsp` trở về chỗ cũ. Không có gì bị xóa, vùng đó chỉ là hết thuộc về bạn.
 ```
 
-### Bên dưới: tham số đi đường nào
+Điểm hay bị quên là ở bước 5: dữ liệu cũ **vẫn nằm đó** cho tới khi ai khác ghi đè. Vì vậy lỗi dùng địa chỉ biến cục bộ có lúc trông như chạy đúng.
 
-Trên Linux x86-64 (System V ABI):
-
-- 6 tham số nguyên hoặc con trỏ đầu tiên: `rdi, rsi, rdx, rcx, r8, r9`.
-- 8 tham số số thực đầu tiên: `xmm0`–`xmm7`.
-- Phần còn lại nằm trên stack. Kết quả trả về ở `rax` hoặc `xmm0`.
-- Struct lớn hơn 16 byte thì truyền qua stack; trả về thì người gọi đưa sẵn địa chỉ chỗ chứa.
-
-Windows x64 dùng quy ước khác: 4 tham số đầu ở `rcx, rdx, r8, r9`.
+Một lời gọi tốn chừng vài nano giây: vài lệnh `mov`, `call`, `ret`. Cái mất lớn hơn là compiler không tối ưu được xuyên qua lời gọi. Vì vậy hàm nhỏ thường được **inline**: chép thân hàm vào chỗ gọi.
 
 ```cpp run asm
 #include <iostream>
 
 int square(int x) {
-    int tmp = x * x;
-    return tmp;
+    int tmp = x * x;        // tmp thường nằm trong thanh ghi, không đụng stack
+    return tmp;             // kết quả đi bằng eax
 }
 
 int main() {
@@ -45,9 +119,82 @@ int main() {
 4
 ```
 
-Bấm **Xem assembly** với bản đã tối ưu, bạn sẽ thấy `square` không đụng tới stack: `tmp` nằm hẳn trong thanh ghi. Frame là thứ compiler tạo **khi cần**.
+Bấm **Xem assembly**: `square` chỉ có một lệnh nhân và `ret`. Trong `main`, có thể bạn không thấy lệnh `call square` nào, vì compiler tính luôn ra 4.
 
-### Bên dưới: trả object lớn về mà không copy
+**Backtrace lấy từ đâu?** Debugger in được "main gọi area, area gọi square" vì nó đi ngược chồng frame: đọc địa chỉ trả về của frame trên cùng, tìm ra hàm chứa địa chỉ đó, rồi lặp lại với frame bên dưới. Bản release hay thiếu vài hàm vì chúng đã bị inline, hoặc vì file không có thông tin debug (`-g`).
+
+### Khi nào dùng
+
+Cứ tách hàm cho dễ đọc, đừng sợ tốn lời gọi. Chỉ quan tâm khi công cụ đo cho thấy một hàm rất nhỏ bị gọi hàng trăm triệu lần mà không được inline, ví dụ gọi qua con trỏ hàm hoặc hàm ảo.
+
+### Lỗi hay gặp
+
+**Dựa vào thứ tự tính các đối số.** Với `f(a(), b())`, chuẩn không nói `a` hay `b` chạy trước. `f(i++, i++)` cho kết quả tùy compiler. Tách ra từng dòng nếu thứ tự quan trọng.
+
+## 3. Truyền tham số
+
+### Là gì
+
+Người gọi và hàm được gọi phải thống nhất: đối số đặt ở đâu, kết quả lấy ở đâu, ai phải giữ thanh ghi nào. Bộ quy ước này gọi là **calling convention**. Hai file dịch riêng, thậm chí bằng hai compiler khác nhau, vẫn gọi được nhau là nhờ nó.
+
+### Cách dùng
+
+Phần bạn điều khiển là **kiểu tham số**:
+
+| Kiểu truyền | Hàm nhận được | Nên dùng khi |
+|---|---|---|
+| `T` | một bản copy | kiểu nhỏ (`int`, con trỏ), hoặc cần bản riêng |
+| `const T&` | địa chỉ của object gốc, chỉ đọc | object lớn, chỉ đọc |
+| `T&` | địa chỉ của object gốc, sửa được | hàm cần sửa đối số |
+| `T*` | địa chỉ, có thể null | đối số có thể không có |
+
+```cpp run
+#include <iostream>
+#include <string>
+
+void byValue(std::string s)      { s += "!"; }      // sửa bản copy, ngoài kia không đổi
+void byRef(std::string& s)       { s += "!"; }      // sửa thẳng object gốc
+std::size_t read(const std::string& s) { return s.size(); }     // chỉ đọc, không copy
+
+int main() {
+    std::string s = "hi";
+    byValue(s);
+    std::cout << s << " ";
+    byRef(s);
+    std::cout << s << " " << read(s) << "\n";
+}
+```
+```output
+hi hi! 3
+```
+
+### Bên dưới
+
+Trên Linux và macOS x86-64 (quy ước System V):
+
+- Sáu đối số nguyên hoặc con trỏ đầu tiên đi trong `rdi, rsi, rdx, rcx, r8, r9`.
+- Tám đối số số thực đầu tiên đi trong `xmm0` tới `xmm7`.
+- Phần còn lại đặt trên stack. Kết quả về bằng `rax` hoặc `xmm0`.
+
+Windows x64 dùng quy ước khác: bốn đối số đầu ở `rcx, rdx, r8, r9`. Quy ước là một phần của ABI, nên thư viện build cho hệ này không gọi được từ hệ kia.
+
+Struct lớn hơn 16 byte truyền theo giá trị thì phải chép cả struct lên stack. Đó là lý do object lớn nên truyền bằng `const T&`: chỉ có một địa chỉ 8 byte đi trong thanh ghi.
+
+### Lỗi hay gặp
+
+**Truyền object lớn theo giá trị mà không để ý.** `void f(std::vector<int> v)` copy cả mảng, kể cả một lần cấp phát heap. Thêm `const` và `&` là xong.
+
+**Truyền `const int&` cho kiểu nhỏ.** Không sai, nhưng hàm phải đi qua địa chỉ để đọc, có khi chậm hơn truyền thẳng giá trị.
+
+## 4. Trả về giá trị và RVO
+
+### Là gì
+
+Kết quả nhỏ thì trả về trong thanh ghi. Object lớn thì sao, có phải copy ra ngoài không? Không. Compiler dùng **RVO** (return value optimization): tạo object **thẳng tại chỗ của người gọi**, nên không có gì để copy.
+
+### Cách dùng
+
+Cứ trả về theo giá trị, đừng dùng con trỏ hay tham số đầu ra để "tránh copy":
 
 ```cpp run
 #include <iostream>
@@ -66,28 +213,46 @@ int main() { Big b = make(); (void)b; }
 construct
 ```
 
-Người gọi đưa địa chỉ của `b` cho `make`, và `make` tạo object thẳng ở đó. Đây là **RVO** (return value optimization). Với biến có tên (`Big x; return x;`), compiler được phép làm tương tự, gọi là NRVO, nhưng không bắt buộc.
+Chỉ có một dòng `construct`, không có `copy`.
 
-## 2. Cách dùng và lưu ý
+### Bên dưới
 
-Mặc định hãy để biến trên stack. Chỉ dùng heap khi object phải sống lâu hơn hàm, kích thước chưa biết trước, hoặc quá lớn.
-
-### Lỗi 1: trả về địa chỉ biến cục bộ
-
-```cpp bad run asan expect=null
-#include <iostream>
-
-int* broken() {
-    int x = 42;
-    return &x;          // x chết khi hàm trả về
-}
-
-int main() { std::cout << *broken() << "\n"; }
+```diagram rvo-slot
+1. `main` có sẵn chỗ cho `b` trong frame của mình.
+2. Khi gọi `make`, `main` đưa kèm **địa chỉ của `b`** như một tham số ẩn.
+3. `make` chạy constructor ngay trên địa chỉ đó. `b` được tạo xong mà không có object trung gian nào.
 ```
 
-GCC thấy lỗi ngay lúc biên dịch nên trả về con trỏ null, vì vậy ở đây chương trình báo đọc con trỏ null. Compiler khác có thể trả về địa chỉ cũ và vẫn in 42 vì byte cũ chưa bị ghi đè. Cả hai đều là UB. Hãy trả về theo giá trị.
+Có hai trường hợp, và interviewer hay hỏi chỗ khác nhau:
 
-### Lỗi 2: tràn stack
+| | Ví dụ | Không copy có được đảm bảo? |
+|---|---|---|
+| RVO | `return Big();` | có, từ C++17 |
+| NRVO (biến có tên) | `Big x; ... return x;` | không, nhưng compiler thường làm |
+
+Khi NRVO không làm được, ví dụ hai nhánh trả về hai biến khác nhau, compiler dùng move, nếu không có move thì mới copy.
+
+### Lỗi hay gặp
+
+**Viết `return std::move(x);`.** Tưởng là nhanh hơn, thật ra chậm hơn: nó làm mất NRVO và ép phải move. Chỉ cần `return x;`. Xem bài [Move semantics](#/vi/l/move-semantics).
+
+**Trả về `const Big`.** Chữ `const` ở kiểu trả về theo giá trị cản việc move, và không bảo vệ được gì.
+
+## 5. Tràn stack
+
+### Là gì
+
+Stack có kích thước cố định, thường 8 MB cho thread chính trên Linux và 1 MB trên Windows. Dùng quá mức đó là **stack overflow** (tràn stack), chương trình bị dừng ngay.
+
+### Bên dưới
+
+Cuối vùng stack có một trang nhớ bị cấm truy cập, gọi là **guard page**. Frame mới lấn vào đó thì CPU báo lỗi, hệ điều hành gửi segmentation fault. Vì vậy trên màn hình bạn thường chỉ thấy chữ "Segmentation fault", không thấy chữ "stack overflow".
+
+### Lỗi hay gặp
+
+Có hai nguyên nhân chính.
+
+**Đệ quy quá sâu hoặc không có điểm dừng:**
 
 ```cpp bad run asan expect=stack-overflow
 int deep(int n) {
@@ -99,35 +264,61 @@ int deep(int n) {
 int main() { return deep(0); }
 ```
 
-Stack thường chỉ vài MB: mặc định 8 MB cho thread chính trên Linux, 1 MB trên Windows. Hai nguyên nhân chính là đệ quy quá sâu và mảng cục bộ quá lớn như `double m[2000][2000]` (32 MB).
+Mỗi frame ở đây tốn hơn 1 KB, nên chừng tám nghìn lời gọi lồng nhau là hết 8 MB. Cách sửa: thêm điểm dừng, đổi sang vòng lặp, hoặc tự giữ một `std::vector` làm chồng thay cho đệ quy.
 
-### Lỗi 3: tin vào thứ tự tính tham số
+**Mảng cục bộ quá lớn.** `double m[2000][2000];` cần 32 MB. Chuyển dữ liệu sang heap bằng `std::vector`.
 
-`f(i++, i++)` không có thứ tự xác định. Từ C++17, hai lần tăng không chen vào nhau nhưng thứ tự vẫn tùy compiler. Tách ra từng dòng.
+**Tăng giới hạn stack cho qua chuyện.** `ulimit -s` làm lỗi biến mất trên máy bạn, còn máy khác vẫn crash. Sửa nguyên nhân trước.
 
-### Lỗi 4: giữ tham chiếu tới biến cục bộ
+## 6. Kết hợp và so sánh
 
-Trả về `const T&` tới biến cục bộ, hay lambda `[&]` chạy sau khi hàm kết thúc, đều là cùng một lỗi với lỗi 1.
+**Đi theo một lời gọi từ đầu tới cuối.** Với `int r = square(2);`:
 
-## 3. So sánh
+1. `main` đặt 2 vào `edi` (**truyền tham số**).
+2. `call` cất địa chỉ trả về rồi nhảy (**lời gọi hàm**).
+3. `square` lấy chỗ cho biến cục bộ nếu thanh ghi không đủ (**stack frame**).
+4. Kết quả vào `eax`, `ret` quay về (**trả về giá trị**).
+5. `main` chép `eax` vào `r`.
+
+Kết quả là object lớn thì bước 1 có thêm địa chỉ của chỗ nhận, và bước 4 không phải chép gì (**RVO**).
+
+**Stack và heap:**
 
 | | Stack | Heap |
 |---|---|---|
 | Cấp phát | trừ một thanh ghi | tìm khối trống, có thể phải khóa |
-| Giải phóng | tự động, khi ra khỏi phạm vi | `delete` hoặc smart pointer |
+| Giải phóng | tự động, khi hàm xong | `delete` hoặc smart pointer |
 | Kích thước | biết lúc biên dịch, vài MB | lúc chạy, tới mức RAM cho phép |
 | Cache | hầu như luôn nóng | tùy nơi cấp phát |
-| Dùng chung giữa thread | mỗi thread một stack | dùng chung |
-| Lỗi điển hình | tràn stack, dangling | leak, double free, phân mảnh |
+| Giữa các thread | mỗi thread một stack | dùng chung |
+| Lỗi điển hình | tràn stack, địa chỉ treo | rò rỉ, double free, phân mảnh |
 
-| Kiểu truyền | Trong frame của hàm được gọi | Nên dùng khi |
-|---|---|---|
-| theo giá trị | một bản copy | kiểu nhỏ, hoặc cần bản riêng |
-| `const T&` | thường là một địa chỉ | object lớn, chỉ đọc |
-| `T&` | thường là một địa chỉ | cần sửa đối số |
-| `T*` | một địa chỉ, có thể null | đối số có thể không có |
+**Đệ quy hay vòng lặp?** Cùng tính tổng 1 tới n, bản đệ quy tốn O(n) bộ nhớ stack, bản lặp tốn O(1):
 
-## 4. Câu hỏi phỏng vấn
+```cpp run
+#include <iostream>
+
+long long sumRec(int n) { return n == 0 ? 0 : n + sumRec(n - 1); }      // n frame chồng lên nhau
+
+long long sumLoop(int n) {
+    long long s = 0;
+    for (int i = 1; i <= n; ++i) s += i;                                // một frame duy nhất
+    return s;
+}
+
+int main() {
+    std::cout << sumRec(1000) << " " << sumLoop(1000) << "\n";
+}
+```
+```output
+500500 500500
+```
+
+Đệ quy hợp với dữ liệu có dạng cây, nơi độ sâu nhỏ. Dữ liệu dạng danh sách dài thì dùng vòng lặp.
+
+**Quy tắc nhớ:** biến nhỏ để trên stack, object lớn truyền bằng `const T&`, trả về luôn theo giá trị, và không bao giờ để địa chỉ của biến cục bộ sống lâu hơn hàm.
+
+## 7. Câu hỏi phỏng vấn
 
 ### [sf-stack-heap] [fresher] Stack và heap khác nhau thế nào?
 @short
@@ -245,7 +436,7 @@ Debugger đi ngược từng frame nhờ địa chỉ trả về đã lưu, dùn
 - release thiếu do inline và bỏ symbol
 - giữ symbol cho từng bản
 
-## 5. Trước khi vào phòng phỏng vấn
+## 8. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

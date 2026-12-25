@@ -1,44 +1,212 @@
 # The heap, malloc and new
-@hook `new` does more than ask for memory: it gets memory and then runs a constructor. Knowing what the allocator does behind it lets you explain why allocation is slow, why RAM usage does not drop after `free`, and why mixing `new` with `free` is a bug.
+@hook `new` does more than request memory: it requests memory and then runs a constructor. Knowing what the allocator does behind the scenes explains why allocation is slow, why RAM does not drop after `free`, and why mixing `new` with `free` is a bug.
 
-## 1. Definition and how it works
+## Overview
 
-- **Heap** (the C++ standard says *free store*): memory for objects whose lifetime you decide.
-- `malloc(n)`: asks for `n` raw bytes and returns a `void*`. It initializes nothing, and returns `nullptr` on failure.
-- `new T(args)`: calls `operator new` to get memory, then runs `T`'s constructor. It throws `std::bad_alloc` on failure.
-- `delete p`: runs the destructor, then calls `operator delete` to give the memory back.
+A local variable disappears when its function ends, and its size must be known in advance. Often that is not enough: you read a file of unknown length, or create an object that another function will keep using. Then you must **request memory while running**, from the region called the **heap**.
+
+One idea runs through the whole lesson. "Creating an object on the heap" is really **two different jobs**:
+
+1. Request a block of **bytes** that is large enough.
+2. **Build the object** in those bytes, which means running a constructor.
+
+`malloc` only does job 1. `new` does both. Most interview questions on this topic check whether you can tell the two jobs apart.
+
+```map
+malloc and free :: Request and return raw bytes. They know nothing about objects.
+new and delete :: Request bytes and run the constructor; run the destructor and return the bytes.
+new[] and delete[] :: For whole arrays, and why you must not forget the brackets.
+The allocator :: The part that manages the heap behind the scenes, and fragmentation.
+Placement new :: Only builds an object, in memory that already exists.
+```
+
+## 1. malloc and free
+
+### What it is
+
+Two functions from the C library. `malloc(n)` requests `n` **bytes** and returns the address of the first one as a `void*` ("the address of something, I do not know what"). `free(p)` gives them back.
+
+`malloc` does not know what you plan to store, so it **initializes nothing**: the contents are garbage.
+
+### How to use it
 
 ```cpp run
 #include <cstdlib>
 #include <iostream>
-#include <new>
-
-struct Noisy {
-    int id;
-    Noisy(int i) : id(i) { std::cout << "ctor " << id << "\n"; }
-    ~Noisy() { std::cout << "dtor " << id << "\n"; }
-};
 
 int main() {
-    Noisy* a = new Noisy(1);                  // allocate + construct
-    delete a;                                 // destroy + free
+    int n = 3;
+    int* a = static_cast<int*>(std::malloc(n * sizeof(int)));   // compute the bytes and cast yourself
+    if (a == nullptr) return 1;                                 // nullptr means out of memory
+    for (int i = 0; i < n; ++i) a[i] = i * 10;                  // assign before reading
 
-    void* raw = std::malloc(sizeof(Noisy));   // just bytes, no object yet
-    Noisy* b = new (raw) Noisy(2);            // constructor only
-    b->~Noisy();                              // destroy it yourself
-    std::free(raw);
+    int* b = static_cast<int*>(std::realloc(a, 5 * sizeof(int)));   // grow to 5, the first 3 are kept
+    if (b == nullptr) { std::free(a); return 1; }
+    b[3] = b[4] = 99;
+    std::cout << b[0] << " " << b[2] << " " << b[4] << "\n";
+    std::free(b);
 }
 ```
 ```output
-ctor 1
-dtor 1
-ctor 2
-dtor 2
+0 20 99
 ```
 
-### Under the hood: how the allocator manages blocks
+| | `malloc` | `calloc` | `realloc` |
+|---|---|---|---|
+| Parameters | number of bytes | number of elements, size of each | old pointer, new number of bytes |
+| Initial value | garbage | all zeros | keeps the old part, the rest is garbage |
+| Note | | checks the multiplication for overflow | may move to another place |
 
-`malloc` is library code that runs in user space. It keeps lists of free blocks and calls the operating system only when it runs out.
+### When to use it
+
+When you work with a C library, or when you write your own memory manager. Ordinary C++ code does not need it.
+
+### Common mistakes
+
+**Losing the pointer when `realloc` fails.** With `p = realloc(p, n)`, a `nullptr` result means the old block still exists, but you have just overwritten its address, so it leaks. Assign to another variable first, as in the example.
+
+**Using `malloc` or `realloc` for C++ objects.** No constructor runs. A `std::string` that was never built contains garbage, and assigning to it is UB. `realloc` also copies raw bytes to a new place, which breaks objects that hold a pointer into themselves.
+
+**Calling `free` twice, or on a pointer that did not come from `malloc`.** Both corrupt the allocator's bookkeeping. `free(nullptr)` is harmless.
+
+## 2. new and delete
+
+### What it is
+
+C++ operators that do both jobs:
+
+- `new T(args)`: request `sizeof(T)` bytes, then run the constructor. Returns a properly typed `T*`.
+- `delete p`: run the destructor, then return the bytes.
+
+```diagram new-steps
+1. `new Dog("Rex")` starts by calling `operator new`: it gets raw bytes, there is no object yet.
+2. Then the constructor runs on those bytes. Only now is there a `Dog`.
+3. `delete p`: the destructor runs first, so the object can clean up what it holds.
+4. Finally `operator delete` returns the bytes to the heap. `p` still contains the old address, but must not be used any more.
+```
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <string>
+
+struct Dog {
+    std::string name;
+    explicit Dog(std::string n) : name(std::move(n)) { std::cout << "ctor " << name << "\n"; }
+    ~Dog() { std::cout << "dtor " << name << "\n"; }
+};
+
+int main() {
+    Dog* p = new Dog("Rex");        // memory + constructor
+    std::cout << p->name << "\n";
+    delete p;                       // destructor + memory back
+
+    int* a = new int;               // uninitialized: garbage
+    int* b = new int();             // with parentheses: 0
+    std::cout << *b << "\n";
+    delete a;
+    delete b;
+}
+```
+```output
+ctor Rex
+Rex
+dtor Rex
+0
+```
+
+In real code, let `std::make_unique<Dog>("Rex")` call `new` and do the `delete` for you. See [Smart pointers](#/en/l/smart-pointers).
+
+### Under the hood
+
+`new` is not a function but syntax, and the compiler translates it into the two steps. The part that requests memory is a real function called `operator new`, which calls `malloc` inside by default. You can write your own version for one class or for the whole program.
+
+If the constructor throws, the compiler returns the memory it just got, so nothing leaks. The destructor does **not** run in that case, because the object was never finished.
+
+When memory runs out, `new` throws `std::bad_alloc` instead of returning `nullptr`. To get a `nullptr`, write `new (std::nothrow) T`.
+
+### When to use it
+
+Almost never directly. Many elements: `std::vector`. One owner: `std::make_unique`. Several owners: `std::make_shared`. You only meet a bare `new` when writing low level data structures.
+
+### Common mistakes
+
+**Mixing `new` with `free`, or `malloc` with `delete`.** `free` does not run the destructor, so whatever the object holds leaks. And nobody promises that the two use the same bookkeeping. This is UB.
+
+**Checking `if (p == nullptr)` after `new`.** Pointless, because `new` throws instead of returning null.
+
+## 3. new[] and delete[]
+
+### What it is
+
+`new T[n]` creates an array of `n` adjacent objects and runs each constructor. `delete[] p` runs each destructor in reverse order, then returns the memory.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+struct Item {
+    Item()  { std::cout << "+"; }
+    ~Item() { std::cout << "-"; }
+};
+
+int main() {
+    Item* a = new Item[3];          // 3 constructors
+    delete[] a;                     // 3 destructors
+    std::cout << "\n";
+}
+```
+```output
++++---
+```
+
+### Under the hood
+
+`delete[]` only receives a pointer. How does it know how many destructors to call? Because `new[]` wrote the number down:
+
+```diagram array-cookie
+1. `new Item[3]` requests a little more than 3 elements: 8 bytes at the front to record the number 3. The pointer you get points **after** that number.
+2. `delete[] a` steps back 8 bytes, reads the 3, runs three destructors and returns the whole block.
+3. `delete a` knows nothing about this: it runs one destructor and then returns the **wrong** address, 8 bytes away from the real one.
+```
+
+For a type without a destructor, such as `int`, the compiler need not record the count. So `new int[3]` followed by `delete` may appear to work, but it is still UB.
+
+### When to use it
+
+Use `std::vector<T>`. It remembers its size, grows by itself and cleans up. If you need an array whose size is fixed at run time and do not want a vector: `std::make_unique<T[]>(n)`.
+
+### Common mistakes
+
+**Forgetting the brackets when deleting:**
+
+```cpp bad run asan expect=AddressSanitizer
+#include <string>
+
+int main() {
+    std::string* a = new std::string[3];
+    delete a;                       // must be delete[] a
+}
+```
+
+Remember them as pairs:
+
+| Created with | Destroyed with |
+|---|---|
+| `new T` | `delete` |
+| `new T[n]` | `delete[]` |
+| `malloc`, `calloc`, `realloc` | `free` |
+| placement new | call `p->~T()`, return the memory separately |
+
+## 4. The allocator
+
+### What it is
+
+The part of the standard library that **manages the heap**: it remembers which places are used and which are free. Think of a warehouse keeper: it gets large areas from the operating system and cuts them into pieces for you. The operating system knows nothing about your individual `malloc` calls.
+
+### Under the hood
 
 ```diagram heap-blocks
 1. The allocator has one large region that it got from the operating system.
@@ -48,11 +216,18 @@ dtor 2
 5. `free(C)`. Two neighboring free blocks are **merged**, and can now serve a 64-byte request.
 ```
 
-On glibc:
+This picture answers three common questions:
 
-- Small blocks are kept in a per-thread cache (tcache), so getting one back is very fast and needs no lock.
-- When there is no room, it asks for more with `brk` (extend the heap) or `mmap` (a separate region, by default for blocks from about 128 KB).
-- `mmap` memory goes back to the operating system as soon as you call `free`. Small blocks are usually kept for reuse.
+**How does `free(p)` know how large the block is?** It reads the header right before `p`.
+
+**Why does RAM not drop after `free`?** Small blocks stay on the free list to be handed out again, they do not go back to the operating system. On Linux, large blocks (from about 128 KB) are requested separately with `mmap` and returned immediately on `free`.
+
+**Why is heap allocation slow?** It must find a block that fits, update the bookkeeping, sometimes take a lock because several threads are asking, and now and then call the operating system. Modern allocators keep a small private stock per thread, so most requests need no lock. There is also a hidden price: blocks end up scattered, so the CPU cache works less well.
+
+**Fragmentation** comes in two kinds:
+
+- **External**: there is enough free space in total, but it is split into many small holes.
+- **Internal**: the block you get is larger than what you asked for. See for yourself:
 
 ```cpp run varies
 #include <cstdlib>
@@ -60,9 +235,9 @@ On glibc:
 #include <malloc.h>
 
 int main() {
-    for (size_t n : {1, 24, 25, 100}) {
+    for (std::size_t n : {1, 24, 25, 100}) {
         void* p = std::malloc(n);
-        std::cout << n << " -> " << malloc_usable_size(p) << "\n";   // glibc only
+        std::cout << n << " -> " << malloc_usable_size(p) << "\n";   // Linux only
         std::free(p);
     }
 }
@@ -74,69 +249,130 @@ int main() {
 100 -> 104
 ```
 
-Asking for 1 byte really costs at least 32 (24 usable plus 8 for the header). That is **internal fragmentation**, and it is why lots of tiny blocks waste so much memory.
+A request for 1 byte still gets 24 usable bytes plus an 8 byte header. So a million separately allocated `int`s take about 32 MB, instead of 4 MB in a single `std::vector`.
 
-## 2. Usage and pitfalls
+### When to use it
 
-In modern C++ you hardly ever need to write `new` or `delete`:
+Normally you never think about the allocator. When a profiler shows that allocation is the hot spot, try these in order:
 
-- Many elements: `std::vector`.
-- One object with a single owner: `std::make_unique<T>()`.
-- Several owners: `std::make_shared<T>()`.
+1. Allocate less often: `reserve` for vectors, reuse old buffers, keep small objects on the stack.
+2. Group things: one large array instead of many separate objects.
+3. A **pool**: keep many blocks of the same size ready, so taking and returning are both O(1).
+4. An **arena**: allocate by bumping a pointer, and return everything at once when the work is done.
+5. Replace the whole allocator: jemalloc, tcmalloc, mimalloc.
 
-`malloc` is still used with C libraries, or when writing your own allocator.
+### Common mistakes
 
-### Mistake 1: mixing the pairs
+**Concluding there is a leak just because RAM does not drop.** The allocator may be keeping memory for reuse. Use LeakSanitizer or a heap profiler to be sure.
 
-```cpp bad run asan expect=AddressSanitizer
-#include <string>
+**Allocating in code with strict deadlines**, such as audio processing or device control. The time `malloc` takes is not fixed. Allocate everything at startup.
+
+## 5. Placement new
+
+### What it is
+
+`new (address) T(args)` does only **job 2**: it runs the constructor in memory you already have and requests nothing. It is the clearest proof that allocating and building an object are separate jobs.
+
+### How to use it
+
+```cpp run
+#include <cstdlib>
+#include <iostream>
+#include <new>
+
+struct Noisy {
+    int id;
+    explicit Noisy(int i) : id(i) { std::cout << "ctor " << id << "\n"; }
+    ~Noisy() { std::cout << "dtor " << id << "\n"; }
+};
 
 int main() {
-    std::string* a = new std::string[3];
-    delete a;                       // should be delete[] a
+    void* raw = std::malloc(sizeof(Noisy));   // job 1: just bytes, no object yet
+    Noisy* p = new (raw) Noisy(2);            // job 2: build the object there
+    std::cout << p->id << "\n";
+    p->~Noisy();                              // undo job 2: call the destructor yourself
+    std::free(raw);                           // then undo job 1
 }
 ```
+```output
+ctor 2
+2
+dtor 2
+```
 
-| Created with | Destroyed with |
-|---|---|
-| `new T` | `delete` |
-| `new T[n]` | `delete[]` |
-| `malloc`, `calloc`, `realloc` | `free` |
-| placement new | call `p->~T()`, release the memory separately |
+### Under the hood
 
-A mismatch is UB. `new[]` usually stores the element count just before the array so that `delete[]` knows how many destructors to run; plain `delete` does not look for it.
+This is how `std::vector` works. It requests room for 8 elements while only 3 real objects exist. `push_back` builds the fourth one with placement new in the next empty slot. That is why `reserve(8)` creates no objects.
 
-### Mistake 2: `realloc` or `memcpy` on C++ objects
+### When to use it
 
-`realloc` copies raw bytes and runs no constructors. With `std::string`, or a class holding a pointer into itself, the object ends up broken.
+When you write your own container or pool, or put an object into memory shared between processes. Otherwise you hardly ever need it.
 
-### Mistake 3: losing the pointer when `realloc` fails
+### Common mistakes
 
-`p = realloc(p, n)`: if it returns `nullptr` the old block still exists, but you have lost its address, so it leaks. Assign to a temporary first.
+**Calling `delete p`.** That would return memory that did not come from `new`. Call the destructor yourself, then return the memory the same way you got it.
 
-### Mistake 4: forgetting that `new int` is uninitialized
+**Memory that is not aligned well enough.** The address must be a multiple of `alignof(T)`. A plain `char` array does not guarantee it, so write `alignas(T) std::byte buf[sizeof(T)];`. See [struct, union and alignment](#/en/l/struct-alignment).
 
-`new int` gives garbage, `new int()` gives 0. The same goes for `new int[n]` and `new int[n]()`.
+## 6. Putting it together
 
-## 3. Comparison
+**`malloc` and `new` side by side.** A classic opening question:
 
 | | `malloc` / `free` | `new` / `delete` |
 |---|---|---|
-| What it is | library functions | language operators |
-| Constructor, destructor | not called | called |
-| Returns | `void*`, needs a cast | `T*`, the right type |
+| What it is | library functions | operators of the language |
+| Job 1: request and return bytes | yes | yes |
+| Job 2: constructor, destructor | **no** | **yes** |
+| Return type | `void*`, needs a cast | a properly typed `T*` |
 | Size | you compute it | the compiler computes it |
 | Out of memory | returns `nullptr` | throws `std::bad_alloc` |
-| Resizing | `realloc` | none |
-| Customizing | replace the whole allocator | overload `operator new` |
+| Resizing | `realloc` | not available |
+| Customizing | replace the whole allocator | write your own `operator new` |
 
-| | `malloc` | `calloc` | `realloc` |
-|---|---|---|---|
-| Arguments | byte count | element count, size | old pointer, new size |
-| Initial value | garbage | all zero | old part kept, new part garbage |
-| Note | | checks the multiplication for overflow | may move the block |
+**All together: a miniature `vector`.** It requests raw bytes (part 1), builds objects on demand (part 5), then destroys them one by one and returns the memory (parts 2 and 3):
 
-## 4. Interview questions
+```cpp run
+#include <iostream>
+#include <new>
+#include <string>
+#include <utility>
+
+template <class T>
+class SmallBox {
+    T* data = static_cast<T*>(::operator new(4 * sizeof(T)));    // room for 4, no objects yet
+    int count = 0;
+public:
+    SmallBox() = default;
+    SmallBox(const SmallBox&) = delete;
+    SmallBox& operator=(const SmallBox&) = delete;
+    bool add(T v) {
+        if (count == 4) return false;
+        new (data + count) T(std::move(v));                      // build one in the next slot
+        ++count;
+        return true;
+    }
+    const T& last() const { return data[count - 1]; }
+    int size() const { return count; }
+    ~SmallBox() {
+        while (count > 0) data[--count].~T();                    // destroy in reverse order
+        ::operator delete(data);                                 // then return the bytes
+    }
+};
+
+int main() {
+    SmallBox<std::string> b;
+    b.add("one");
+    b.add("a string that is long enough to live on the heap");
+    std::cout << b.size() << " " << b.last().size() << "\n";
+}
+```
+```output
+2 48
+```
+
+**What should a program do when memory runs out?** Most programs cannot recover, so the sensible approach is to let `std::bad_alloc` propagate, log it and exit cleanly. Two cases deserve special handling: a large request that came from a user (reject that request and keep running), and embedded systems (allocate everything at startup). On Linux `malloc` often succeeds even without enough RAM, and the process is killed by the operating system when it really touches the memory.
+
+## 7. Interview questions
 
 ### [hp-new-malloc] [fresher] What is the difference between new and malloc?
 @short
@@ -250,7 +486,7 @@ On embedded systems, or with overcommit turned off, `bad_alloc` is real and need
 - limit the input
 - catch only where you can handle it
 
-## 5. Before you walk into the interview
+## 8. Before you walk into the interview
 
 **Five things to remember**
 

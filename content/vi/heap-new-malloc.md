@@ -1,44 +1,212 @@
 # Heap, malloc và new
 @hook `new` không chỉ là xin bộ nhớ: nó xin bộ nhớ rồi chạy constructor. Biết allocator làm gì phía sau giúp bạn giải thích được vì sao cấp phát chậm, vì sao RAM không giảm sau khi `free`, và vì sao trộn `new` với `free` là lỗi.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **Heap** (chuẩn C++ gọi là *free store*): vùng nhớ cho object có thời gian sống do bạn quyết định.
-- `malloc(n)`: xin `n` byte thô, trả `void*`, không khởi tạo gì. Lỗi thì trả `nullptr`.
-- `new T(args)`: gọi `operator new` để xin bộ nhớ, rồi chạy constructor của `T`. Lỗi thì ném `std::bad_alloc`.
-- `delete p`: chạy destructor, rồi gọi `operator delete` để trả bộ nhớ.
+Biến cục bộ mất đi khi hàm kết thúc, và kích thước phải biết từ trước. Nhiều lúc như vậy không đủ: đọc một file chưa biết dài bao nhiêu, hoặc tạo một object cho hàm khác dùng tiếp. Lúc đó bạn phải **xin bộ nhớ khi đang chạy**, từ vùng gọi là **heap**.
+
+Có một ý mà cả bài xoay quanh. "Tạo một object trên heap" thật ra là **hai việc khác nhau**:
+
+1. Xin một vùng **byte** đủ lớn.
+2. **Dựng object** lên vùng byte đó, tức là chạy constructor.
+
+`malloc` chỉ làm việc 1. `new` làm cả hai. Hầu hết câu hỏi phỏng vấn ở phần này là hỏi xem bạn có tách được hai việc đó ra không.
+
+```map
+malloc và free :: Xin và trả byte thô. Không biết gì về object.
+new và delete :: Xin byte rồi chạy constructor; chạy destructor rồi trả byte.
+new[] và delete[] :: Cho cả mảng, và vì sao không được viết thiếu ngoặc.
+Allocator :: Bộ phận quản lý heap phía sau, và phân mảnh.
+Placement new :: Chỉ dựng object lên vùng nhớ đã có sẵn.
+```
+
+## 1. malloc và free
+
+### Là gì
+
+Hai hàm của thư viện C. `malloc(n)` xin `n` **byte** và trả về địa chỉ đầu, kiểu `void*` ("địa chỉ của cái gì đó, tôi không biết"). `free(p)` trả lại.
+
+`malloc` không biết bạn định để gì vào đó, nên nó **không khởi tạo gì cả**: bên trong là rác.
+
+### Cách dùng
 
 ```cpp run
 #include <cstdlib>
 #include <iostream>
-#include <new>
-
-struct Noisy {
-    int id;
-    Noisy(int i) : id(i) { std::cout << "ctor " << id << "\n"; }
-    ~Noisy() { std::cout << "dtor " << id << "\n"; }
-};
 
 int main() {
-    Noisy* a = new Noisy(1);                  // xin bộ nhớ + constructor
-    delete a;                                 // destructor + trả bộ nhớ
+    int n = 3;
+    int* a = static_cast<int*>(std::malloc(n * sizeof(int)));   // tự tính số byte, tự ép kiểu
+    if (a == nullptr) return 1;                                 // hết bộ nhớ thì trả về nullptr
+    for (int i = 0; i < n; ++i) a[i] = i * 10;                  // phải gán trước khi đọc
 
-    void* raw = std::malloc(sizeof(Noisy));   // chỉ là byte, chưa có object
-    Noisy* b = new (raw) Noisy(2);            // placement new: chỉ constructor
-    b->~Noisy();                              // phải tự gọi destructor
-    std::free(raw);
+    int* b = static_cast<int*>(std::realloc(a, 5 * sizeof(int)));   // nới ra 5 số, giữ 3 số cũ
+    if (b == nullptr) { std::free(a); return 1; }
+    b[3] = b[4] = 99;
+    std::cout << b[0] << " " << b[2] << " " << b[4] << "\n";
+    std::free(b);
 }
 ```
 ```output
-ctor 1
-dtor 1
-ctor 2
-dtor 2
+0 20 99
 ```
 
-### Bên dưới: allocator quản lý các khối
+| | `malloc` | `calloc` | `realloc` |
+|---|---|---|---|
+| Tham số | số byte | số phần tử, kích thước mỗi phần tử | con trỏ cũ, số byte mới |
+| Giá trị ban đầu | rác | toàn 0 | giữ phần cũ, phần thêm là rác |
+| Ghi chú | | tự kiểm tra tràn khi nhân | có thể dời sang chỗ khác |
 
-`malloc` là code trong thư viện C, chạy ở user space. Nó giữ danh sách các khối trống và chỉ gọi hệ điều hành khi hết chỗ.
+### Khi nào dùng
+
+Khi làm việc với thư viện C, hoặc khi tự viết bộ quản lý bộ nhớ. Code C++ bình thường không cần.
+
+### Lỗi hay gặp
+
+**Mất con trỏ khi `realloc` thất bại.** Viết `p = realloc(p, n)`: nếu trả về `nullptr` thì khối cũ vẫn còn, nhưng bạn vừa ghi đè mất địa chỉ của nó, nên rò rỉ. Hãy gán vào biến khác trước như ví dụ trên.
+
+**Dùng `malloc` hoặc `realloc` cho object C++.** Constructor không chạy. Một `std::string` chưa được dựng thì bên trong là rác, gán vào nó là UB. `realloc` còn chép byte thô sang chỗ mới, làm hỏng những object có con trỏ trỏ vào chính mình.
+
+**`free` hai lần, hoặc `free` con trỏ không phải do `malloc` trả về.** Cả hai đều phá sổ sách của allocator. `free(nullptr)` thì không sao.
+
+## 2. new và delete
+
+### Là gì
+
+Toán tử của C++, làm trọn cả hai việc:
+
+- `new T(args)`: xin `sizeof(T)` byte, rồi chạy constructor. Trả về `T*` đúng kiểu.
+- `delete p`: chạy destructor, rồi trả byte.
+
+```diagram new-steps
+1. `new Dog("Rex")` bắt đầu bằng việc gọi `operator new`: xin byte thô, chưa có object nào.
+2. Rồi constructor chạy trên vùng byte đó. Bây giờ mới có một `Dog`.
+3. `delete p`: destructor chạy trước, để object tự dọn những gì nó giữ.
+4. Cuối cùng `operator delete` trả vùng byte về heap. `p` vẫn chứa địa chỉ cũ, nhưng không được dùng nữa.
+```
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <string>
+
+struct Dog {
+    std::string name;
+    explicit Dog(std::string n) : name(std::move(n)) { std::cout << "ctor " << name << "\n"; }
+    ~Dog() { std::cout << "dtor " << name << "\n"; }
+};
+
+int main() {
+    Dog* p = new Dog("Rex");        // xin bộ nhớ + constructor
+    std::cout << p->name << "\n";
+    delete p;                       // destructor + trả bộ nhớ
+
+    int* a = new int;               // chưa khởi tạo: rác
+    int* b = new int();             // có ngoặc: bằng 0
+    std::cout << *b << "\n";
+    delete a;
+    delete b;
+}
+```
+```output
+ctor Rex
+Rex
+dtor Rex
+0
+```
+
+Trong code thật, hãy để `std::make_unique<Dog>("Rex")` gọi `new` và tự `delete` giúp bạn. Xem bài [Smart pointer](#/vi/l/smart-pointers).
+
+### Bên dưới
+
+`new` không phải là một hàm mà là cú pháp, compiler dịch ra thành hai bước. Phần xin bộ nhớ là một hàm thật, tên `operator new`, mặc định gọi `malloc` bên trong. Bạn có thể tự viết lại nó cho một class hoặc cho cả chương trình.
+
+Nếu constructor ném exception, compiler tự trả lại vùng nhớ vừa xin, nên không rò rỉ. Destructor lúc đó **không** chạy, vì object chưa được dựng xong.
+
+Hết bộ nhớ thì `new` ném `std::bad_alloc`, không trả về `nullptr`. Muốn nhận `nullptr` thì viết `new (std::nothrow) T`.
+
+### Khi nào dùng
+
+Gần như không bao giờ trực tiếp. Nhiều phần tử: `std::vector`. Một chủ: `std::make_unique`. Nhiều chủ: `std::make_shared`. Chỉ còn gặp `new` khi viết cấu trúc dữ liệu cấp thấp.
+
+### Lỗi hay gặp
+
+**Trộn `new` với `free`, hoặc `malloc` với `delete`.** `free` không chạy destructor, nên thứ mà object đang giữ bị rò rỉ. Và không ai hứa hai bên dùng chung sổ sách. Đây là UB.
+
+**Kiểm tra `if (p == nullptr)` sau `new`.** Thừa, vì `new` không trả về null mà ném exception.
+
+## 3. new[] và delete[]
+
+### Là gì
+
+`new T[n]` tạo mảng `n` object liền nhau, chạy constructor từng cái. `delete[] p` chạy destructor từng cái, theo thứ tự ngược lại, rồi trả bộ nhớ.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+struct Item {
+    Item()  { std::cout << "+"; }
+    ~Item() { std::cout << "-"; }
+};
+
+int main() {
+    Item* a = new Item[3];          // 3 constructor
+    delete[] a;                     // 3 destructor
+    std::cout << "\n";
+}
+```
+```output
++++---
+```
+
+### Bên dưới
+
+`delete[]` chỉ nhận một con trỏ. Làm sao nó biết phải gọi bao nhiêu destructor? Vì `new[]` đã ghi số đó lại:
+
+```diagram array-cookie
+1. `new Item[3]` xin nhiều hơn 3 phần tử một chút: 8 byte ở đầu để ghi con số 3. Con trỏ bạn nhận được trỏ tới **sau** con số đó.
+2. `delete[] a` lùi lại 8 byte, đọc được số 3, chạy ba destructor rồi trả cả khối.
+3. `delete a` không biết chuyện này: chỉ chạy một destructor, rồi trả một địa chỉ **sai**, lệch 8 byte so với địa chỉ thật.
+```
+
+Với kiểu không có destructor như `int`, compiler không cần ghi số phần tử. Vì vậy `new int[3]` rồi `delete` có khi chạy trót lọt, nhưng vẫn là UB.
+
+### Khi nào dùng
+
+Dùng `std::vector<T>`. Nó nhớ kích thước, tự lớn lên, tự dọn. Cần mảng kích thước cố định lúc chạy mà không muốn vector: `std::make_unique<T[]>(n)`.
+
+### Lỗi hay gặp
+
+**Thiếu cặp ngoặc vuông khi xóa:**
+
+```cpp bad run asan expect=AddressSanitizer
+#include <string>
+
+int main() {
+    std::string* a = new std::string[3];
+    delete a;                       // phải là delete[] a
+}
+```
+
+Nhớ theo cặp:
+
+| Tạo bằng | Hủy bằng |
+|---|---|
+| `new T` | `delete` |
+| `new T[n]` | `delete[]` |
+| `malloc`, `calloc`, `realloc` | `free` |
+| placement new | gọi `p->~T()`, bộ nhớ trả riêng |
+
+## 4. Allocator
+
+### Là gì
+
+Bộ phận trong thư viện chuẩn **quản lý heap**: nhớ chỗ nào đang dùng, chỗ nào trống. Nó như người giữ kho: xin hệ điều hành những mảng lớn, rồi cắt nhỏ ra phát cho bạn. Hệ điều hành không biết gì về từng lần `malloc` của bạn.
+
+### Bên dưới
 
 ```diagram heap-blocks
 1. Allocator có một vùng lớn, xin từ hệ điều hành.
@@ -48,11 +216,18 @@ dtor 2
 5. `free(C)`. Hai khối trống nằm cạnh nhau được **gộp lại**, giờ vừa cho yêu cầu 64 byte.
 ```
 
-Trên glibc:
+Từ hình này trả lời được ba câu hỏi hay gặp:
 
-- Khối nhỏ được giữ trong cache riêng của mỗi thread (tcache), nên lấy lại rất nhanh và không cần khóa.
-- Hết chỗ thì xin thêm bằng `brk` (nới heap) hoặc `mmap` (vùng riêng, mặc định cho khối từ khoảng 128 KB).
-- Bộ nhớ `mmap` được trả về hệ điều hành ngay khi `free`. Khối nhỏ thì thường được giữ lại để dùng tiếp.
+**`free(p)` biết khối lớn bao nhiêu bằng cách nào?** Đọc header nằm ngay trước `p`.
+
+**Vì sao RAM không giảm sau khi `free`?** Khối nhỏ được giữ lại trong free list để phát tiếp, không trả hệ điều hành. Trên Linux, khối lớn (từ khoảng 128 KB) được xin riêng bằng `mmap` và trả về ngay khi `free`.
+
+**Vì sao cấp phát heap chậm?** Phải tìm khối vừa, cập nhật sổ sách, có khi phải khóa vì nhiều thread cùng xin, và đôi lúc phải gọi hệ điều hành. Allocator hiện đại giữ một kho nhỏ riêng cho mỗi thread nên phần lớn lần xin không cần khóa. Thêm một cái giá ẩn: các khối nằm rải rác nên CPU cache kém hiệu quả.
+
+**Phân mảnh** có hai loại:
+
+- **Phân mảnh ngoài**: tổng chỗ trống đủ, nhưng vụn thành nhiều lỗ nhỏ.
+- **Phân mảnh trong**: khối được phát lớn hơn yêu cầu. Xem tận mắt:
 
 ```cpp run varies
 #include <cstdlib>
@@ -60,9 +235,9 @@ Trên glibc:
 #include <malloc.h>
 
 int main() {
-    for (size_t n : {1, 24, 25, 100}) {
+    for (std::size_t n : {1, 24, 25, 100}) {
         void* p = std::malloc(n);
-        std::cout << n << " -> " << malloc_usable_size(p) << "\n";   // chỉ có trên glibc
+        std::cout << n << " -> " << malloc_usable_size(p) << "\n";   // chỉ có trên Linux
         std::free(p);
     }
 }
@@ -74,69 +249,130 @@ int main() {
 100 -> 104
 ```
 
-Xin 1 byte vẫn tốn ít nhất 32 byte thật (24 dùng được, 8 cho header). Đó là **phân mảnh trong**, và là lý do nhiều khối nhỏ xíu rất tốn bộ nhớ.
+Xin 1 byte vẫn được 24 byte dùng được, cộng 8 byte header. Tức là một triệu số `int` cấp phát riêng lẻ tốn chừng 32 MB, thay vì 4 MB nếu nằm trong một `std::vector`.
 
-## 2. Cách dùng và lưu ý
+### Khi nào dùng
 
-Trong C++ hiện đại, bạn gần như không cần viết `new` hay `delete`:
+Bình thường bạn không phải nghĩ tới allocator. Khi công cụ đo cho thấy cấp phát là điểm nóng, thử theo thứ tự:
 
-- Nhiều phần tử: `std::vector`.
-- Một object có chủ duy nhất: `std::make_unique<T>()`.
-- Nhiều chủ: `std::make_shared<T>()`.
+1. Bớt số lần cấp phát: `reserve` trước cho vector, dùng lại buffer cũ, để object nhỏ trên stack.
+2. Gom lại: một mảng lớn thay cho nhiều object rời.
+3. **Pool**: giữ sẵn nhiều khối cùng kích thước, lấy và trả đều O(1).
+4. **Arena**: cấp phát bằng cách tăng con trỏ, trả tất cả một lần khi xong việc.
+5. Đổi cả allocator: jemalloc, tcmalloc, mimalloc.
 
-`malloc` còn dùng khi làm việc với thư viện C, hoặc khi tự viết allocator.
+### Lỗi hay gặp
 
-### Lỗi 1: trộn các cặp
+**Kết luận bị rò rỉ chỉ vì RAM không giảm.** Có thể allocator đang giữ lại để dùng tiếp. Dùng LeakSanitizer hoặc heap profiler để biết chắc.
 
-```cpp bad run asan expect=AddressSanitizer
-#include <string>
+**Cấp phát trong đoạn code phải đúng thời hạn** như xử lý âm thanh, điều khiển thiết bị. Thời gian `malloc` không cố định. Hãy cấp phát hết từ lúc khởi động.
+
+## 5. Placement new
+
+### Là gì
+
+`new (địa_chỉ) T(args)` chỉ làm **việc thứ hai**: chạy constructor trên vùng nhớ bạn đã có sẵn, không xin gì thêm. Đây là bằng chứng rõ nhất rằng cấp phát và dựng object là hai việc tách biệt.
+
+### Cách dùng
+
+```cpp run
+#include <cstdlib>
+#include <iostream>
+#include <new>
+
+struct Noisy {
+    int id;
+    explicit Noisy(int i) : id(i) { std::cout << "ctor " << id << "\n"; }
+    ~Noisy() { std::cout << "dtor " << id << "\n"; }
+};
 
 int main() {
-    std::string* a = new std::string[3];
-    delete a;                       // phải là delete[] a
+    void* raw = std::malloc(sizeof(Noisy));   // việc 1: chỉ là byte, chưa có object
+    Noisy* p = new (raw) Noisy(2);            // việc 2: dựng object lên đó
+    std::cout << p->id << "\n";
+    p->~Noisy();                              // làm ngược lại: tự gọi destructor
+    std::free(raw);                           // rồi mới trả byte
 }
 ```
+```output
+ctor 2
+2
+dtor 2
+```
 
-| Tạo bằng | Hủy bằng |
-|---|---|
-| `new T` | `delete` |
-| `new T[n]` | `delete[]` |
-| `malloc`, `calloc`, `realloc` | `free` |
-| placement new | gọi `p->~T()`, bộ nhớ trả riêng |
+### Bên dưới
 
-Sai cặp là UB. `new[]` thường lưu số phần tử ngay trước mảng để `delete[]` biết gọi bao nhiêu destructor; `delete` thường không biết điều đó.
+`std::vector` hoạt động nhờ cách này. Nó xin chỗ cho 8 phần tử nhưng mới chỉ có 3 object thật. `push_back` dựng object thứ tư bằng placement new lên chỗ trống kế tiếp. Nhờ vậy `reserve(8)` không tạo ra object nào.
 
-### Lỗi 2: `realloc` hoặc `memcpy` trên object C++
+### Khi nào dùng
 
-`realloc` chép byte thô và không gọi constructor. Với `std::string` hay class có con trỏ tự trỏ vào mình thì object bị hỏng.
+Khi tự viết container, pool, hoặc để object vào vùng nhớ chia sẻ giữa các tiến trình. Ngoài ra hầu như không cần.
 
-### Lỗi 3: mất con trỏ khi `realloc` thất bại
+### Lỗi hay gặp
 
-`p = realloc(p, n)`: nếu trả `nullptr` thì khối cũ vẫn còn, nhưng bạn đã mất địa chỉ nên bị leak. Gán vào biến tạm trước.
+**Gọi `delete p`.** Sẽ trả một vùng nhớ không phải do `new` cấp. Phải gọi destructor bằng tay rồi trả vùng nhớ theo đúng cách đã xin.
 
-### Lỗi 4: quên rằng `new int` chưa khởi tạo
+**Vùng nhớ không đủ căn lề.** Địa chỉ phải chia hết cho `alignof(T)`. Mảng `char` bình thường không đảm bảo, hãy viết `alignas(T) std::byte buf[sizeof(T)];`. Xem bài [struct, union và alignment](#/vi/l/struct-alignment).
 
-`new int` cho giá trị rác, `new int()` cho 0. Tương tự với `new int[n]` và `new int[n]()`.
+## 6. Kết hợp và so sánh
 
-## 3. So sánh
+**`malloc` và `new` đặt cạnh nhau.** Đây là câu hỏi mở màn quen thuộc:
 
 | | `malloc` / `free` | `new` / `delete` |
 |---|---|---|
 | Là gì | hàm thư viện | toán tử của ngôn ngữ |
-| Constructor, destructor | không gọi | có gọi |
+| Việc 1: xin và trả byte | có | có |
+| Việc 2: constructor, destructor | **không** | **có** |
 | Kiểu trả về | `void*`, phải ép kiểu | `T*` đúng kiểu |
 | Kích thước | tự tính | compiler tính |
 | Khi hết bộ nhớ | trả `nullptr` | ném `std::bad_alloc` |
 | Đổi kích thước | `realloc` | không có |
-| Tùy biến | thay cả allocator | nạp chồng `operator new` |
+| Tùy biến | thay cả allocator | viết lại `operator new` |
 
-| | `malloc` | `calloc` | `realloc` |
-|---|---|---|---|
-| Tham số | số byte | số phần tử, kích thước | con trỏ cũ, kích thước mới |
-| Giá trị ban đầu | rác | toàn 0 | giữ phần cũ, phần mới là rác |
-| Ghi chú | | kiểm tra tràn phép nhân | có thể dời sang chỗ khác |
+**Ghép tất cả: một `vector` thu nhỏ.** Nó xin byte thô (phần 1), dựng object khi cần (phần 5), hủy từng cái rồi trả bộ nhớ (phần 2 và 3):
 
-## 4. Câu hỏi phỏng vấn
+```cpp run
+#include <iostream>
+#include <new>
+#include <string>
+#include <utility>
+
+template <class T>
+class SmallBox {
+    T* data = static_cast<T*>(::operator new(4 * sizeof(T)));    // chỗ cho 4 phần tử, chưa có object nào
+    int count = 0;
+public:
+    SmallBox() = default;
+    SmallBox(const SmallBox&) = delete;
+    SmallBox& operator=(const SmallBox&) = delete;
+    bool add(T v) {
+        if (count == 4) return false;
+        new (data + count) T(std::move(v));                      // dựng object lên ô kế tiếp
+        ++count;
+        return true;
+    }
+    const T& last() const { return data[count - 1]; }
+    int size() const { return count; }
+    ~SmallBox() {
+        while (count > 0) data[--count].~T();                    // hủy từng object, ngược thứ tự
+        ::operator delete(data);                                 // rồi trả byte
+    }
+};
+
+int main() {
+    SmallBox<std::string> b;
+    b.add("one");
+    b.add("a string that is long enough to live on the heap");
+    std::cout << b.size() << " " << b.last().size() << "\n";
+}
+```
+```output
+2 48
+```
+
+**Khi hết bộ nhớ thì làm gì?** Đa số chương trình không cứu được, nên cách hợp lý là để `std::bad_alloc` bay lên, ghi log rồi thoát gọn. Hai chỗ đáng xử lý riêng: yêu cầu lớn do người dùng đưa vào (từ chối yêu cầu đó, chương trình chạy tiếp), và hệ thống nhúng (cấp phát hết từ lúc khởi động). Trên Linux, `malloc` thường vẫn thành công dù RAM không đủ, rồi tiến trình bị hệ điều hành tắt khi thật sự chạm vào bộ nhớ.
+
+## 7. Câu hỏi phỏng vấn
 
 ### [hp-new-malloc] [fresher] new khác malloc thế nào?
 @short
@@ -250,7 +486,7 @@ Trên hệ thống nhúng hoặc khi tắt overcommit, `bad_alloc` là chuyện 
 - giới hạn đầu vào
 - chỉ bắt ở nơi xử lý được
 
-## 5. Trước khi vào phòng phỏng vấn
+## 8. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

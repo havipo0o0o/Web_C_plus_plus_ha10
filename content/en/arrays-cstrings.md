@@ -1,57 +1,246 @@
-# Arrays, C strings and memcpy
-@hook C-style arrays and strings cause most buffer overflows. Once `sizeof`, array decay and the `\0` character are solid, you can answer a whole series of classic questions.
+# Arrays, C strings, memcpy
+@hook C arrays and C strings cause most buffer overflows. Once you master `sizeof`, arrays turning into pointers, and the `\0` character, you can answer a whole series of classic questions.
 
-## 1. Definition and how it works
+## Overview
 
-- **Array** `T a[N]`: `N` elements next to each other. `N` must be known at compile time and is part of the type.
-- **C string**: a `char` array that ends with the character `\0`. Its length is not stored anywhere.
-- **Array decay**: in most expressions an array converts to a pointer to its first element and loses its length.
+An array is the simplest data structure: many elements of the same type, packed next to each other. That simplicity has a price. A C array **does not carry its own length**: hand it to another function and that function sees only an address, does not know how many elements there are, and nobody checks when you go too far.
+
+A C string is also just an array of `char` with one convention: stop at the character `\0`. Lose that character and the program keeps reading into the neighboring memory.
+
+Almost every bug here comes down to one question: **who knows how long this array is?** Keep it in mind while reading each part.
+
+```map
+Arrays :: Elements packed next to each other, accessed by index.
+Array decay :: An array turns into a pointer and forgets its length.
+Two-dimensional arrays :: Still one long row in memory.
+C strings :: A character array that ends with \0.
+memcpy and memmove :: Copying raw bytes, and what happens when the areas overlap.
+```
+
+In new code you should use `std::array`, `std::vector`, `std::string` and `std::span`. Interviews still ask about C arrays because they reveal whether you understand memory.
+
+## 1. Arrays
+
+### What it is
+
+`T a[N]` is `N` objects of type `T` lying **next to each other** in memory with no gaps. `N` must be known at compile time and is **part of the type**: `int[3]` and `int[4]` are different types.
+
+### How to use it
+
+```cpp run
+#include <array>
+#include <iostream>
+
+int main() {
+    int a[5] = {1, 2, 3};               // the rest is filled with 0
+    std::cout << a[2] << " " << a[4] << "\n";
+
+    std::size_t n = sizeof(a) / sizeof(a[0]);       // 20 bytes divided by 4 bytes
+    std::cout << n << " " << std::size(a) << "\n";  // the modern way
+
+    std::array<int, 3> b{7, 8, 9};      // same layout, but a proper object
+    auto c = b;                         // can be copied, a C array cannot
+    std::cout << c.size() << " " << c[0] << "\n";
+}
+```
+```output
+3 0
+5 5
+3 7
+```
+
+- `int a[5];` in a function without `{}` contains garbage.
+- `sizeof(a)` is the number of **bytes** in the whole array, not the number of elements.
+
+### Under the hood
+
+`a[i]` literally means `*(a + i)`: take the starting address, add `i * sizeof(T)`, then read. On x86-64 that is usually **one** instruction, such as `mov eax, [rdi + rsi*4]`. So every element is equally fast to reach, O(1).
+
+**There is no bounds check.** `a[100]` on an array of 5 still computes an address and reads there. What you get is a matter of luck.
+
+### When to use it
+
+When the size is fixed, known in advance and small. In that case use `std::array<T, N>`: it still lives in place and costs nothing extra, yet it can be copied, knows its `size()`, and has `at()` with a bounds check.
+
+### Common mistakes
+
+**Going one element too far.** `for (int i = 0; i <= n; ++i)`: an array of `n` elements has indexes 0 to `n - 1`. With `for (int x : a)` there is no index to get wrong.
+
+**`int a[n];` where `n` is a variable.** Some compilers accept it, but it is not standard C++, and a large `n` overflows the stack. Use `std::vector<int> a(n);`.
+
+## 2. Array decay
+
+### What it is
+
+In most expressions an array **turns into a pointer to its first element**. After that the length is gone. This is called *decay*.
+
+An array is **not** a pointer. An array is the whole row of cells, a pointer is one 8 byte cell that contains an address. An array just turns into a pointer very easily.
 
 ```diagram array-decay
 1. `sizeof` counts the `\0`, `strlen` does not.
 2. With `const char* p = s;`, or when passing `s` to a function, only the address of the first element is left.
 ```
 
+### How to use it
+
 ```cpp run
 #include <cstring>
 #include <iostream>
+#include <span>
 
-void f(int a[10]) { std::cout << sizeof(a) << "\n"; }      // really int* a
+void f(int a[10]) { std::cout << sizeof(a) << "\n"; }      // really int* a, the 10 is ignored
 
 template <std::size_t N>
-void g(int (&a)[N]) { std::cout << sizeof(a) << " " << N << "\n"; }
+void g(int (&a)[N]) { std::cout << sizeof(a) << " " << N << "\n"; }     // a reference to the array keeps the length
+
+void h(std::span<const int> s) { std::cout << s.size() << "\n"; }       // a pointer together with a length
 
 int main() {
     int a[10] = {};
     std::cout << sizeof(a) << "\n";
     f(a);
     g(a);
-    char s[] = "hello";
-    std::cout << sizeof(s) << " " << std::strlen(s) << "\n";
+    h(a);
 }
 ```
 ```output
 40
 8
 40 10
-6 5
+10
 ```
 
-An array does **not** decay when used with `sizeof`, used with `&`, bound to a reference to an array, or when a string literal initializes a `char` array.
+One array `a`, four results:
 
-### Under the hood: what `a[i]` means
+- In `main`: 40 bytes, exactly 10 `int`s.
+- In `f`: 8 bytes, the size of **a pointer**. Writing `int a[10]` as a parameter is only decoration, the compiler reads it as `int* a`.
+- In `g`: 40, because a reference to an array does not decay.
+- In `h`: `std::span` packs the address and the length together, so nobody has to guess.
 
-`a[i]` means exactly `*(a + i)`, a read at address `a + i * sizeof(T)`. On x86-64 that is usually one instruction, such as `mov eax, [rdi + rsi*4]`. **There is no bounds check.**
+### Under the hood
 
-### Under the hood: two-dimensional arrays
+Decay costs **no** instructions: the address of an array is the address of its first element, only the type changes. An array stays an array in a few cases: `sizeof(a)`, `&a`, binding to a reference to an array, and a string literal that initializes a `char` array.
 
-`int m[2][3]` is 6 numbers in a row, stored row by row. It decays to `int (*)[3]`, not `int**`. An `int**` is an array of pointers, with each row somewhere else.
+### Common mistakes
 
-## 2. Usage and pitfalls
+**Computing the number of elements inside a function.** `sizeof(a) / sizeof(a[0])` where `a` is a parameter gives 8 / 4 = 2, no matter how long the array is. Use `std::span`, or pass the length as well.
 
-In new C++ code use `std::array`, `std::vector`, `std::string` and `std::span`. Keep C-style arrays for talking to C libraries.
+**Returning a local array.** `return a;` with `int a[3]` returns a pointer to memory that is no longer alive. Return a `std::array` or a `std::vector`.
 
-### Mistake 1: no room for `\0`
+## 3. Two-dimensional arrays
+
+### What it is
+
+`int m[2][3]` is an array of 2 elements, each of which is an array of 3 numbers. In memory it is still just **6 numbers in a row**, one row of the table after the other.
+
+```diagram array-2d
+1. You think of it as a table with 2 rows and 3 columns.
+2. In memory it is a line of 6 numbers. Row 1 starts right after row 0.
+3. `m[1][2]` is at position `1 * 3 + 2 = 5`. To compute that you must know the **number of columns**.
+4. An `int**` is completely different: an array of pointers, with every row in its own place.
+```
+
+### How to use it
+
+```cpp run
+#include <iostream>
+#include <vector>
+
+int sum(const int m[][3], int rows) {               // the number of columns is required
+    int s = 0;
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < 3; ++c) s += m[r][c];   // finish a row before the next one
+    return s;
+}
+
+int main() {
+    int m[2][3] = {{1, 2, 3}, {4, 5, 6}};
+    std::cout << sum(m, 2) << " " << sizeof(m) << "\n";
+
+    int rows = 2, cols = 3;                         // size known at run time: compute the index
+    std::vector<int> v(rows * cols);
+    v[1 * cols + 2] = 6;
+    std::cout << v[5] << "\n";
+}
+```
+```output
+21 24
+6
+```
+
+### Under the hood
+
+Decay only removes the **outermost dimension**: `int m[2][3]` becomes `int (*)[3]`, "a pointer to an array of 3 numbers". It does not become `int**`.
+
+Walking along rows is many times faster than walking down columns for large tables, because the CPU loads memory in adjacent chunks of 64 bytes. See [Caches and pipelines](#/en/l/cpu-cache).
+
+### When to use it
+
+A small table with a fixed size: a two-dimensional array or `std::array<std::array<int, 3>, 2>`. A large table, or a size known only at run time: a single `std::vector`, computing `r * cols + c` yourself.
+
+### Common mistakes
+
+**Passing `int m[2][3]` to a function that takes `int**`.** It does not compile. Force it with a cast and the function reads the number `1` and treats it as an address.
+
+**`vector<vector<int>>` for a large table.** It works, but every row is a separate allocation somewhere else. One flat vector is faster.
+
+## 4. C strings
+
+### What it is
+
+An array of `char` in which the special character `\0` (value 0) marks the end. The length **is not stored anywhere**. To find it you count from the start until you reach `\0`.
+
+```diagram cstring-null
+1. `char s[] = "hello";` is 6 characters, not 5. The last one is `\0`.
+2. `strlen` walks from the start and counts until it meets `\0`: 5. It visits the whole string, so it is O(n).
+3. If the `\0` is missing, `strlen` and `cout` do not know where to stop and read into somebody else's memory.
+```
+
+### How to use it
+
+```cpp run
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <string>
+
+int main() {
+    char s[] = "hello";
+    std::cout << sizeof(s) << " " << std::strlen(s) << "\n";    // 6 cells, 5 letters
+
+    const char* a = "abc";
+    char b[] = "abc";
+    std::cout << (std::strcmp(a, b) == 0) << "\n";              // compares contents: 0 means equal
+
+    char small[4];
+    int need = std::snprintf(small, sizeof small, "%s", "abcdef");
+    std::cout << small << " " << need << "\n";                  // truncated, always terminated, tells how much was needed
+
+    std::string t = "abc";                                      // what you should use
+    t += "def";
+    std::cout << t << " " << t.size() << " " << (t == "abcdef") << "\n";
+}
+```
+```output
+6 5
+1
+abc 6
+abcdef 6 1
+```
+
+### Under the hood
+
+A string in double quotes lives in read-only memory. `const char* a = "abc"` points straight at it. `char b[] = "abc"` makes a private copy on the stack, so it can be modified.
+
+`std::string` stores the length in the object, so `size()` is O(1), and it requests enough room when you append. It still keeps a `\0` at the end so that `c_str()` can be handed to a C library.
+
+### When to use it
+
+Only when calling a C library or the operating system. Otherwise use `std::string`, and `std::string_view` for read-only parameters.
+
+### Common mistakes
+
+**Forgetting room for the `\0`.** Requesting `strlen(src)` bytes is one too few:
 
 ```cpp bad run asan expect=AddressSanitizer
 #include <cstring>
@@ -60,37 +249,45 @@ In new C++ code use `std::array`, `std::vector`, `std::string` and `std::span`. 
 int main() {
     const char* src = "hello";
     char* copy = new char[std::strlen(src)];       // missing +1
-    std::strcpy(copy, src);
+    std::strcpy(copy, src);                        // writes 6 bytes into room for 5
     std::cout << copy << "\n";
     delete[] copy;
 }
 ```
 
-### Mistake 2: believing that `strncpy` is always safe
+**Using `strcpy`, `strcat`, `sprintf`.** They do not know how large the destination is and keep writing until the source ends. This is the classic security hole. Use `snprintf`, which takes the size of the destination.
+
+**Trusting `strncpy`.** When the source is as long as `n` or longer, it does **not** add a `\0`:
 
 ```cpp run
-#include <cstdio>
 #include <cstring>
 #include <iostream>
 
 int main() {
     char a[4];
-    std::memcpy(a, "abcd", 4);                       // what strncpy(a, "abcdef", 4) leaves
-    std::cout << (a[3] == '\0') << "\n";             // 0: no terminator
-
-    char b[4];
-    int need = std::snprintf(b, sizeof b, "%s", "abcdef");
-    std::cout << b << " " << need << "\n";           // always terminated, tells you it was cut
+    std::memcpy(a, "abcd", 4);                       // same result as strncpy(a, "abcdef", 4)
+    std::cout << (a[3] == '\0') << "\n";             // 0: no \0, printing a would run past the end
 }
 ```
 ```output
 0
-abc 6
 ```
 
-`strncpy` does not add a `\0` when the source is `n` characters or longer. `snprintf` always does (if the size is greater than 0) and returns the length it needed.
+**Comparing with `==`.** `p == "abc"` compares two **addresses**, not the contents.
 
-### Mistake 3: `memcpy` on overlapping regions
+## 5. memcpy and memmove
+
+### What it is
+
+Two functions that copy `n` **bytes** from a source to a destination without caring what they contain. They differ in one point: `memmove` allows the two areas to **overlap**, `memcpy` does not.
+
+```diagram memmove-overlap
+1. Copy the first 4 characters to position 2. Source and destination overlap at `c` and `d`.
+2. Copying left to right: `a` and `b` overwrite `c` and `d` **before** they are read. The result is broken.
+3. `memmove` notices the overlap and copies right to left. Every character is read before it is overwritten.
+```
+
+### How to use it
 
 ```cpp run good
 #include <cstring>
@@ -98,41 +295,100 @@ abc 6
 
 int main() {
     char s[] = "abcdef";
-    std::memmove(s + 2, s, 4);      // overlapping: memmove is required
+    std::memmove(s + 2, s, 4);          // overlapping: must be memmove
     std::cout << s << "\n";
+
+    int from[3] = {1, 2, 3}, to[3];
+    std::memcpy(to, from, sizeof from); // separate arrays: memcpy is enough. The unit is bytes
+    std::cout << to[2] << "\n";
 }
 ```
 ```output
 ababcd
+3
 ```
 
-`memcpy` assumes the two regions do not overlap. If they do, it is UB, even though it sometimes works.
+### Under the hood
 
-### Mistake 4: comparing C strings with `==`
+`memcpy` was promised no overlap, so it may copy in whatever order is fastest, usually in blocks of 16 or 32 bytes. `memmove` first compares the two addresses to choose a direction, which costs only a few more instructions. For small sizes known in advance, the compiler replaces the call with one or two instructions.
 
-`p == "abc"` compares addresses, not contents. Use `strcmp(p, "abc") == 0`, or switch to `std::string_view`.
+### When to use it
 
-### Mistake 5: modifying a string literal
+Only for **trivially copyable** types: `int`, `double`, structs of plain data. Check with `std::is_trivially_copyable_v<T>`. For everything else use `std::copy`: it calls the right assignment for each element, and turns into a `memmove` by itself for simple types.
 
-`"abc"` lives in read-only memory. `char* p = "abc";` has been invalid since C++11. To modify it, make a copy: `char s[] = "abc";`.
+### Common mistakes
 
-## 3. Comparison
+**`memcpy` on an object that holds a pointer.** Copying the bytes of a `std::string` creates two objects that both believe they own the same memory, which ends in a double free.
+
+**Confusing elements with bytes.** `memcpy(to, from, 3)` copies 3 bytes, not even one `int`.
+
+**`memset(a, 1, sizeof a)` to fill an `int` array with 1.** Every **byte** becomes 1, so each number becomes 16843009. Use `std::fill`.
+
+## 6. Putting it together
+
+**Who knows how long the array is?** Back to the question from the beginning:
+
+| | Where the length is | Lost when |
+|---|---|---|
+| `int a[N]` | in the type | it decays to a pointer |
+| `std::array<int, N>` | in the type | never |
+| `std::vector<int>` | in the object | never |
+| C string | not stored, count to the `\0` | the `\0` is missing |
+| `std::string` | in the object | never |
+| `std::span`, `std::string_view` | next to the pointer | never |
+
+**Choosing an array:**
 
 | | `T a[N]` | `std::array<T, N>` | `std::vector<T>` |
 |---|---|---|---|
-| Where elements live | in place | in place | on the heap |
+| Elements live | in place | in place | on the heap |
 | Size | known at compile time | known at compile time | can change at run time |
-| Turns into a pointer | automatically | no | no |
+| Turns into a pointer by itself | yes | no | no |
 | Assign, return from a function | no | yes | yes |
-| Bounds checking | no | `at()` | `at()` |
+| Bounds check | no | `at()` | `at()` |
+
+**Choosing a copy function:**
 
 | | `memcpy` | `memmove` | `strcpy` | `std::copy` |
 |---|---|---|---|---|
-| Stops | after n bytes | after n bytes | at `\0` | at the end of the range |
-| Overlapping regions | UB | fine | UB | only if the destination comes first |
-| Works on | trivially copyable types | trivially copyable types | C strings | any type |
+| Stops after | the given bytes | the given bytes | the `\0` | the end of the range |
+| Overlapping areas | UB | fine | UB | only if the destination starts before the source |
+| Works for | trivially copyable types | trivially copyable types | C strings | every type |
 
-## 4. Interview questions
+**Making old C code safer.** The same job, taking a name and building a greeting:
+
+```cpp
+// Before: everybody has to remember the sizes
+void greet(char* out, const char* name) {
+    char buf[16];
+    strcpy(buf, "hello ");          // buf has room for 16
+    strcat(buf, name);              // a long name overflows
+    strcpy(out, buf);               // how large is out?
+}
+```
+
+```cpp run
+#include <iostream>
+#include <string>
+#include <string_view>
+
+std::string greet(std::string_view name) {      // the length travels with the type
+    std::string out = "hello ";
+    out += name;                                // grows when needed
+    return out;
+}
+
+int main() {
+    std::cout << greet("a name that is much longer than sixteen characters") << "\n";
+}
+```
+```output
+hello a name that is much longer than sixteen characters
+```
+
+In a large project, go step by step: turn on ASan and run every test, replace the functions that take no size (`strcpy`, `sprintf`) first, turn pointer plus length parameters into `std::span`, and only then change the storage to `std::vector` and `std::string`.
+
+## 7. Interview questions
 
 ### [ac-sizeof-strlen] [fresher] What is the difference between sizeof and strlen?
 @short
@@ -245,7 +501,7 @@ Turn on the library's checks in test runs: `-D_GLIBCXX_ASSERTIONS`. Many teams k
 - vector, array and string for buffers
 - step by step, outside data first
 
-## 5. Before you walk into the interview
+## 8. Before you walk into the interview
 
 **Five things to remember**
 

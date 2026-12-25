@@ -1,13 +1,11 @@
 # Lỗi bộ nhớ và cách dò
 @hook "Chạy đúng" không có nghĩa là không có lỗi bộ nhớ. Interviewer hay hỏi bạn từng gặp lỗi bộ nhớ nào và tìm ra nó bằng cách gì, nên bài này tập trung vào cả hai.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **Memory leak**: cấp phát mà không bao giờ trả, và không còn con trỏ nào tới vùng đó.
-- **Dangling pointer**: con trỏ tới object đã hết đời. Dùng nó là **use-after-free** (heap) hoặc **use-after-return** (stack).
-- **Double free**: trả cùng một vùng hai lần.
-- **Buffer overflow**: đọc hoặc ghi ra ngoài phạm vi của mảng.
-- **Đọc giá trị chưa khởi tạo**: biến chưa được gán đã đem dùng.
+Nhiều ngôn ngữ có bộ dọn rác và tự kiểm tra chỉ số mảng. C++ thì không: bạn được toàn quyền với bộ nhớ, đổi lại bạn cũng chịu trách nhiệm hoàn toàn. Điều khó chịu nhất là lỗi thường **không lộ ra ngay tại chỗ sai**. Chương trình ghi lố một byte bây giờ, rồi hai phút sau crash ở một hàm chẳng liên quan.
+
+Năm lỗi dưới đây chiếm gần hết các trường hợp. Hình này cho thấy cả nhóm:
 
 ```diagram memory-bugs
 1. `p` nằm trên stack, trỏ tới một `int` trên heap.
@@ -17,54 +15,28 @@
 5. Ghi vào `a[4]` của mảng 4 phần tử: hỏng dữ liệu bên cạnh, hoặc hỏng thông tin của allocator.
 ```
 
-### Bên dưới: vì sao lỗi hay "chạy đúng"
-
-- Vùng vừa `free` thường vẫn thuộc về tiến trình, byte cũ còn nguyên, nên đọc vẫn ra số cũ. Tới khi vùng đó được cấp cho người khác thì mới sai.
-- Ghi lệch vài byte có khi rơi vào phần làm tròn của khối, không ai thấy.
-- **Segfault** chỉ xảy ra khi chạm vào trang mà tiến trình không có quyền. Phần lớn lỗi bộ nhớ không chạm tới đó.
-
-### Bên dưới: AddressSanitizer làm gì
-
-Bật `-fsanitize=address`, compiler chèn một phép kiểm tra trước **mỗi** lần đọc hoặc ghi:
-
-- Mỗi 8 byte bộ nhớ có 1 byte *shadow* ghi trạng thái "được dùng" hay "cấm".
-- Quanh mỗi khối và mỗi mảng cục bộ có vùng cấm (redzone), nên tràn là bị bắt ngay.
-- Vùng vừa `free` bị giữ trong hàng chờ một thời gian thay vì cấp lại, nên bắt được use-after-free.
-
-Chi phí: chậm khoảng 2 lần, tốn RAM khoảng 2–3 lần. Đủ nhẹ để chạy mọi test.
-
-```cpp bad run asan expect=heap-use-after-free
-#include <iostream>
-#include <string>
-
-int main() {
-    std::string* p = new std::string("a string long enough for the heap");
-    std::string* q = p;
-    delete p;
-    p = nullptr;                    // q vẫn treo
-    std::cout << q->size() << "\n";
-}
+```map
+Rò rỉ bộ nhớ :: Xin mà không bao giờ trả.
+Con trỏ treo :: Dùng thứ đã bị hủy.
+Double free :: Trả cùng một thứ hai lần.
+Tràn mảng :: Đọc hoặc ghi ra ngoài phạm vi.
+Biến chưa khởi tạo :: Dùng một giá trị chưa ai gán.
+Công cụ dò lỗi :: Để máy tìm thay vì đoán.
 ```
 
-## 2. Cách dùng và lưu ý
+Với mỗi lỗi, hãy nắm ba điều: nó **là gì**, vì sao nó hay **trốn được**, và viết thế nào để nó **không xảy ra được**.
 
-Cách tốt nhất là làm cho lỗi **không viết ra được**:
+## 1. Rò rỉ bộ nhớ
 
-- Không `new`/`delete` trần: dùng `vector`, `string`, `unique_ptr`.
-- Không truyền con trỏ kèm độ dài rời rạc: dùng `span`.
-- Khởi tạo mọi biến ngay lúc khai báo.
-- Chạy test với sanitizer trong CI.
+### Là gì
 
-### Đọc báo cáo của AddressSanitizer
+**Memory leak**: xin bộ nhớ trên heap rồi không bao giờ trả, và không còn con trỏ nào tới nó để mà trả. Vùng nhớ đó bị chiếm tới khi chương trình kết thúc.
 
-Bốn chỗ cần nhìn, theo thứ tự:
+Chương trình chạy một giây thì không ai để ý. Dịch vụ chạy cả tháng thì RAM tăng dần tới khi bị hệ điều hành tắt.
 
-1. **Loại lỗi** ở dòng đầu: `heap-buffer-overflow`, `heap-use-after-free`, `stack-use-after-return`...
-2. `READ of size 4` hay `WRITE of size 4`, và stack trace ngay dưới: nơi truy cập sai.
-3. `freed by thread T0 here`: nơi đã trả bộ nhớ.
-4. `previously allocated by thread T0 here`: nơi đã cấp phát.
+### Cách dùng
 
-### Lỗi 1: leak trên đường thoát sớm
+Nguyên nhân phổ biến nhất là **đường thoát sớm**: `return` hoặc exception nhảy qua dòng `delete`.
 
 ```cpp bad run asan expect=LeakSanitizer
 #include <cstdio>
@@ -83,40 +55,285 @@ int main() {
 }
 ```
 
-`return` sớm hoặc exception đều bỏ qua `delete`. `std::string` hoặc `std::vector<char>` giải quyết mọi đường thoát.
+Báo cáo sẽ ghi 300 byte bị mất trong 3 lần cấp phát, đúng ba số âm. Bản sửa không phải là thêm `delete[]` vào từng nhánh, mà là giao việc dọn cho một object:
 
-### Lỗi 2: "gán null sau delete là xong"
+```cpp good run
+#include <cstdio>
+#include <string>
 
-Chỉ bảo vệ đúng biến đó. Các bản sao của con trỏ vẫn treo, và nó còn che mất lỗi double free.
+bool process(int n) {
+    std::string line = "job " + std::to_string(n);      // tự dọn ở mọi đường thoát
+    if (n < 0) return false;
+    std::puts(line.c_str());
+    return true;
+}
 
-### Lỗi 3: đọc biến chưa khởi tạo
+int main() {
+    for (int n = -1; n <= 1; ++n) process(n);
+}
+```
+```output
+job 0
+job 1
+```
 
-ASan **không** bắt lỗi này. Dùng MemorySanitizer (chỉ Clang) hoặc Valgrind, và bật `-Wall` với `-O2` vì cảnh báo cần bước phân tích của tối ưu.
+### Bên dưới
 
-### Lỗi 4: leak mà vẫn còn con trỏ
+Khi chương trình thoát, hệ điều hành thu lại **mọi** bộ nhớ của tiến trình. Vì vậy leak không làm hỏng máy, nó chỉ hại chương trình chạy lâu.
 
-Map dùng làm cache chỉ thêm không xóa, hoặc hàng đợi không ai lấy ra. Công cụ dò leak không báo, vì mọi thứ vẫn còn được trỏ tới. Phải theo dõi RAM theo thời gian và dùng heap profiler.
+Công cụ dò leak làm việc lúc chương trình kết thúc: quét stack, thanh ghi, biến toàn cục và heap để tìm con trỏ. Khối nào không còn con trỏ nào trỏ tới thì báo là leak.
 
-## 3. So sánh
+### Lỗi hay gặp
+
+**Leak mà vẫn còn con trỏ.** Cache chỉ thêm không xóa, hàng đợi không ai lấy ra, danh sách callback không bao giờ gỡ. Mọi thứ vẫn còn được trỏ tới nên công cụ **không báo gì**, nhưng RAM vẫn tăng. Phải theo dõi RAM theo thời gian, rồi dùng heap profiler để xem chỗ nào giữ nhiều nhất.
+
+**Vòng `shared_ptr`.** Hai object giữ nhau thì bộ đếm không về 0. Xem bài [Smart pointer](#/vi/l/smart-pointers).
+
+## 2. Con trỏ treo
+
+### Là gì
+
+**Dangling pointer**: con trỏ (hoặc tham chiếu, iterator, `string_view`) vẫn giữ địa chỉ của một object **đã hết đời**. Giữ thì chưa sao, **dùng** nó mới là lỗi. Tên lỗi tùy vùng nhớ:
+
+- Trên heap: *use-after-free*.
+- Trên stack: *use-after-return* hoặc *use-after-scope*.
+
+### Cách dùng
+
+```cpp bad run asan expect=heap-use-after-free
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string* p = new std::string("a string long enough for the heap");
+    std::string* q = p;             // hai con trỏ, một object
+    delete p;
+    p = nullptr;                    // chỉ cứu được p, q vẫn treo
+    std::cout << q->size() << "\n";
+}
+```
+
+Đây là câu trả lời cho câu hỏi "gán `nullptr` sau `delete` có đủ an toàn không?". Không đủ: nó chỉ sửa đúng **một** biến, các bản sao của con trỏ không hề biết.
+
+### Bên dưới
+
+Vì sao lỗi này hay "chạy đúng"? Vùng vừa trả lại thường vẫn thuộc về tiến trình, các byte cũ còn nguyên. Đọc ngay thì vẫn ra số cũ. Tới khi vùng đó được phát cho object khác thì bạn đọc phải dữ liệu của người khác, hoặc tệ hơn là **ghi đè** lên nó.
+
+**Segmentation fault** chỉ xảy ra khi chạm vào trang nhớ mà tiến trình không có quyền. Phần lớn lỗi bộ nhớ không chạm tới đó, nên không crash.
+
+### Lỗi hay gặp
+
+Con trỏ treo không chỉ đến từ `delete`:
+
+- **Vector dời chỗ.** Giữ `&v[0]` rồi `push_back`: vector cấp phát lại, địa chỉ cũ hỏng.
+- **Object tạm.** `std::string_view s = name + "!";` chuỗi tạm bị hủy ở cuối dòng.
+- **Lambda bắt tham chiếu** `[&]` rồi chạy sau khi hàm đã xong.
+- **Trả về tham chiếu tới biến cục bộ.**
+
+Cách tránh chung: ai giữ con trỏ thì phải chắc chắn object sống lâu hơn mình. Không chắc thì giữ bản copy, hoặc dùng `shared_ptr` và `weak_ptr`.
+
+## 3. Double free
+
+### Là gì
+
+Trả cùng một vùng nhớ **hai lần**. Lần thứ hai làm hỏng sổ sách của allocator, vì vùng đó có thể đã được phát cho người khác.
+
+### Cách dùng
+
+Trong thực tế, ít ai viết `delete p; delete p;`. Nó thường đến từ **copy ngầm** một class tự quản lý bộ nhớ:
+
+```cpp bad run asan expect=double-free
+struct Buffer {
+    int* data = new int[4];
+    ~Buffer() { delete[] data; }        // có destructor nhưng quên copy constructor
+};
+
+int main() {
+    Buffer a;
+    Buffer b = a;                       // chép con trỏ: cả hai cùng sở hữu một mảng
+}                                       // b xóa, rồi a xóa lần nữa
+```
+
+Compiler tự sinh hàm copy chép từng thành viên, trong đó có con trỏ. Cách sửa gọn nhất là đổi `int* data` thành `std::vector<int>` và bỏ destructor. Xem bài [Rule of 3/5/0](#/vi/l/copy-rule-of-five).
+
+### Bên dưới
+
+Bình thường, allocator của Linux có kiểm tra sơ bộ và dừng chương trình với dòng `free(): double free detected`. Nhưng kiểm tra đó không bắt được hết. Nếu giữa hai lần `free` có người xin lại đúng vùng đó, lần `free` thứ hai sẽ hủy dữ liệu của người vô tội.
+
+### Lỗi hay gặp
+
+**Crash bên trong `malloc` hoặc `free`.** Đừng nghi ngờ thư viện. Dấu hiệu này gần như luôn có nghĩa: ai đó đã ghi tràn hoặc free hai lần **từ trước**, giờ allocator mới vấp phải.
+
+**Gán `nullptr` sau `delete` để tránh double free.** Có tác dụng vì `delete nullptr` không làm gì, nhưng nó che mất câu hỏi thật: vì sao có hai nơi cùng nghĩ mình phải xóa?
+
+## 4. Tràn mảng
+
+### Là gì
+
+**Buffer overflow**: đọc hoặc ghi ra ngoài phạm vi của mảng, dù chỉ một phần tử. Đọc thì lấy phải rác hoặc lộ dữ liệu. Ghi thì phá thứ nằm bên cạnh.
+
+### Cách dùng
+
+```cpp bad run asan expect=heap-buffer-overflow
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v{1, 2, 3};
+    int sum = 0;
+    for (std::size_t i = 0; i <= v.size(); ++i)     // phải là <
+        sum += v[i];                                // v[3] không tồn tại
+    std::cout << sum << "\n";
+}
+```
+
+`std::vector` **không** kiểm tra chỉ số khi dùng `[]`, vì muốn nhanh như mảng thường. Dùng `v.at(i)` thì có kiểm tra và ném `std::out_of_range`. Tốt hơn nữa là vòng `for (int x : v)`, không còn chỉ số để sai.
+
+### Bên dưới
+
+Ghi lệch vài byte có khi rơi vào phần đệm cuối khối, không ai thấy gì. Lệch xa hơn thì đè lên header của khối kế tiếp trên heap, hoặc lên địa chỉ trả về trên stack. Trường hợp sau là cách tấn công kinh điển: kẻ xấu gửi dữ liệu quá dài để ghi đè địa chỉ trả về, khiến chương trình nhảy tới code của họ.
+
+### Lỗi hay gặp
+
+- Vòng lặp dùng `<=` thay vì `<`.
+- `v[v.size() - 1]` khi vector rỗng.
+- Các hàm C không biết kích thước đích: `strcpy`, `sprintf`, `gets`.
+- Tin vào con số lấy từ file hoặc từ mạng mà không kiểm tra.
+
+## 5. Biến chưa khởi tạo
+
+### Là gì
+
+Đọc một biến mà chưa ai gán giá trị. Bạn nhận được những bit còn sót lại từ người dùng trước. Đây là UB, không chỉ là "một số ngẫu nhiên".
+
+### Cách dùng
+
+```cpp bad
+struct Config { int retries; bool verbose; };
+
+int total;                  // biến toàn cục: tự bằng 0, an toàn
+void f() {
+    int count;              // biến cục bộ: rác
+    Config c;               // cả hai thành viên đều rác
+    if (c.verbose) ++count; // UB
+}
+```
+
+Cách tránh là luôn khởi tạo **ngay lúc khai báo**:
+
+```cpp good run
+#include <iostream>
+
+struct Config { int retries = 3; bool verbose = false; };   // giá trị mặc định ngay trong struct
+
+int main() {
+    int count = 0;
+    Config c;
+    int zeros[4] = {};      // cả mảng bằng 0
+    std::cout << count << " " << c.retries << " " << c.verbose << " " << zeros[3] << "\n";
+}
+```
+```output
+0 3 0 0
+```
+
+### Bên dưới
+
+Đây là thủ phạm số một của câu "bản debug chạy đúng, bản release chạy sai". Ở bản debug, biến nằm trên stack, nơi thường còn số 0 từ trước. Ở bản release, biến nằm trong thanh ghi, chứa bất cứ gì của phép tính trước đó. Compiler còn được quyền giả định bạn không bao giờ đọc nó, rồi xóa luôn một nhánh `if`.
+
+### Lỗi hay gặp
+
+**Trông chờ AddressSanitizer bắt lỗi này.** Nó không bắt. Cần MemorySanitizer (chỉ có trên Clang) hoặc Valgrind. Bật `-Wall` cùng `-O2`, vì cảnh báo này cần bước phân tích của trình tối ưu.
+
+**Class quên khởi tạo một thành viên trong constructor.** Viết giá trị mặc định ngay tại chỗ khai báo thành viên là hết quên.
+
+## 6. Công cụ dò lỗi
+
+### Là gì
+
+Chương trình hoặc cờ biên dịch theo dõi từng lần đọc ghi bộ nhớ, và báo **ngay tại chỗ sai** thay vì đợi tới lúc crash. Đừng dò lỗi bộ nhớ bằng cách đọc code và đoán.
+
+### Cách dùng
+
+Biên dịch với `g++ -g -O1 -fsanitize=address,undefined main.cpp` rồi chạy như bình thường. Khi có lỗi, đọc báo cáo theo thứ tự:
+
+```text
+ERROR: AddressSanitizer: heap-use-after-free on address 0x...      // 1. loại lỗi
+READ of size 8 at 0x... thread T0                                  // 2. đọc hay ghi, và chỗ truy cập sai
+    #0 main main.cpp:9
+freed by thread T0 here:                                           // 3. ai đã trả
+    #1 main main.cpp:7
+previously allocated by thread T0 here:                            // 4. ai đã xin
+    #1 main main.cpp:5
+```
+
+Bốn dòng đó kể trọn câu chuyện: xin ở dòng 5, trả ở dòng 7, dùng sai ở dòng 9.
+
+### Bên dưới
+
+```diagram asan-redzone
+1. Chạy bình thường: `a[4]` rơi đúng vào khối bên cạnh. Dữ liệu của `b` hỏng mà không ai biết.
+2. Chạy với AddressSanitizer: quanh mỗi khối có vùng cấm. Đi lố một ô là bị báo ngay, kèm số dòng.
+3. Khối đã `free` cũng bị đánh dấu cấm và giữ lại một thời gian, nên dùng lại là bị bắt.
+```
+
+AddressSanitizer làm ba việc:
+
+1. Compiler chèn một phép kiểm tra trước **mỗi** lần đọc ghi. Cứ 8 byte bộ nhớ có 1 byte phụ (*shadow*) ghi "được dùng" hay "cấm".
+2. Quanh mỗi khối và mỗi mảng có một **vùng cấm**, nên đi lố một byte là đụng ngay.
+3. Vùng vừa `free` bị giữ lại một thời gian thay vì phát tiếp, nên dùng lại là bị bắt.
+
+Đổi lại, chương trình chậm khoảng 2 lần và tốn 2 tới 3 lần RAM. Đủ nhẹ để chạy mọi test.
+
+### Khi nào dùng
 
 | Công cụ | Bắt được | Không bắt được | Chậm khoảng |
 |---|---|---|---|
 | AddressSanitizer | tràn mảng, use-after-free, double free, leak | biến chưa khởi tạo, race | 2 lần |
 | UBSan | tràn số có dấu, dịch bit sai, lệch căn lề, null | lỗi heap | nhỏ |
-| ThreadSanitizer | data race | lỗi bộ nhớ | 5–15 lần |
+| ThreadSanitizer | data race | lỗi bộ nhớ | 5 tới 15 lần |
 | MemorySanitizer (Clang) | đọc giá trị chưa khởi tạo | tràn mảng | 3 lần |
-| Valgrind Memcheck | hầu hết lỗi heap, chưa khởi tạo, không cần biên dịch lại | tràn mảng trên stack | 10–50 lần |
+| Valgrind Memcheck | hầu hết lỗi heap, chưa khởi tạo, không cần biên dịch lại | tràn mảng trên stack | 10 tới 50 lần |
 
-ASan và TSan không bật cùng lúc được, nên CI cần hai bản build. ASan với UBSan thì chung được.
+ASan đi chung với UBSan được, nhưng không đi chung với TSan. Vì vậy hệ thống kiểm thử tự động thường có hai bản build.
+
+### Lỗi hay gặp
+
+**"Chạy ASan không báo gì, vậy là hết lỗi."** Nó chỉ thấy những dòng code thật sự được chạy. Test không đi qua nhánh nào thì lỗi ở nhánh đó vẫn còn.
+
+**Bật sanitizer trên bản giao cho khách.** Nó dành cho kiểm thử: chậm, tốn RAM, và không phải lớp bảo vệ an ninh.
+
+## 7. Kết hợp và so sánh
+
+**Từ triệu chứng đoán ra lỗi:**
 
 | Triệu chứng | Nghĩ tới trước |
 |---|---|
-| Crash trong `free` hoặc `malloc` | đã ghi tràn ở đâu đó trước đấy |
-| Đúng ở debug, sai ở release | biến chưa khởi tạo, UB |
-| Giá trị tự đổi | tràn mảng bên cạnh, hoặc race |
+| Crash trong `malloc` hoặc `free` | đã ghi tràn hoặc free hai lần từ trước |
+| Debug đúng, release sai | biến chưa khởi tạo, UB |
+| Giá trị tự đổi | tràn mảng bên cạnh, con trỏ treo, hoặc race |
 | RAM tăng đều | leak, hoặc cache không giới hạn |
+| Lúc bị lúc không | con trỏ treo, race |
 
-## 4. Câu hỏi phỏng vấn
+**Khi chương trình segfault, làm từng bước:**
+
+1. **Tái hiện** được, càng nhỏ càng tốt.
+2. Build với `-g -fsanitize=address,undefined` rồi chạy lại. Phần lớn trường hợp dừng ở đây.
+3. Không build lại được thì mở core dump bằng `gdb app core`, gõ `bt` để xem chồng lời gọi, rồi xem biến ở từng frame.
+4. Tìm **nơi gây ra**, không chỉ nơi crash. Con trỏ null ở hàm này thường do một hàm khác trả về.
+5. Sửa xong thì thêm một test, để lỗi không quay lại.
+
+**Làm cho lỗi không viết ra được.** Đây là câu trả lời ăn điểm nhất cho "làm sao để cả nhóm ít lỗi bộ nhớ hơn?":
+
+| Lỗi | Thói quen chặn được |
+|---|---|
+| Rò rỉ, double free | không viết `new` và `delete` trần; dùng `vector`, `string`, `unique_ptr` |
+| Con trỏ treo | trả về theo giá trị; rõ ai sở hữu; `weak_ptr` khi cần nhìn từ xa |
+| Tràn mảng | vòng `for` theo phần tử, `std::span`, `at()` với dữ liệu bên ngoài |
+| Chưa khởi tạo | khởi tạo ngay lúc khai báo, giá trị mặc định trong class |
+| Tất cả | chạy test với ASan và UBSan cho mỗi lần sửa code |
+
+## 8. Câu hỏi phỏng vấn
 
 ### [mb-kinds] [fresher] Kể các lỗi bộ nhớ thường gặp trong C++.
 @short
@@ -233,7 +450,7 @@ Bản phát hành: `-D_GLIBCXX_ASSERTIONS`, `-fstack-protector-strong`, `-D_FORT
 - fuzzing
 - mỗi lỗi một test
 
-## 5. Trước khi vào phòng phỏng vấn
+## 9. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

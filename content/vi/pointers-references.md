@@ -1,11 +1,163 @@
 # Con trỏ, tham chiếu và const
 @hook Con trỏ là một biến chứa địa chỉ. Tham chiếu là tên khác của một object đã có. Nói rõ được sự khác nhau này, và đọc đúng các kiểu có `const`, là bài kiểm tra nền tảng gần như phỏng vấn nào cũng có.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **Con trỏ** (`T*`): một object thật, có địa chỉ riêng, giá trị là địa chỉ của object khác hoặc `nullptr`. Trên máy 64 bit nó chiếm 8 byte, dù trỏ tới kiểu gì.
-- **Tham chiếu** (`T&`): tên khác của một object. Phải gắn ngay khi khai báo và không gắn lại được.
-- `&x` lấy địa chỉ của `x`. `*p` truy cập object mà `p` trỏ tới.
+Bộ nhớ giống một dãy nhà đánh số: mỗi byte có một địa chỉ. Khai báo `int x = 7;` là chọn một căn nhà, dán tên `x` lên cửa và để số 7 vào trong.
+
+Nhiều khi bạn cần nói tới căn nhà đó từ nơi khác mà không muốn chép đồ trong nhà ra: đưa cho một hàm để nó sửa, nối các nút của danh sách, tránh copy một object to. C++ có hai cách:
+
+- **Con trỏ**: ghi địa chỉ ra một tờ giấy. Tờ giấy là vật riêng, viết lại địa chỉ khác lên được, để trống cũng được.
+- **Tham chiếu**: đặt thêm một cái tên cho chính căn nhà đó. Không có tờ giấy nào cả.
+
+```map
+Con trỏ :: Một biến có giá trị là địa chỉ.
+nullptr :: Con trỏ không trỏ tới đâu cả.
+Tham chiếu :: Tên khác của một object đã có.
+const với con trỏ :: Cấm sửa đích, hay cấm đổi địa chỉ?
+Số học con trỏ :: Cộng 1 là tiến một phần tử, không phải một byte.
+Truyền tham số :: Khi nào dùng giá trị, tham chiếu, con trỏ.
+```
+
+## 1. Con trỏ
+
+### Là gì
+
+Một biến bình thường, chỉ khác ở chỗ **giá trị của nó là một địa chỉ**. Trên máy 64 bit, con trỏ nào cũng 8 byte, dù trỏ tới một `char` hay một object 1 MB.
+
+Hai ký hiệu cần phân biệt:
+
+- `&x` đọc là "địa chỉ của `x`".
+- `*p` đọc là "thứ nằm ở địa chỉ mà `p` đang giữ".
+
+```diagram pointer-deref
+1. `int x = 7;` Biến `x` nằm ở địa chỉ 1000 (số bịa cho dễ nhìn).
+2. `int* p = &x;` Biến `p` là một ô nhớ khác, ở địa chỉ 2000. Bên trong ghi số 1000.
+3. `*p = 8;` CPU đọc `p` thấy 1000, đi tới địa chỉ 1000 và ghi 8 vào đó. Vậy là `x` đổi.
+4. `p = &y;` Lần này sửa chính `p`: nó giữ địa chỉ khác. `x` không bị ảnh hưởng.
+```
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+struct Point { int x, y; };
+
+int main() {
+    int a = 7, b = 9;
+    int* p = &a;                    // p giữ địa chỉ của a
+    *p = 8;                         // ghi qua con trỏ: a đổi
+    std::cout << a << " " << *p << "\n";
+
+    p = &b;                         // p trỏ sang b, a giữ nguyên
+    std::cout << a << " " << *p << "\n";
+
+    Point t{1, 2};
+    Point* q = &t;
+    q->x = 5;                       // viết tắt của (*q).x
+    std::cout << t.x << " " << sizeof(p) << " " << sizeof(q) << "\n";
+}
+```
+```output
+8 8
+8 9
+5 8 8
+```
+
+### Bên dưới
+
+`*p = 8` là hai bước: đọc giá trị của `p` để biết địa chỉ, rồi ghi vào địa chỉ đó. Nếu thứ được trỏ tới nằm xa trong bộ nhớ, bước thứ hai có thể phải chờ RAM, chậm gấp trăm lần đọc từ cache. Đó là lý do cấu trúc nhiều con trỏ như danh sách liên kết hay chậm.
+
+### Khi nào dùng
+
+- Đối tượng **có thể không có**, hoặc có thể đổi trong lúc chạy.
+- Làm việc với mảng C và thư viện C.
+- Cấu trúc dữ liệu tự nối với nhau: cây, danh sách.
+
+Muốn **sở hữu** object trên heap thì dùng smart pointer. Con trỏ thô trong C++ hiện đại chỉ nên mang nghĩa "nhìn nhờ, không chịu trách nhiệm xóa".
+
+### Lỗi hay gặp
+
+**Con trỏ chưa khởi tạo.** `int* p;` chứa địa chỉ rác. Dùng `*p` là đọc ghi một chỗ ngẫu nhiên. Luôn viết `int* p = nullptr;` hoặc gán ngay.
+
+**`int* a, b;`** Dấu `*` chỉ thuộc về `a`, còn `b` là `int`. Mỗi dòng khai báo một biến.
+
+**Con trỏ treo** (dangling): object đã chết mà con trỏ vẫn giữ địa chỉ cũ. Nhìn con trỏ không thể biết được. Xem bài [Lỗi bộ nhớ và cách dò](#/vi/l/memory-bugs).
+
+## 2. nullptr
+
+### Là gì
+
+Giá trị đặc biệt nói rằng "con trỏ này **không trỏ tới đâu cả**". Nhờ nó, bạn phân biệt được "chưa có" với "có".
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+const char* findName(int id) {
+    if (id == 1) return "Ann";
+    return nullptr;                             // không tìm thấy
+}
+
+int main() {
+    for (int id : {1, 2}) {
+        const char* name = findName(id);
+        if (name) std::cout << name << "\n";    // con trỏ trong if: khác null là đúng
+        else std::cout << "nobody\n";
+    }
+}
+```
+```output
+Ann
+nobody
+```
+
+### Bên dưới
+
+Bên trong, null thường là địa chỉ 0. Hệ điều hành cố ý không cấp trang nhớ ở quanh địa chỉ 0, nên đọc vào đó thì CPU báo lỗi và bạn nhận segmentation fault. Nhưng chuẩn nói đó là UB, không hứa sẽ crash: compiler được phép giả định bạn không bao giờ làm vậy.
+
+Vì sao không viết `NULL` hay `0` như trong C? Vì chúng là số nguyên, gây chọn nhầm hàm:
+
+```cpp run good
+#include <iostream>
+
+void f(int)   { std::cout << "int\n"; }
+void f(char*) { std::cout << "pointer\n"; }
+
+int main() {
+    f(0);            // chọn bản int
+    f(nullptr);      // đúng ý
+}
+```
+```output
+int
+pointer
+```
+
+`nullptr` có kiểu riêng là `std::nullptr_t`, chỉ đổi được sang con trỏ, không đổi sang số.
+
+### Lỗi hay gặp
+
+**Kiểm tra sau khi đã dùng.** Compiler lập luận: "đã đọc `*p` thì `p` không thể null", nên xóa luôn phép kiểm tra:
+
+```cpp bad
+int n = *p;                 // dùng trước
+if (p == nullptr) return;   // compiler được phép bỏ dòng này
+```
+
+**Nghĩ rằng khác null là an toàn.** Con trỏ treo cũng khác null. `if (p)` chỉ trả lời "có phải null không", không trả lời "object còn sống không".
+
+## 3. Tham chiếu
+
+### Là gì
+
+`int& r = x;` khai báo `r` là **tên khác của `x`**. Từ đó trở đi, viết `r` hay viết `x` là như nhau. Vì vậy:
+
+- Phải gắn với một object **ngay khi khai báo**.
+- **Không bao giờ gắn lại** sang object khác được.
+- Không có tham chiếu "rỗng".
 
 ```diagram pointer-reference
 1. `x` và `y` nằm ở hai địa chỉ khác nhau.
@@ -14,30 +166,37 @@
 4. `r` là tên khác của `x`. Vì vậy `r = y` **chép 9 vào `x`**, không làm `r` chuyển sang `y`.
 ```
 
+### Cách dùng
+
 ```cpp run
 #include <iostream>
+#include <vector>
 
 int main() {
     int x = 7, y = 9;
-    int* p = &x;
     int& r = x;
+    r = y;                                      // chép giá trị 9 vào x
+    std::cout << x << " " << (&r == &x) << "\n";
 
-    p = &y;                 // p trỏ sang y
-    r = y;                  // chép giá trị vào x
-
-    std::cout << x << " " << *p << " " << (&r == &x) << "\n";
+    std::vector<int> v{1, 2, 3};
+    for (int& e : v) e *= 10;                   // có &: sửa thẳng phần tử
+    for (int e : v) e = 0;                      // không &: chỉ sửa bản copy
+    std::cout << v[0] << " " << v[2] << "\n";
 }
 ```
 ```output
-9 9 1
+9 1
+10 30
 ```
 
-### Bên dưới: tham chiếu thành lệnh máy gì?
+`&r == &x` đúng, vì lấy địa chỉ của `r` chính là lấy địa chỉ của `x`.
 
-Chuẩn không nói tham chiếu có chiếm bộ nhớ hay không. Trên thực tế:
+### Bên dưới
+
+Chuẩn không nói tham chiếu có chiếm bộ nhớ hay không. Trong thực tế:
 
 - Tham chiếu cục bộ thường biến mất: compiler dùng thẳng object gốc.
-- Tham số `T&` và thành viên kiểu `T&` được cài như một con trỏ, tốn 8 byte.
+- Tham số `T&` và thành viên kiểu `T&` được cài **như một con trỏ**, tốn 8 byte.
 
 ```cpp run asm
 #include <iostream>
@@ -58,31 +217,11 @@ int main() {
 3 8
 ```
 
-Xem assembly: hai hàm sinh ra **cùng một lệnh**, `add DWORD PTR [rdi], 1`.
+Bấm "Xem assembly": hai hàm sinh ra **cùng một lệnh**, `add DWORD PTR [rdi], 1`. Khác biệt giữa con trỏ và tham chiếu nằm ở luật của ngôn ngữ, không nằm ở lệnh máy.
 
-### Đọc kiểu có `const`: từ phải sang trái
+### Lỗi hay gặp
 
-| Khai báo | Đọc là | Đổi `*p`? | Đổi `p`? |
-|---|---|---|---|
-| `const int* p` | con trỏ tới int hằng | không | có |
-| `int const* p` | giống dòng trên | không | có |
-| `int* const p` | con trỏ hằng tới int | có | không |
-| `const int* const p` | con trỏ hằng tới int hằng | không | không |
-
-`const` ở ngoài cùng (của chính `p`) gọi là *top-level const*; `const` của vùng được trỏ tới gọi là *low-level const*.
-
-### Số học con trỏ
-
-`p + 1` tiến thêm `sizeof(T)` byte, không phải 1 byte. Chỉ hợp lệ trong cùng một mảng, kể cả vị trí ngay sau phần tử cuối (được giữ, không được đọc).
-
-## 2. Cách dùng và lưu ý
-
-- Tham số chỉ đọc: `const T&` cho object lớn, theo giá trị cho kiểu nhỏ.
-- Tham số cần sửa: `T&`.
-- Đối số **có thể không có**: `T*`, và kiểm tra `nullptr`.
-- Sở hữu object: smart pointer, không dùng con trỏ thô.
-
-### Lỗi 1: tham chiếu treo
+**Tham chiếu treo.** Không null không có nghĩa là luôn hợp lệ. Object chết thì tham chiếu hỏng theo:
 
 ```cpp bad run asan expect=AddressSanitizer
 #include <iostream>
@@ -91,42 +230,168 @@ Xem assembly: hai hàm sinh ra **cùng một lệnh**, `add DWORD PTR [rdi], 1`.
 int main() {
     std::vector<int> v{1, 2, 3};
     int& first = v[0];
-    v.resize(1000);                 // cấp phát lại, first treo
+    v.resize(1000);                 // vector dời sang chỗ mới, first treo
     std::cout << first << "\n";
 }
 ```
 
-Tham chiếu không null không có nghĩa là luôn hợp lệ. Object chết thì tham chiếu cũng hỏng theo.
+**Giữ tham chiếu tới object tạm qua một hàm.** `const std::string& s = pick(a, std::string("x"));` nếu `pick` trả về tham chiếu tới tham số thì object tạm đã chết ở cuối dòng.
 
-### Lỗi 2: giải tham chiếu null
+## 4. const với con trỏ
 
-`*p` khi `p` là `nullptr` là UB, dù thường biểu hiện là segfault. Compiler còn có thể bỏ luôn đoạn kiểm tra `if (p)` nếu nó đứng **sau** chỗ đã dùng `*p`.
+### Là gì
 
-### Lỗi 3: `NULL` và `0` với overload
+Có hai thứ có thể bị khóa: **object được trỏ tới** và **chính con trỏ**. Vị trí của chữ `const` cho biết khóa cái nào. Cách đọc: bắt đầu từ tên biến, đi **từ phải sang trái**.
 
-```cpp run good
+```diagram pointer-const
+1. `const int* p`: khóa nằm ở số. Không sửa được số qua `p`, nhưng `p` trỏ sang chỗ khác được.
+2. `int* const p`: khóa nằm ở `p`. Sửa được số, nhưng `p` không đổi đích được nữa.
+3. `const int* const p`: khóa cả hai.
+```
+
+### Cách dùng
+
+| Khai báo | Đọc từ phải sang trái | Sửa `*p`? | Đổi `p`? |
+|---|---|---|---|
+| `const int* p` | p là con trỏ tới int hằng | không | có |
+| `int const* p` | y như dòng trên | không | có |
+| `int* const p` | p là con trỏ hằng tới int | có | không |
+| `const int* const p` | p là con trỏ hằng tới int hằng | không | không |
+
+```cpp run
 #include <iostream>
 
-void f(int)   { std::cout << "int\n"; }
-void f(char*) { std::cout << "pointer\n"; }
-
 int main() {
-    f(0);            // chọn int
-    f(nullptr);      // đúng ý
+    int x = 1, y = 2;
+
+    const int* a = &x;      // hứa không sửa số
+    a = &y;                 // đổi đích thì được
+    // *a = 5;              // lỗi biên dịch
+
+    int* const b = &x;      // hứa không đổi đích
+    *b = 10;                // sửa số thì được
+    // b = &y;              // lỗi biên dịch
+
+    std::cout << *a << " " << x << "\n";
 }
 ```
 ```output
-int
-pointer
+2 10
 ```
 
-`nullptr` có kiểu riêng `std::nullptr_t`, chỉ đổi được sang con trỏ, không đổi sang số nguyên.
+**`const` ở cuối hàm thành viên** cùng một ý: `int size() const;` hứa rằng hàm không sửa object. Bên trong hàm, `this` có kiểu `const T*`. Chỉ hàm có `const` mới gọi được trên object `const`. Thành viên khai báo `mutable` được miễn luật này, dùng cho thứ không ảnh hưởng tới giá trị nhìn từ ngoài: cache, mutex.
 
-### Lỗi 4: `int* a, b;`
+### Khi nào dùng
 
-Dấu `*` chỉ thuộc về `a`. `b` là `int`. Mỗi dòng khai báo một biến.
+Đánh dấu `const` cho mọi thứ không cần sửa. Người đọc biết ngay hàm nào chỉ đọc, và compiler bắt lỗi giúp bạn.
 
-## 3. So sánh
+### Lỗi hay gặp
+
+**Nghĩ rằng `const int* p` làm số được trỏ tới thành hằng.** Nó chỉ cấm sửa **qua `p`**. Người khác giữ `int*` tới cùng chỗ vẫn sửa được, nên hai lần đọc `*p` có thể ra hai giá trị khác nhau.
+
+**`const` chỉ có hiệu lực một tầng.** Trong object `const`, thành viên `int* data` trở thành `int* const`: không đổi được `data`, nhưng vẫn sửa được `data[0]`.
+
+## 5. Số học con trỏ
+
+### Là gì
+
+Con trỏ cộng trừ được với số nguyên. `p + 1` là **phần tử kế tiếp**, tức là tiến thêm `sizeof(T)` byte chứ không phải 1 byte. Nhờ vậy con trỏ dùng để đi trên mảng.
+
+```diagram pointer-step
+1. `int a[4]`, mỗi phần tử 4 byte. `p = a` trỏ tới phần tử đầu, địa chỉ 1000.
+2. `p + 1` là địa chỉ 1004, đúng phần tử thứ hai. Compiler tự nhân với `sizeof(int)`.
+3. `a + 4` là vị trí **ngay sau** phần tử cuối. Được phép giữ địa chỉ này để so sánh, không được đọc.
+```
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+int main() {
+    int a[4] = {10, 20, 30, 40};
+    int* p = a;                                         // mảng tự đổi thành con trỏ tới phần tử đầu
+    std::cout << *p << " " << *(p + 2) << " " << p[2] << "\n";    // p[2] chính là *(p + 2)
+
+    int sum = 0;
+    for (const int* it = a; it != a + 4; ++it) sum += *it;        // a + 4 chỉ dùng làm mốc dừng
+    std::cout << sum << "\n";
+
+    std::cout << (&a[3] - &a[1]) << "\n";               // hiệu hai con trỏ là số phần tử
+}
+```
+```output
+10 30 30
+100
+2
+```
+
+Vòng `for` dùng con trỏ ở trên chính là mẫu của iterator trong thư viện chuẩn: `begin` là `a`, `end` là `a + 4`.
+
+### Lỗi hay gặp
+
+**Đi ra ngoài mảng.** Chỉ được tính toán trong một mảng, thêm đúng một vị trí sau phần tử cuối. Đọc `*(a + 4)`, hoặc chỉ cần tính `a + 5`, đã là UB.
+
+**Trừ hoặc so sánh `<` hai con trỏ của hai mảng khác nhau.** Kết quả không có nghĩa.
+
+**Cộng trừ trên `void*`.** Không biết kích thước phần tử nên chuẩn không cho phép.
+
+## 6. Truyền tham số
+
+### Là gì
+
+Nơi con trỏ và tham chiếu được dùng nhiều nhất. Mặc định, C++ **copy** đối số vào tham số. Muốn hàm làm việc với object gốc thì truyền tham chiếu hoặc con trỏ.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <string>
+
+void swapInts(int& a, int& b) { int t = a; a = b; b = t; }          // cần sửa: T&
+std::size_t length(const std::string& s) { return s.size(); }       // object lớn, chỉ đọc: const T&
+void setTitle(std::string& out, const char* title) {                // có thể không có: con trỏ
+    out = title ? title : "untitled";
+}
+
+int main() {
+    int x = 1, y = 2;
+    swapInts(x, y);
+    std::string t;
+    setTitle(t, nullptr);
+    std::cout << x << " " << y << " " << length("hello") << " " << t << "\n";
+}
+```
+```output
+2 1 5 untitled
+```
+
+### Khi nào dùng
+
+| Bạn cần | Viết |
+|---|---|
+| Đọc kiểu nhỏ (`int`, `double`, con trỏ) | `T` |
+| Đọc object lớn | `const T&` |
+| Sửa đối số của người gọi | `T&` |
+| Đối số có thể không có | `T*`, nhớ kiểm tra null |
+| Giữ lại một bản riêng | `T`, rồi `std::move` vào thành viên |
+| Nhận quyền sở hữu | `std::unique_ptr<T>` |
+| Đọc chuỗi, đọc một đoạn mảng | `std::string_view`, `std::span<const T>` |
+
+### Lỗi hay gặp
+
+**Truyền con trỏ theo giá trị rồi gán cho nó.** Con trỏ cũng bị copy như mọi biến khác:
+
+```cpp bad
+void reset(int* p) { p = nullptr; }     // chỉ đổi bản copy, bên ngoài không thay đổi
+void reset(int*& p) { p = nullptr; }    // đúng: tham chiếu tới con trỏ
+```
+
+**Hai tham số trỏ vào cùng một object** (aliasing). `void f(int& a, const int& b)` gọi bằng `f(x, x)` thì sửa `a` là `b` đổi theo. Compiler cũng phải đề phòng chuyện đó, nên phải đọc lại `b` từ bộ nhớ sau mỗi lần ghi `a`, làm code chậm hơn. Chép `b` ra một biến cục bộ là hết cả hai vấn đề.
+
+## 7. Kết hợp và so sánh
+
+**Con trỏ và tham chiếu đặt cạnh nhau:**
 
 | | Con trỏ | Tham chiếu |
 |---|---|---|
@@ -134,13 +399,38 @@ Dấu `*` chỉ thuộc về `a`. `b` là `int`. Mỗi dòng khai báo một bi�
 | Đổi sang object khác | được | không |
 | Phải khởi tạo | không bắt buộc, nhưng nên | bắt buộc |
 | Địa chỉ riêng | có | không lấy được |
-| Cộng trừ, mảng | có | không |
-| Đặt trong container | được | không (`std::reference_wrapper` thay thế) |
+| Cộng trừ, đi trên mảng | có | không |
+| Đặt trong container | được | không, dùng `std::reference_wrapper` thay |
 | Giữ object tạm sống lâu hơn | không | `const T&` cục bộ thì có |
 
-**Quy tắc chọn:** mặc định dùng tham chiếu; dùng con trỏ khi cần "không có" hoặc cần đổi đích.
+**Chọn thế nào?** Mặc định dùng tham chiếu. Dùng con trỏ khi cần nói "có thể không có", cần đổi đích, hoặc làm việc với mảng C. Cần sở hữu thì dùng smart pointer.
 
-## 4. Câu hỏi phỏng vấn
+**Ví dụ dùng cả bài: tìm trong mảng.** Hàm trả về con trỏ vì có thể không tìm thấy, nhận `const` vì chỉ đọc, đi bằng số học con trỏ:
+
+```cpp run
+#include <iostream>
+
+const int* find(const int* first, const int* last, const int& value) {
+    for (; first != last; ++first)              // số học con trỏ
+        if (*first == value) return first;
+    return nullptr;                             // không có
+}
+
+int main() {
+    int a[] = {4, 8, 15, 16};
+    if (const int* p = find(a, a + 4, 15))      // trả lời hai câu: có không, và ở đâu
+        std::cout << "index " << p - a << "\n";
+    std::cout << (find(a, a + 4, 23) == nullptr) << "\n";
+}
+```
+```output
+index 2
+1
+```
+
+**Khi review code, thấy một con trỏ thô thì hỏi gì?** Ai sở hữu object này? Object sống lâu hơn con trỏ không? Null có hợp lệ không, và ai kiểm tra? Nếu trỏ vào mảng thì kích thước ở đâu? Trả lời được cả bốn câu ngay từ kiểu dữ liệu là code tốt: `unique_ptr` trả lời câu một, `T&` trả lời câu ba, `std::span` trả lời câu bốn.
+
+## 8. Câu hỏi phỏng vấn
 
 ### [pr-diff] [fresher] Con trỏ và tham chiếu khác nhau thế nào?
 @short
@@ -254,7 +544,7 @@ Mục tiêu là để kiểu dữ liệu nói thay comment:
 - con trỏ thô là không sở hữu
 - unique_ptr, tham chiếu, span
 
-## 5. Trước khi vào phòng phỏng vấn
+## 9. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

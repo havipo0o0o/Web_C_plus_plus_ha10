@@ -1,78 +1,73 @@
 # Stack frames and function calls
-@hook For every function call the CPU sets aside a small area on the stack, and drops it when the function returns. Understand this and you understand why local variables are fast, and why returning their address is a bug.
+@hook Every function call gets a small area on the stack, which is dropped when the function returns. Understand this and you understand why local variables are fast, and why returning their address is a bug.
 
-## 1. Definition and how it works
+## Overview
 
-- **Stack**: memory that works last in, first out. Every thread has its own stack.
-- **Stack frame**: the part of the stack that belongs to **one function call**. It holds the return address, local variables, saved registers and any arguments that do not fit in registers.
-- **Stack pointer** (`rsp` on x86-64): the register that points to the top of the stack.
+When `main` calls `area`, and `area` calls `square`, the machine has to remember several things at once: each function has its own variables, and when `square` is done, execution must go back to the **exact spot** in `area`.
 
-On x86, ARM and most common machines, the stack grows toward **lower addresses**.
+The solution is neat: each call gets its own piece of memory, piled on top of the previous one. The function called last finishes first, so the top piece is always the first to go. That is the **stack**.
 
-```diagram stack-frame
-1. `main` is running. `rsp` points to the top of its frame.
-2. The `call` instruction pushes the **return address** and jumps to `square`.
-3. `square` lowers `rsp` to make room for its locals. Allocation is just one subtraction.
-4. The `int` result goes into the `eax` register.
-5. `ret` pops the return address and `rsp` goes back. Nothing is erased; that memory is simply no longer yours.
+```diagram frames-lifo
+1. The program starts. The stack holds only the frame of `main`.
+2. `main` calls `area`. A new frame is placed right below. `main` is paused, but its variables are untouched.
+3. `area` calls `square`. There are three frames now, and only the function at the top of the stack is running.
+4. `square` returns. Its frame is dropped and `area` continues exactly where it stopped.
 ```
 
-### Under the hood: where arguments go
+New frames are drawn **below** because on x86, ARM and almost every common machine the stack grows toward lower addresses.
 
-On x86-64 Linux (the System V ABI):
-
-- The first 6 integer or pointer arguments: `rdi, rsi, rdx, rcx, r8, r9`.
-- The first 8 floating-point arguments: `xmm0`–`xmm7`.
-- The rest go on the stack. The result comes back in `rax` or `xmm0`.
-- Structs larger than 16 bytes are passed on the stack; to return one, the caller provides the address of the space for it.
-
-Windows x64 uses a different convention: the first 4 arguments go in `rcx, rdx, r8, r9`.
-
-```cpp run asm
-#include <iostream>
-
-int square(int x) {
-    int tmp = x * x;
-    return tmp;
-}
-
-int main() {
-    int r = square(2);
-    std::cout << r << "\n";
-}
-```
-```output
-4
+```map
+The stack frame :: What the memory of one call contains.
+The function call :: What the CPU does step by step to go and to come back.
+Passing arguments :: Whether arguments travel in registers or on the stack.
+Return values and RVO :: Returning a large object without copying it.
+Stack overflow :: When the pile gets too high.
 ```
 
-Press **View assembly** on the optimized build and you will see that `square` never touches the stack: `tmp` lives entirely in a register. A frame is something the compiler creates **when it needs one**.
+## 1. The stack frame
 
-### Under the hood: returning a large object without copying
+### What it is
+
+A **stack frame** is the part of the stack that belongs to **one function call**. It contains:
+
+- The **return address**: which instruction to jump to when the function is done.
+- **Local variables** that the compiler could not keep in registers.
+- **Saved registers**: if the called function wants to use a register that belongs to its caller, it must save the old value and restore it.
+- **Arguments** that did not fit in registers.
+
+A **register** is one of a few dozen storage cells inside the CPU itself, the fastest memory there is. On x86-64 the register `rsp` (stack pointer) always points to the top of the stack.
+
+Note the word "call": a recursive function that calls itself 5 times has 5 frames, each with its own set of variables.
+
+### How to use it
 
 ```cpp run
 #include <iostream>
 
-struct Big {
-    int data[100];
-    Big() { std::cout << "construct\n"; }
-    Big(const Big&) { std::cout << "copy\n"; }
-};
+void countdown(int n) {             // each call has its own n
+    if (n == 0) return;
+    countdown(n - 1);
+    std::cout << n << " ";          // this call's n is untouched by the inner call
+}
 
-Big make() { return Big(); }      // C++17: no copy, guaranteed
-
-int main() { Big b = make(); (void)b; }
+int main() {
+    countdown(3);
+    std::cout << "\n";
+}
 ```
 ```output
-construct
+1 2 3
 ```
 
-The caller hands the address of `b` to `make`, and `make` builds the object right there. This is **RVO** (return value optimization). For a named variable (`Big x; return x;`) the compiler may do the same, called NRVO, but it does not have to.
+Why does it print `1 2 3` and not `3 2 1`? The call with `n = 3` stops and waits for `n = 2`, which waits for `n = 1`. The innermost call finishes first, so it prints first. Three variables `n` exist at the same time, in three different frames.
 
-## 2. Usage and pitfalls
+### Under the hood
 
-Keep variables on the stack by default. Use the heap only when the object must outlive the function, its size is not known in advance, or it is too large.
+A frame does not have to exist. The compiler creates one only **when needed**: a small function with few variables fits entirely in registers and never touches the stack. An inlined function has no call at all, so it has no frame either.
 
-### Mistake 1: returning the address of a local variable
+### Common mistakes
+
+**Keeping a pointer or reference to a local variable after the function ends.** The frame has been given back, and the next function called will overwrite it. Returning an `int&` to a local, or running a `[&]` lambda after the function is done, is the same bug:
 
 ```cpp bad run asan expect=null
 #include <iostream>
@@ -85,49 +80,245 @@ int* broken() {
 int main() { std::cout << *broken() << "\n"; }
 ```
 
-GCC spots this while compiling and returns a null pointer instead, so here the program reports a null pointer read. Another compiler may return the old address and still print 42 because the old bytes have not been overwritten yet. Both are UB. Return by value instead.
+Here GCC spots the bug and makes the function return a null pointer, so the program reports a null pointer read. Another compiler may return the old address and still print 42 because nobody has overwritten it yet. Both are UB. The fix: return the value.
 
-### Mistake 2: stack overflow
+## 2. The function call
+
+### What it is
+
+Calling a function means jumping somewhere else in the code, doing some work and coming back to the same spot with a result. Two machine instructions do the main part: `call` to go and `ret` to come back.
+
+### Under the hood
+
+```diagram stack-frame
+1. `main` is running. `rsp` points to the top of its frame.
+2. The `call` instruction pushes the **return address** and jumps to `square`.
+3. `square` lowers `rsp` to make room for its locals. Allocation is just one subtraction.
+4. The `int` result goes into the `eax` register.
+5. `ret` pops the return address and `rsp` goes back. Nothing is erased; that memory is simply no longer yours.
+```
+
+Step 5 holds the point people forget: the old data **is still there** until somebody overwrites it. That is why using the address of a local variable sometimes looks like it works.
+
+A call costs a few nanoseconds: some `mov`s, a `call` and a `ret`. The larger loss is that the compiler cannot optimize across the call. So small functions are usually **inlined**: their body is copied to the call site.
+
+```cpp run asm
+#include <iostream>
+
+int square(int x) {
+    int tmp = x * x;        // tmp usually stays in a register
+    return tmp;             // the result travels in eax
+}
+
+int main() {
+    int r = square(2);
+    std::cout << r << "\n";
+}
+```
+```output
+4
+```
+
+Press **View assembly**: `square` is one multiplication and a `ret`. In `main` you may not find any `call square`, because the compiler has already computed 4.
+
+**Where does a backtrace come from?** A debugger can print "main called area, area called square" because it walks the pile of frames backwards: it reads the return address of the top frame, finds which function contains that address, and repeats with the next frame. Release builds often miss some functions because they were inlined, or because the file has no debug information (`-g`).
+
+### When to use it
+
+Split code into functions for readability and do not worry about the cost of calls. It only matters when a profiler shows a tiny function being called hundreds of millions of times without being inlined, for example through a function pointer or a virtual function.
+
+### Common mistakes
+
+**Relying on the order in which arguments are evaluated.** For `f(a(), b())` the standard does not say whether `a` or `b` runs first. `f(i++, i++)` gives a result that depends on the compiler. Use separate lines when the order matters.
+
+## 3. Passing arguments
+
+### What it is
+
+The caller and the called function must agree: where arguments go, where the result is found, who has to preserve which register. This set of rules is the **calling convention**. It is why two files compiled separately, even by two different compilers, can call each other.
+
+### How to use it
+
+The part you control is the **parameter type**:
+
+| Parameter | The function receives | Use it when |
+|---|---|---|
+| `T` | a copy | small types (`int`, pointers), or you need your own copy |
+| `const T&` | the address of the original, read only | large objects you only read |
+| `T&` | the address of the original, writable | the function must modify the argument |
+| `T*` | an address, possibly null | the argument may be absent |
+
+```cpp run
+#include <iostream>
+#include <string>
+
+void byValue(std::string s)      { s += "!"; }      // changes the copy only
+void byRef(std::string& s)       { s += "!"; }      // changes the original
+std::size_t read(const std::string& s) { return s.size(); }     // read only, no copy
+
+int main() {
+    std::string s = "hi";
+    byValue(s);
+    std::cout << s << " ";
+    byRef(s);
+    std::cout << s << " " << read(s) << "\n";
+}
+```
+```output
+hi hi! 3
+```
+
+### Under the hood
+
+On Linux and macOS x86-64 (the System V convention):
+
+- The first six integer or pointer arguments travel in `rdi, rsi, rdx, rcx, r8, r9`.
+- The first eight floating point arguments travel in `xmm0` to `xmm7`.
+- The rest go on the stack. The result comes back in `rax` or `xmm0`.
+
+Windows x64 uses a different convention: the first four arguments in `rcx, rdx, r8, r9`. The convention is part of the ABI, so a library built for one system cannot be called from the other.
+
+Passing a struct larger than 16 bytes by value means copying the whole struct onto the stack. That is why large objects should be passed as `const T&`: only an 8 byte address travels in a register.
+
+### Common mistakes
+
+**Passing a large object by value without noticing.** `void f(std::vector<int> v)` copies the whole array, including a heap allocation. Add `const` and `&` and you are done.
+
+**Passing `const int&` for small types.** Not wrong, but the function must go through an address to read it, which can be slower than passing the value.
+
+## 4. Return values and RVO
+
+### What it is
+
+A small result comes back in a register. What about a large object, does it have to be copied out? No. The compiler uses **RVO** (return value optimization): it creates the object **directly in the caller's place**, so there is nothing to copy.
+
+### How to use it
+
+Simply return by value. Do not use pointers or output parameters to "avoid the copy":
+
+```cpp run
+#include <iostream>
+
+struct Big {
+    int data[100];
+    Big() { std::cout << "construct\n"; }
+    Big(const Big&) { std::cout << "copy\n"; }
+};
+
+Big make() { return Big(); }      // C++17: guaranteed, no copy
+
+int main() { Big b = make(); (void)b; }
+```
+```output
+construct
+```
+
+There is a single `construct` line and no `copy`.
+
+### Under the hood
+
+```diagram rvo-slot
+1. `main` already has room for `b` in its frame.
+2. When it calls `make`, `main` also passes the **address of `b`** as a hidden argument.
+3. `make` runs the constructor right at that address. `b` is finished without any object in between.
+```
+
+There are two cases, and interviewers like to ask about the difference:
+
+| | Example | Is "no copy" guaranteed? |
+|---|---|---|
+| RVO | `return Big();` | yes, since C++17 |
+| NRVO (a named variable) | `Big x; ... return x;` | no, but compilers usually do it |
+
+When NRVO is not possible, for example when two branches return two different variables, the compiler moves, and only copies if there is no move.
+
+### Common mistakes
+
+**Writing `return std::move(x);`.** It looks faster but is slower: it prevents NRVO and forces a move. Just write `return x;`. See [Move semantics](#/en/l/move-semantics).
+
+**Returning `const Big`.** `const` on a type returned by value prevents moving and protects nothing.
+
+## 5. Stack overflow
+
+### What it is
+
+The stack has a fixed size, usually 8 MB for the main thread on Linux and 1 MB on Windows. Using more than that is a **stack overflow**, and the program is stopped at once.
+
+### Under the hood
+
+At the end of the stack there is a memory page that nobody may touch, the **guard page**. When a new frame reaches into it, the CPU raises an error and the operating system sends a segmentation fault. That is why you usually just see "Segmentation fault" on the screen, and not "stack overflow".
+
+### Common mistakes
+
+There are two main causes.
+
+**Recursion that is too deep or has no base case:**
 
 ```cpp bad run asan expect=stack-overflow
 int deep(int n) {
     volatile char buf[1024];
     buf[0] = static_cast<char>(n);
-    return deep(n + 1) + buf[0];     // no base case
+    return deep(n + 1) + buf[0];     // there is no base case
 }
 
 int main() { return deep(0); }
 ```
 
-A stack is usually only a few megabytes: by default 8 MB for the main thread on Linux and 1 MB on Windows. The two main causes are recursion that goes too deep and huge local arrays such as `double m[2000][2000]` (32 MB).
+Each frame here takes a little over 1 KB, so about eight thousand nested calls use up 8 MB. Fixes: add a base case, use a loop, or keep your own `std::vector` as a stack instead of recursing.
 
-### Mistake 3: relying on argument evaluation order
+**Local arrays that are too large.** `double m[2000][2000];` needs 32 MB. Move the data to the heap with `std::vector`.
 
-`f(i++, i++)` has no defined order. Since C++17 the two increments do not interleave, but the order is still up to the compiler. Write them on separate lines.
+**Raising the stack limit to make it go away.** `ulimit -s` hides the bug on your machine while other machines still crash. Fix the cause first.
 
-### Mistake 4: keeping a reference to a local variable
+## 6. Putting it together
 
-Returning a `const T&` to a local, or running a `[&]` lambda after its function has ended, is the same bug as mistake 1.
+**Follow one call from start to end.** For `int r = square(2);`:
 
-## 3. Comparison
+1. `main` puts 2 into `edi` (**passing arguments**).
+2. `call` saves the return address and jumps (**the function call**).
+3. `square` takes room for its locals if registers are not enough (**the stack frame**).
+4. The result goes into `eax`, and `ret` goes back (**return values**).
+5. `main` copies `eax` into `r`.
+
+When the result is a large object, step 1 also carries the address of the destination, and step 4 has nothing to copy (**RVO**).
+
+**Stack and heap:**
 
 | | Stack | Heap |
 |---|---|---|
-| Allocate | subtract from a register | find a free block, may need a lock |
-| Free | automatic at the end of the scope | `delete` or a smart pointer |
-| Size | known at compile time, a few MB | at run time, up to what RAM allows |
+| Allocation | subtract from a register | find a free block, maybe take a lock |
+| Freeing | automatic, when the function ends | `delete` or a smart pointer |
+| Size | known at compile time, a few MB | at run time, as much as RAM allows |
 | Cache | almost always hot | depends on where it was allocated |
-| Shared between threads | one stack per thread | shared |
-| Typical bugs | stack overflow, dangling | leak, double free, fragmentation |
+| Between threads | one stack per thread | shared |
+| Typical bugs | overflow, dangling addresses | leaks, double free, fragmentation |
 
-| Passing style | In the callee's frame | Use it when |
-|---|---|---|
-| by value | a copy | small types, or you need your own copy |
-| `const T&` | usually an address | large object, read-only |
-| `T&` | usually an address | you must modify the argument |
-| `T*` | an address, may be null | the argument is optional |
+**Recursion or a loop?** To add up 1 to n, the recursive version needs O(n) stack memory and the loop needs O(1):
 
-## 4. Interview questions
+```cpp run
+#include <iostream>
+
+long long sumRec(int n) { return n == 0 ? 0 : n + sumRec(n - 1); }      // n frames piled up
+
+long long sumLoop(int n) {
+    long long s = 0;
+    for (int i = 1; i <= n; ++i) s += i;                                // a single frame
+    return s;
+}
+
+int main() {
+    std::cout << sumRec(1000) << " " << sumLoop(1000) << "\n";
+}
+```
+```output
+500500 500500
+```
+
+Recursion suits tree shaped data, where the depth is small. For long, list shaped data use a loop.
+
+**Rules to remember:** small variables on the stack, large objects passed as `const T&`, always return by value, and never let the address of a local variable outlive its function.
+
+## 7. Interview questions
 
 ### [sf-stack-heap] [fresher] What is the difference between the stack and the heap?
 @short
@@ -245,7 +436,7 @@ To read core dumps from customers: build releases with `-g`, split the symbols i
 - release builds lose frames to inlining and stripping
 - keep the symbols for each build
 
-## 5. Before you walk into the interview
+## 8. Before you walk into the interview
 
 **Five things to remember**
 

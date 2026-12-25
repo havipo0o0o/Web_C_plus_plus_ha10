@@ -1,13 +1,11 @@
 # Memory bugs and how to find them
-@hook "It runs correctly" does not mean there are no memory bugs. Interviewers like to ask which memory bugs you have met and how you found them, so this lesson covers both.
+@hook "It runs correctly" does not mean there is no memory bug. Interviewers like to ask which memory bugs you have met and how you found them, so this lesson covers both.
 
-## 1. Definition and how it works
+## Overview
 
-- **Memory leak**: memory that is allocated and never released, with no pointer to it left.
-- **Dangling pointer**: a pointer to an object whose life is over. Using it is a **use-after-free** (heap) or **use-after-return** (stack).
-- **Double free**: releasing the same memory twice.
-- **Buffer overflow**: reading or writing outside an array.
-- **Uninitialized read**: using a variable before giving it a value.
+Many languages have a garbage collector and check array indexes. C++ does not: you have full control over memory, and in return full responsibility. The most unpleasant part is that a bug usually **does not show up where it was made**. The program writes one byte too far now, and crashes two minutes later in an unrelated function.
+
+The five bugs below cover almost every case. This picture shows the whole family:
 
 ```diagram memory-bugs
 1. `p` is on the stack and points to an `int` on the heap.
@@ -17,54 +15,28 @@
 5. Writing `a[4]` of a 4-element array damages the data next to it, or the allocator's own records.
 ```
 
-### Under the hood: why these bugs often "work"
-
-- Memory you just freed usually still belongs to the process with its old bytes intact, so a read gives the old value. It only goes wrong once that memory is handed to someone else.
-- A write that is off by a few bytes may land in the rounded-up part of the block, and nobody notices.
-- A **segmentation fault** happens only when you touch a page the process has no right to. Most memory bugs never get there.
-
-### Under the hood: what AddressSanitizer does
-
-With `-fsanitize=address` the compiler inserts a check before **every** read and write:
-
-- Every 8 bytes of memory have 1 *shadow* byte that records "usable" or "forbidden".
-- Every block and local array is surrounded by forbidden zones (redzones), so an overflow is caught at once.
-- Freed memory is kept in a queue for a while instead of being reused, so a use-after-free is caught.
-
-The cost: about 2 times slower and 2–3 times more RAM. That is light enough for every test run.
-
-```cpp bad run asan expect=heap-use-after-free
-#include <iostream>
-#include <string>
-
-int main() {
-    std::string* p = new std::string("a string long enough for the heap");
-    std::string* q = p;
-    delete p;
-    p = nullptr;                    // q still dangles
-    std::cout << q->size() << "\n";
-}
+```map
+Memory leaks :: Taken and never given back.
+Dangling pointers :: Using something that is already destroyed.
+Double free :: Giving the same thing back twice.
+Buffer overflow :: Reading or writing outside the range.
+Uninitialized variables :: Using a value nobody assigned.
+Tools that find them :: Let the machine search instead of guessing.
 ```
 
-## 2. Usage and pitfalls
+For every bug learn three things: **what it is**, why it can **hide**, and how to write code in which it **cannot happen**.
 
-The best approach is to make these bugs **impossible to write**:
+## 1. Memory leaks
 
-- No bare `new`/`delete`: use `vector`, `string`, `unique_ptr`.
-- No separate pointer and length: use `span`.
-- Initialize every variable where you declare it.
-- Run the tests with sanitizers in CI.
+### What it is
 
-### Reading an AddressSanitizer report
+A **memory leak**: heap memory that is requested and never returned, with no pointer left that could be used to return it. It stays occupied until the program ends.
 
-Four things to look at, in this order:
+In a program that runs for one second nobody notices. In a service that runs for a month, RAM grows until the operating system kills it.
 
-1. The **kind of bug** on the first line: `heap-buffer-overflow`, `heap-use-after-free`, `stack-use-after-return`...
-2. `READ of size 4` or `WRITE of size 4` and the stack trace below it: where the bad access happened.
-3. `freed by thread T0 here`: where the memory was released.
-4. `previously allocated by thread T0 here`: where it was allocated.
+### How to use it
 
-### Mistake 1: leaking on an early exit
+The most common cause is an **early exit**: a `return` or an exception that skips the `delete`.
 
 ```cpp bad run asan expect=LeakSanitizer
 #include <cstdio>
@@ -72,7 +44,7 @@ Four things to look at, in this order:
 bool process(int n) {
     char* line = new char[100];
     std::snprintf(line, 100, "job %d", n);
-    if (n < 0) return false;        // forgot delete[]
+    if (n < 0) return false;        // delete[] is missing
     std::puts(line);
     delete[] line;
     return true;
@@ -83,40 +55,285 @@ int main() {
 }
 ```
 
-An early `return` or an exception skips the `delete`. A `std::string` or `std::vector<char>` covers every exit path.
+The report says 300 bytes lost in 3 allocations, exactly the three negative numbers. The fix is not to add `delete[]` to every branch, but to hand the cleanup to an object:
 
-### Mistake 2: "set it to null after delete and you are done"
+```cpp good run
+#include <cstdio>
+#include <string>
 
-That protects only that one variable. Copies of the pointer still dangle, and it can hide a double free.
+bool process(int n) {
+    std::string line = "job " + std::to_string(n);      // cleans up on every way out
+    if (n < 0) return false;
+    std::puts(line.c_str());
+    return true;
+}
 
-### Mistake 3: reading an uninitialized variable
+int main() {
+    for (int n = -1; n <= 1; ++n) process(n);
+}
+```
+```output
+job 0
+job 1
+```
 
-ASan does **not** catch this. Use MemorySanitizer (Clang only) or Valgrind, and turn on `-Wall` with `-O2`, because the warning needs the optimizer's analysis.
+### Under the hood
 
-### Mistake 4: a leak that is still reachable
+When a program exits, the operating system takes back **all** of its memory. So a leak does not damage the machine, it only hurts programs that run for a long time.
 
-A map used as a cache that only grows, or a queue nobody empties. Leak detectors stay silent because everything is still pointed to. Watch RAM over time and use a heap profiler.
+A leak detector works when the program ends: it scans the stack, registers, global variables and the heap for pointers. Any block that no pointer refers to is reported as a leak.
 
-## 3. Comparison
+### Common mistakes
+
+**A leak that still has pointers.** A cache that only grows, a queue nobody empties, a list of callbacks that are never removed. Everything is still reachable, so the tools **report nothing**, yet RAM keeps growing. Watch RAM over time, then use a heap profiler to see what holds the most.
+
+**A cycle of `shared_ptr`.** Two objects that hold each other never reach a count of 0. See [Smart pointers](#/en/l/smart-pointers).
+
+## 2. Dangling pointers
+
+### What it is
+
+A **dangling pointer** (or reference, iterator, `string_view`) still holds the address of an object that is **no longer alive**. Holding it is harmless, **using** it is the bug. The name depends on the region:
+
+- On the heap: *use-after-free*.
+- On the stack: *use-after-return* or *use-after-scope*.
+
+### How to use it
+
+```cpp bad run asan expect=heap-use-after-free
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string* p = new std::string("a string long enough for the heap");
+    std::string* q = p;             // two pointers, one object
+    delete p;
+    p = nullptr;                    // saves only p, q still dangles
+    std::cout << q->size() << "\n";
+}
+```
+
+This answers the question "is assigning `nullptr` after `delete` enough?". It is not: it fixes exactly **one** variable, and the copies of the pointer never hear about it.
+
+### Under the hood
+
+Why does this bug often "work"? The memory you just returned usually still belongs to the process, and the old bytes are untouched. Reading right away gives the old value. Once that memory is handed to another object, you read somebody else's data, or worse, **overwrite** it.
+
+A **segmentation fault** only happens when you touch a page the process has no right to. Most memory bugs never get there, so nothing crashes.
+
+### Common mistakes
+
+Dangling pointers do not only come from `delete`:
+
+- **A vector that moved.** Keep `&v[0]`, then `push_back`: the vector reallocates and the old address is broken.
+- **Temporaries.** `std::string_view s = name + "!";` the temporary string is destroyed at the end of the line.
+- **A lambda with `[&]`** that runs after the function has finished.
+- **Returning a reference to a local variable.**
+
+The general rule: whoever keeps a pointer must be sure the object lives longer. If you are not sure, keep a copy, or use `shared_ptr` and `weak_ptr`.
+
+## 3. Double free
+
+### What it is
+
+Returning the same memory **twice**. The second time corrupts the allocator's records, because that memory may already belong to somebody else.
+
+### How to use it
+
+Hardly anybody writes `delete p; delete p;`. It usually comes from an **implicit copy** of a class that manages memory:
+
+```cpp bad run asan expect=double-free
+struct Buffer {
+    int* data = new int[4];
+    ~Buffer() { delete[] data; }        // a destructor, but no copy constructor
+};
+
+int main() {
+    Buffer a;
+    Buffer b = a;                       // copies the pointer: both own the same array
+}                                       // b deletes, then a deletes again
+```
+
+The compiler generates a copy operation that copies each member, including the pointer. The shortest fix is to change `int* data` to `std::vector<int>` and drop the destructor. See [Rule of 3/5/0](#/en/l/copy-rule-of-five).
+
+### Under the hood
+
+The Linux allocator does a basic check and stops the program with `free(): double free detected`. That check does not catch everything. If somebody requested the same memory between the two calls to `free`, the second one destroys the data of an innocent owner.
+
+### Common mistakes
+
+**A crash inside `malloc` or `free`.** Do not suspect the library. This symptom almost always means that somebody overflowed a buffer or freed twice **earlier**, and the allocator is only now tripping over it.
+
+**Assigning `nullptr` after `delete` to avoid a double free.** It works, because `delete nullptr` does nothing, but it hides the real question: why do two places both think they must delete it?
+
+## 4. Buffer overflow
+
+### What it is
+
+Reading or writing outside an array, even by a single element. Reading gives garbage or leaks data. Writing damages whatever is next to it.
+
+### How to use it
+
+```cpp bad run asan expect=heap-buffer-overflow
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> v{1, 2, 3};
+    int sum = 0;
+    for (std::size_t i = 0; i <= v.size(); ++i)     // must be <
+        sum += v[i];                                // v[3] does not exist
+    std::cout << sum << "\n";
+}
+```
+
+`std::vector` does **not** check indexes with `[]`, because it wants to be as fast as a plain array. `v.at(i)` checks and throws `std::out_of_range`. Better still, use `for (int x : v)`, where there is no index to get wrong.
+
+### Under the hood
+
+Writing a few bytes too far may land in the padding at the end of the block, and nobody notices. Going further overwrites the header of the next heap block, or the return address on the stack. The latter is the classic attack: send input that is too long, overwrite the return address, and make the program jump to the attacker's code.
+
+### Common mistakes
+
+- A loop with `<=` instead of `<`.
+- `v[v.size() - 1]` when the vector is empty.
+- C functions that do not know the size of the destination: `strcpy`, `sprintf`, `gets`.
+- Trusting a number that came from a file or a network without checking it.
+
+## 5. Uninitialized variables
+
+### What it is
+
+Reading a variable that nobody has assigned. You get the bits left behind by whoever used the place before. This is UB, not merely "a random number".
+
+### How to use it
+
+```cpp bad
+struct Config { int retries; bool verbose; };
+
+int total;                  // global: 0 by itself, safe
+void f() {
+    int count;              // local: garbage
+    Config c;               // both members are garbage
+    if (c.verbose) ++count; // UB
+}
+```
+
+The way to avoid it is to initialize **at the point of declaration**, always:
+
+```cpp good run
+#include <iostream>
+
+struct Config { int retries = 3; bool verbose = false; };   // defaults inside the struct
+
+int main() {
+    int count = 0;
+    Config c;
+    int zeros[4] = {};      // the whole array is 0
+    std::cout << count << " " << c.retries << " " << c.verbose << " " << zeros[3] << "\n";
+}
+```
+```output
+0 3 0 0
+```
+
+### Under the hood
+
+This is the number one culprit behind "the debug build works, the release build does not". In a debug build the variable is on the stack, where zeros are often left over. In a release build it is in a register that holds whatever the previous computation left. The compiler may even assume you never read it, and remove an `if` branch.
+
+### Common mistakes
+
+**Expecting AddressSanitizer to catch it.** It does not. You need MemorySanitizer (Clang only) or Valgrind. Turn on `-Wall` together with `-O2`, because this warning needs the optimizer's analysis.
+
+**A class whose constructor forgets one member.** Give members a default value where they are declared, and there is nothing to forget.
+
+## 6. Tools that find them
+
+### What it is
+
+Programs or compiler flags that watch every memory access and report **at the exact place that is wrong** instead of waiting for a crash. Do not hunt memory bugs by reading code and guessing.
+
+### How to use it
+
+Compile with `g++ -g -O1 -fsanitize=address,undefined main.cpp` and run as usual. When there is a bug, read the report in this order:
+
+```text
+ERROR: AddressSanitizer: heap-use-after-free on address 0x...      // 1. the kind of bug
+READ of size 8 at 0x... thread T0                                  // 2. read or write, and where
+    #0 main main.cpp:9
+freed by thread T0 here:                                           // 3. who freed it
+    #1 main main.cpp:7
+previously allocated by thread T0 here:                            // 4. who allocated it
+    #1 main main.cpp:5
+```
+
+Those four lines tell the whole story: allocated on line 5, freed on line 7, wrongly used on line 9.
+
+### Under the hood
+
+```diagram asan-redzone
+1. A normal run: `a[4]` lands in the neighboring block. The data of `b` is damaged and nobody knows.
+2. With AddressSanitizer there is a forbidden zone around every block. One step too far is reported at once, with a line number.
+3. A freed block is marked forbidden as well and held back for a while, so using it again is caught.
+```
+
+AddressSanitizer does three things:
+
+1. The compiler inserts a check before **every** read and write. For every 8 bytes of memory there is 1 extra *shadow* byte that says "allowed" or "forbidden".
+2. Around every block and every array there is a **forbidden zone**, so going one byte too far hits it at once.
+3. Freed memory is held back for a while instead of being handed out again, so using it is caught.
+
+In return the program runs about 2 times slower and needs 2 to 3 times the RAM. That is cheap enough to run every test with it.
+
+### When to use it
 
 | Tool | Catches | Misses | Slowdown |
 |---|---|---|---|
-| AddressSanitizer | overflows, use-after-free, double free, leaks | uninitialized reads, races | 2x |
+| AddressSanitizer | overflows, use-after-free, double free, leaks | uninitialized variables, races | 2x |
 | UBSan | signed overflow, bad shifts, misalignment, null | heap bugs | small |
-| ThreadSanitizer | data races | memory bugs | 5–15x |
+| ThreadSanitizer | data races | memory bugs | 5x to 15x |
 | MemorySanitizer (Clang) | uninitialized reads | overflows | 3x |
-| Valgrind Memcheck | most heap bugs, uninitialized reads, no rebuild needed | overflows of stack arrays | 10–50x |
+| Valgrind Memcheck | most heap bugs, uninitialized reads, no recompiling needed | overflows on the stack | 10x to 50x |
 
-ASan and TSan cannot be combined, so CI needs two builds. ASan and UBSan work together.
+ASan can be combined with UBSan but not with TSan. That is why automated test systems usually have two builds.
 
-| Symptom | Think of this first |
+### Common mistakes
+
+**"ASan reports nothing, so there are no bugs."** It only sees code that really runs. If no test reaches a branch, the bug in that branch is still there.
+
+**Turning sanitizers on in the build you ship.** They are made for testing: slow, hungry for RAM, and not a security layer.
+
+## 7. Putting it together
+
+**From the symptom to the bug:**
+
+| Symptom | Suspect first |
 |---|---|
-| Crash inside `free` or `malloc` | an earlier overflow somewhere |
-| Fine in debug, wrong in release | uninitialized variable, UB |
-| A value changes by itself | overflow from a neighboring array, or a race |
-| RAM grows steadily | a leak, or an unbounded cache |
+| Crash inside `malloc` or `free` | an earlier overflow or double free |
+| Debug works, release does not | an uninitialized variable, UB |
+| A value changes by itself | an overflow next to it, a dangling pointer, or a race |
+| RAM grows steadily | a leak, or a cache without a limit |
+| It comes and goes | a dangling pointer, a race |
 
-## 4. Interview questions
+**When a program segfaults, go step by step:**
+
+1. **Reproduce** it, as small as possible.
+2. Build with `-g -fsanitize=address,undefined` and run again. Most cases end here.
+3. If you cannot rebuild, open the core dump with `gdb app core`, type `bt` to see the call stack, then inspect the variables in each frame.
+4. Find the **cause**, not just the crash site. A null pointer in one function was usually returned by another.
+5. After fixing it, add a test so the bug cannot return.
+
+**Make the bugs impossible to write.** This is the strongest answer to "how do you help a whole team make fewer memory bugs?":
+
+| Bug | The habit that prevents it |
+|---|---|
+| Leaks, double free | no bare `new` and `delete`; use `vector`, `string`, `unique_ptr` |
+| Dangling pointers | return by value; clear ownership; `weak_ptr` for looking from afar |
+| Overflows | element based `for` loops, `std::span`, `at()` for outside data |
+| Uninitialized | initialize at the declaration, default values in classes |
+| All of them | run the tests with ASan and UBSan on every change |
+
+## 8. Interview questions
 
 ### [mb-kinds] [fresher] Name the common memory bugs in C++.
 @short
@@ -233,7 +450,7 @@ For release builds: `-D_GLIBCXX_ASSERTIONS`, `-fstack-protector-strong`, `-D_FOR
 - fuzzing
 - a test for every bug
 
-## 5. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 

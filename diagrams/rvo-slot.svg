@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 262">
+<text x="110" y="24" class="d mid" data-en="main's frame">frame của main</text><g class="stack"><rect class="box" x="20" y="34" width="180" height="120"/></g>
+<g data-from="1" data-to="2"><g class="gray"><rect class="box dash" x="40" y="56" width="140" height="60"/><text x="110" y="91" class="m mid">Big b ?</text></g></g>
+<g data-from="3" data-to="3"><g class="heap"><rect class="box hot" x="40" y="56" width="140" height="60"/><text x="110" y="91" class="m mid">Big b</text></g></g>
+<text x="110" y="142" class="m mid">0x7f10</text>
+<g data-from="2"><text x="310" y="24" class="d mid" data-en="make's frame">frame của make</text><g class="stack"><rect class="box" x="240" y="34" width="140" height="60"/></g><text x="310" y="58" class="d mid" data-en="result goes to">chỗ nhận kết quả</text><text x="310" y="80" class="m mid">0x7f10</text></g>
+<g data-from="2" data-to="2"><g class="data"><path class="arr" d="M310 96L310 172L110 172L110 167"/><path class="tip" d="M110 156L115.0 167.0L105.0 167.0z"/></g></g>
+<g data-from="3" data-to="3"><g class="heap"><path class="arr" d="M238 74L194.9 78.8"/><path class="tip" d="M184 80L194.4 73.8L195.5 83.8z"/></g><text x="216" y="134" class="d" data-en="constructor runs">constructor chạy</text><text x="216" y="152" class="d" data-en="right there">tại đây</text></g>
+<g data-to="1"><text x="14" y="236" class="d" data-en="the place for b exists, still empty">chỗ của b đã có sẵn, còn trống</text></g><g data-from="2" data-to="2"><text x="14" y="236" class="d" data-en="b's address travels as a hidden argument">địa chỉ của b đi theo như tham số ẩn</text></g><g data-from="3"><text x="14" y="236" class="d" data-en="no object in between, no copy">không có object trung gian, không copy</text></g>
+</svg>

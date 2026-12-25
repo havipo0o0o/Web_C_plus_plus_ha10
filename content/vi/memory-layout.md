@@ -1,9 +1,9 @@
 # Memory layout của chương trình
-@hook Khi chạy, chương trình được chia thành các vùng nhớ riêng: code, dữ liệu tĩnh, heap và stack. Biết một biến nằm ở vùng nào là biết nó sống bao lâu, có sửa được không và cấp phát tốn bao nhiêu.
+@hook Chương trình đang chạy chia bộ nhớ thành các vùng: code, hằng, dữ liệu tĩnh, heap và stack. Biết một biến nằm ở vùng nào là biết nó sống bao lâu, có sửa được không và cấp phát tốn bao nhiêu.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-**Memory layout** là cách hệ điều hành sắp xếp không gian địa chỉ của một process. Hình dưới là dạng thường gặp trên Linux x86-64. Chuẩn C++ không quy định các vùng này; chuẩn chỉ nói về *storage duration* (thời gian sống). Vùng nhớ là cách compiler và hệ điều hành hiện thực điều đó.
+Khi bạn chạy một chương trình, hệ điều hành cho nó một **không gian địa chỉ** riêng: một dải địa chỉ dài mà chỉ nó nhìn thấy. Chương trình không dùng dải này lung tung. Nó được chia thành vài vùng, giống các phòng trong một căn nhà: mỗi phòng có mục đích riêng và luật ra vào riêng.
 
 ```diagram memory-map
 1. Không gian địa chỉ của một process, địa chỉ cao ở trên.
@@ -13,60 +13,289 @@
 5. Mỗi vùng có quyền riêng. Ghi vào `.rodata` hay chạy code trên stack đều bị CPU chặn.
 ```
 
-| Vùng | Chứa gì | Sống bao lâu | Quyền |
+Với mỗi vùng, hãy tập hỏi đúng ba câu: **chứa gì**, **sống bao lâu**, **được làm gì** (đọc, ghi, chạy). Trả lời được ba câu đó là đủ cho mọi câu hỏi phỏng vấn về phần này.
+
+```map
+Vùng code (.text) :: Lệnh máy của các hàm. Chỉ đọc và chạy.
+Vùng hằng (.rodata) :: Chuỗi viết trong code và các hằng số. Chỉ đọc.
+Vùng dữ liệu tĩnh (.data, .bss) :: Biến toàn cục và biến static. Sống suốt chương trình.
+Heap :: Bộ nhớ xin lúc chạy. Sống tới khi bạn trả lại.
+Stack :: Biến cục bộ của các hàm đang chạy. Tự dọn khi hàm kết thúc.
+```
+
+Lưu ý nhỏ: chuẩn C++ không nhắc tới những vùng này, nó chỉ quy định biến sống bao lâu. Chia vùng là cách compiler và hệ điều hành thực hiện điều đó. Hình trên là dạng thường gặp trên Linux 64 bit; Windows và macOS đặt tên hơi khác nhưng ý tưởng như nhau.
+
+## 1. Vùng code (.text)
+
+### Là gì
+
+Nơi chứa **lệnh máy của mọi hàm** trong chương trình. Quyền là đọc và chạy, không được ghi. Vùng này tồn tại từ đầu tới cuối chương trình và không đổi kích thước.
+
+### Cách dùng
+
+Bạn không trực tiếp làm gì với nó, nhưng có một thứ quen thuộc trỏ vào đây: **con trỏ hàm**. Tên hàm chính là địa chỉ của lệnh đầu tiên trong `.text`.
+
+```cpp run
+#include <iostream>
+
+int twice(int x) { return 2 * x; }      // lệnh máy của twice nằm trong .text
+
+struct Point {
+    int x, y;
+    int sum() const { return x + y; }   // hàm thành viên cũng nằm ở .text, không nằm trong object
+};
+
+int main() {
+    int (*f)(int) = &twice;             // f chứa một địa chỉ trong .text
+    std::cout << f(21) << " " << sizeof(Point) << "\n";
+}
+```
+```output
+42 8
+```
+
+`sizeof(Point)` bằng 8, đúng bằng hai `int`. Thêm mười hàm thành viên nữa thì object vẫn 8 byte, vì code của hàm chỉ có một bản dùng chung trong `.text`.
+
+### Bên dưới
+
+Lệnh máy được lưu trong file chạy, hệ điều hành ánh xạ phần đó vào bộ nhớ. Chạy cùng một chương trình mười lần thì mười tiến trình vẫn dùng chung **một** bản code trong RAM.
+
+Vùng này không cho ghi để chống lỗi và chống mã độc: dữ liệu bên ngoài không thể sửa lệnh của chương trình. Ngược lại, các vùng ghi được thì không cho chạy lệnh.
+
+### Lỗi hay gặp
+
+**Nghĩ rằng hàm thành viên làm object to ra.** Không. Chỉ có dữ liệu nằm trong object. Riêng hàm `virtual` thêm một con trỏ 8 byte cho mỗi object, xem bài [Virtual, vtable](#/vi/l/virtual-vtable).
+
+## 2. Vùng hằng (.rodata)
+
+### Là gì
+
+*Read-only data*: dữ liệu biết từ lúc biên dịch và không bao giờ đổi. Chủ yếu là **chuỗi viết trong ngoặc kép** và **hằng số toàn cục**. Chỉ được đọc.
+
+### Cách dùng
+
+Ba dòng dưới trông gần như nhau nhưng để chữ "hi" ở ba nơi khác nhau:
+
+```cpp run
+#include <iostream>
+#include <string>
+
+int main() {
+    const char* a = "hi";       // a trên stack, trỏ tới chữ "hi" trong .rodata
+    char b[] = "hi";            // mảng 3 ký tự trên stack, là bản copy
+    std::string c = "hi";       // object trên stack, chữ được copy vào trong
+
+    b[0] = 'H';                 // được: sửa bản copy
+    c[0] = 'H';                 // được
+    // a[0] = 'H';              // không biên dịch, vì a trỏ tới const
+    std::cout << a << " " << b << " " << c << " " << sizeof(b) << "\n";
+}
+```
+```output
+hi Hi Hi 3
+```
+
+`sizeof(b)` bằng 3 vì chuỗi trong C++ luôn có thêm một ký tự kết thúc `\0`.
+
+| Khai báo trong hàm | Con trỏ hoặc mảng | Các ký tự | Sửa được? |
 |---|---|---|---|
-| `.text` | Mã máy của các hàm | Cả chương trình | đọc, chạy |
-| `.rodata` | Chuỗi hằng, hằng số toàn cục | Cả chương trình | chỉ đọc |
-| `.data` | Biến toàn cục và `static` có giá trị đầu khác 0 | Cả chương trình | đọc, ghi |
-| `.bss` | Biến toàn cục và `static` bằng 0 hoặc không ghi giá trị đầu | Cả chương trình | đọc, ghi |
-| heap | Vùng do `new`, `malloc` cấp | Tới khi `delete`, `free` | đọc, ghi |
-| stack | Biến cục bộ, địa chỉ trả về | Tới khi ra khỏi scope hoặc hàm | đọc, ghi |
+| `const char* s = "hi";` | `s` trên stack | `.rodata` | không |
+| `char s[] = "hi";` | mảng 3 byte trên stack | stack (bản copy) | được |
+| `std::string s = "hi";` | object trên stack | trong object nếu chuỗi ngắn, trên heap nếu dài | được |
 
-### Bên dưới: từ file trên đĩa tới RAM
+### Bên dưới
 
-File chạy (ELF trên Linux) chứa sẵn nội dung của `.text`, `.rodata` và `.data`. Với `.bss`, file chỉ ghi **độ dài**, vì nội dung toàn số 0 thì không cần lưu.
+Hệ điều hành đánh dấu các trang nhớ này là chỉ đọc, và **phần cứng** thực thi luật đó. Lệnh ghi vào đây làm CPU báo lỗi, hệ điều hành dừng chương trình: segmentation fault.
+
+Compiler được phép gộp hai chuỗi giống nhau thành một, nên hai lần viết `"hi"` có thể ra cùng địa chỉ.
+
+### Lỗi hay gặp
+
+**Ép bỏ `const` để sửa chuỗi hằng.** `char* s = "hi";` không hợp lệ từ C++11. Nếu cố ép kiểu rồi ghi `s[0] = 'H'` thì đó là UB, trên Linux thường là segfault.
+
+**Nghĩ rằng `const` nào cũng nằm ở `.rodata`.** Không phải. Biến `const` trong hàm nằm trên stack như biến thường. Hằng số nhỏ thì compiler ghi thẳng vào lệnh máy, không có ô nhớ nào. Chỉ hằng số toàn cục có giá trị biết trước mới nằm ở `.rodata`.
+
+## 3. Vùng dữ liệu tĩnh (.data, .bss)
+
+### Là gì
+
+Nơi chứa **biến toàn cục** và **biến `static`**, kể cả biến `static` khai báo trong hàm. Chúng sống suốt chương trình, đọc và ghi được. Vùng này tách làm hai:
+
+- `.data`: biến có giá trị đầu **khác 0**, như `int port = 8080;`.
+- `.bss`: biến bằng 0 hoặc không ghi giá trị đầu, như `int counter;`.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+int port = 8080;            // .data
+int counter;                // .bss, tự bằng 0
+int table[1000];            // .bss, 1000 số 0
+
+int next() {
+    static int id = 100;    // .data, dù viết trong hàm
+    return ++id;
+}
+
+int main() {
+    next();
+    std::cout << port << " " << counter << " " << table[999] << " " << next() << "\n";
+}
+```
+```output
+8080 0 0 102
+```
+
+`counter` và `table` không được gán gì mà vẫn bằng 0. Đó là điều được đảm bảo cho biến tĩnh, còn biến cục bộ thì **không**.
+
+### Bên dưới
+
+Vì sao phải tách thành hai? Để file chạy nhỏ. Giá trị trong `.data` phải lưu trong file. Còn `.bss` toàn số 0 thì chỉ cần ghi một con số: "cần chừng này byte".
 
 ```diagram elf-bss
 1. `.text`, `.rodata`, `.data` được ánh xạ từ file. `.bss` trong file chỉ là một con số.
 2. Khi nạp chương trình, kernel cấp các trang toàn số 0 cho `.bss`. Mảng 1 MB bằng 0 không làm file to thêm 1 MB.
 ```
 
-Khi bạn chạy chương trình:
+Object toàn cục có constructor thì được tạo **trước khi** `main` chạy, và hủy sau khi `main` kết thúc.
 
-1. Kernel tạo không gian địa chỉ ảo và ánh xạ các vùng của file vào đó. Dữ liệu chưa được đọc hết vào RAM ngay.
-2. CPU chạm vào một trang chưa có trong RAM thì sinh **page fault**. Kernel nạp trang đó rồi cho chạy tiếp.
-3. Code khởi động chạy constructor của biến toàn cục, rồi mới gọi `main`.
+### Khi nào dùng
 
-### Bên dưới: stack và heap khác nhau ở cấp CPU
+Hằng số dùng chung, bảng tra, hoặc object thật sự chỉ có một. Hạn chế biến toàn cục sửa được: chỗ nào cũng sửa được nên khó tìm ai đã sửa, và nhiều thread dùng chung thì phải khóa.
 
-**Stack:** cấp phát chỉ là trừ một thanh ghi. Hàm có 32 byte biến cục bộ thường bắt đầu bằng:
+### Lỗi hay gặp
+
+**Trông chờ biến cục bộ cũng tự bằng 0.** `int x;` trong hàm chứa rác. Đọc nó là UB.
+
+**Dựa vào thứ tự khởi tạo giữa các file `.cpp`.** Không ai hứa thứ tự đó. Xem bài [static, extern và linkage](#/vi/l/static-linkage).
+
+## 4. Heap
+
+### Là gì
+
+Vùng nhớ để **xin lúc đang chạy**. Bạn quyết định khi nào lấy (`new`, `malloc`) và khi nào trả (`delete`, `free`). Object ở đây không phụ thuộc hàm nào, nên có thể sống lâu hơn hàm tạo ra nó.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+#include <memory>
+#include <vector>
+
+std::unique_ptr<int> make() {
+    auto p = std::make_unique<int>(7);      // số 7 nằm trên heap
+    return p;                               // p đi, số 7 vẫn sống
+}
+
+int main() {
+    auto q = make();
+    std::vector<int> v(1'000'000);          // v (vài chục byte) trên stack, triệu số trên heap
+    std::cout << *q << " " << v.size() << " " << sizeof(v) << "\n";
+}                                           // cả hai tự trả bộ nhớ
+```
+```output
+7 1000000 24
+```
+
+Điều phải phân biệt được: **con trỏ** và **thứ nó trỏ tới** là hai ô nhớ khác nhau, ở hai vùng khác nhau. Với `int* p = new int(5);` trong một hàm, `p` nằm trên stack, số 5 nằm trên heap. Hàm kết thúc thì `p` mất, còn số 5 vẫn nằm đó mà không ai biết địa chỉ nữa: rò rỉ bộ nhớ.
+
+### Bên dưới
+
+`new` gọi một phần thư viện tên là **allocator**. Nó tìm một khối trống đủ lớn, ghi lại thông tin quản lý, và khi hết chỗ thì xin thêm từ hệ điều hành. Vì vậy cấp phát heap tốn vài chục tới vài trăm lần so với stack, và thời gian không cố định. Bài [Heap, malloc và new](#/vi/l/heap-new-malloc) đi vào chi tiết.
+
+Một điều gây ngạc nhiên: `malloc` 1 GB thành công mà RAM gần như không tăng. Hệ điều hành mới chỉ **hứa** các địa chỉ đó. RAM thật chỉ được cấp khi bạn chạm vào từng trang lần đầu.
+
+### Khi nào dùng
+
+- Kích thước chỉ biết lúc chạy.
+- Object phải sống lâu hơn hàm tạo ra nó.
+- Quá lớn cho stack.
+
+Trong cả ba trường hợp, hãy để `std::vector`, `std::string` hoặc `std::unique_ptr` giữ bộ nhớ, thay vì tự gọi `new` và `delete`.
+
+### Lỗi hay gặp
+
+**Quên trả, trả hai lần, hoặc dùng sau khi trả.** Ba lỗi kinh điển, xem bài [Lỗi bộ nhớ và cách dò](#/vi/l/memory-bugs).
+
+**`new int` tưởng là 0.** `new int` cho rác, `new int()` mới cho 0.
+
+## 5. Stack
+
+### Là gì
+
+Vùng nhớ cho **biến cục bộ** của các hàm đang chạy. Nó hoạt động như một chồng đĩa: gọi hàm thì đặt thêm một đĩa, hàm trả về thì nhấc đĩa đó ra. Bạn không cần tự dọn.
+
+Mỗi thread có stack riêng. Kích thước nhỏ và có giới hạn: thread chính trên Linux thường là 8 MB, trên Windows là 1 MB.
+
+### Cách dùng
+
+Chỉ cần khai báo biến trong hàm. Hàm kết thúc thì biến mất, vì vậy hãy **trả về giá trị**, đừng trả về địa chỉ:
+
+```cpp good run
+#include <iostream>
+
+int make() {
+    int x = 5;
+    return x;        // copy số 5 ra ngoài
+}
+
+int main() {
+    std::cout << make() << "\n";
+}
+```
+```output
+5
+```
+
+### Bên dưới
+
+Cấp phát trên stack chỉ là **trừ một thanh ghi**. CPU có thanh ghi `rsp` luôn trỏ tới đỉnh stack. Hàm cần 32 byte cho biến cục bộ thì bắt đầu bằng:
 
 ```asm
-sub  rsp, 32     ; cấp phát: dời con trỏ stack xuống 32 byte
+sub  rsp, 32     ; lấy chỗ: dời đỉnh stack xuống 32 byte
 ...
-add  rsp, 32     ; giải phóng: dời lên lại
+add  rsp, 32     ; trả chỗ: dời lên lại
 ret
 ```
 
-Đỉnh stack được dùng liên tục nên gần như luôn nằm trong L1 cache.
+Một lệnh để lấy, một lệnh để trả, không phải tìm kiếm gì. Thêm nữa, đỉnh stack được dùng liên tục nên hầu như luôn có sẵn trong cache của CPU. Đó là hai lý do stack nhanh hơn heap.
 
-**Heap:** `new` gọi allocator. Allocator tìm khối trống đủ lớn, ghi lại thông tin quản lý, có khi phải khóa để an toàn giữa các thread, và đôi lúc phải xin thêm trang từ kernel qua system call. Vì vậy cấp phát heap thường chậm hơn stack nhiều lần, và thời gian không cố định.
+### Khi nào dùng
 
-> [!note] Con số nên nhớ
-> Trên Linux, stack của thread chính thường giới hạn 8 MB (xem bằng `ulimit -s`). Trên Windows, mặc định là 1 MB. Heap thì chỉ bị giới hạn bởi bộ nhớ ảo và RAM.
+Mặc định. Nhỏ, sống ngắn, biết trước kích thước thì để trên stack.
 
-## 2. Cách dùng và lưu ý
+### Lỗi hay gặp
 
-### Xem địa chỉ thật
+**Trả về địa chỉ biến cục bộ.** Hàm kết thúc thì chỗ đó không còn là của bạn. Số 5 có thể vẫn còn, có thể đã bị hàm khác ghi đè, nên lỗi lúc có lúc không:
 
-Chạy đoạn này rồi so sánh các địa chỉ: `text`, `rodata`, `data`, `bss` nằm gần nhau; stack nằm rất xa.
+```cpp bad run asan expect=stack-use-after
+#include <iostream>
+
+int* make() {
+    int x = 5;
+    int* p = &x;
+    return p;        // x hết đời khi hàm kết thúc
+}
+
+int main() {
+    int* p = make();
+    std::cout << *p << "\n";   // đọc vùng nhớ không còn hợp lệ
+}
+```
+
+**Mảng quá lớn.** `int a[10'000'000];` trong hàm cần khoảng 40 MB, vượt giới hạn 8 MB nên chương trình crash ngay khi chạm tới. Bên dưới, cuối vùng stack có một trang bị cấm (guard page); chạm vào đó là segfault. Đổi thành `std::vector<int> a(10'000'000);`.
+
+## 6. Kết hợp và so sánh
+
+**Chỉ đúng vùng cho từng thứ.** Đọc đoạn code, đoán vùng của mỗi biến rồi chạy để xem địa chỉ. Các địa chỉ `text`, `rodata`, `data`, `bss` nằm gần nhau; `stack` nằm rất xa:
 
 ```cpp run varies
 #include <cstdio>
 
-int g_init = 42;        // .data
-int g_zero;             // .bss
-const int g_const = 7;  // .rodata
+int g_init = 42;               // .data
+int g_zero;                    // .bss
+const int g_const = 7;         // .rodata
 
 int main() {
     static int s = 1;          // .data, dù khai báo trong hàm
@@ -84,77 +313,38 @@ int main() {
 }
 ```
 
-### Chọn vùng nào?
+**Cả năm vùng trong một bảng:**
 
-- **Mặc định dùng stack.** Nhanh, tự giải phóng, không thể leak.
-- **Dùng heap** khi object phải sống lâu hơn hàm tạo ra nó, khi kích thước chỉ biết lúc chạy, hoặc khi quá lớn cho stack. Nên để `std::vector`, `std::string`, `std::unique_ptr` quản lý thay vì tự gọi `new`.
-- **Hạn chế biến toàn cục.** Mọi nơi đều sửa được nên khó tìm lỗi, và nhiều thread dùng chung thì phải đồng bộ.
-
-### Lỗi 1: trả về địa chỉ biến cục bộ
-
-```cpp bad run asan expect=stack-use-after
-#include <iostream>
-
-int* make() {
-    int x = 5;
-    int* p = &x;
-    return p;        // x hết đời khi hàm kết thúc
-}
-
-int main() {
-    int* p = make();
-    std::cout << *p << "\n";   // đọc vùng nhớ không còn hợp lệ
-}
-```
-
-Stack frame của `make` đã bị thu hồi. Ô nhớ cũ có thể còn số 5, có thể đã bị hàm khác ghi đè, nên lỗi lúc có lúc không. Cách sửa là trả về giá trị:
-
-```cpp good run
-#include <iostream>
-
-int make() {
-    int x = 5;
-    return x;        // copy giá trị ra ngoài
-}
-
-int main() {
-    std::cout << make() << "\n";
-}
-```
-```output
-5
-```
-
-### Lỗi 2: mảng quá lớn trên stack
-
-`int a[10'000'000];` trong hàm cần khoảng 40 MB, vượt giới hạn 8 MB nên chương trình thường crash ngay. Dùng `std::vector<int> a(10'000'000);`: phần quản lý vài chục byte nằm trên stack, dữ liệu nằm trên heap.
-
-### Lỗi 3: sửa chuỗi hằng
-
-`char* s = "hi";` không hợp lệ từ C++11. Nếu cố ép kiểu rồi ghi `s[0] = 'H'` thì đó là UB; trên Linux thường bị segfault vì `.rodata` chỉ đọc. Cần sửa thì dùng `char s[] = "hi";` hoặc `std::string`.
-
-## 3. So sánh
-
-| | Stack | Heap | Vùng tĩnh (`.data`, `.bss`) |
+| Vùng | Chứa gì | Sống bao lâu | Quyền |
 |---|---|---|---|
-| Ai giải phóng | Tự động khi ra khỏi scope | Bạn, hoặc smart pointer | Hệ điều hành khi chương trình kết thúc |
-| Tốc độ cấp phát | Một lệnh cộng trừ | Chậm hơn, không cố định | Không tốn lúc chạy |
-| Kích thước | Nhỏ, có giới hạn | Lớn | Cố định từ lúc link |
-| Giá trị khi không khởi tạo | Rác | `new int` là rác, `new int()` là 0 | 0 |
-| Giữa các thread | Mỗi thread một stack | Dùng chung | Dùng chung |
-| Lỗi hay gặp | Tràn stack, địa chỉ treo | Leak, double free, phân mảnh | Race, thứ tự khởi tạo |
+| `.text` | lệnh máy của các hàm | cả chương trình | đọc, chạy |
+| `.rodata` | chuỗi hằng, hằng số toàn cục | cả chương trình | đọc |
+| `.data` | biến tĩnh có giá trị đầu khác 0 | cả chương trình | đọc, ghi |
+| `.bss` | biến tĩnh bằng 0 | cả chương trình | đọc, ghi |
+| heap | thứ do `new`, `malloc` cấp | tới khi `delete`, `free` | đọc, ghi |
+| stack | biến cục bộ, địa chỉ trả về | tới khi ra khỏi hàm hoặc khối | đọc, ghi |
 
-Ba khai báo trông giống nhau nhưng khác vùng nhớ:
+**Ba vùng ghi được, so kỹ hơn:**
 
-| Khai báo trong hàm | Con trỏ hoặc mảng | Ký tự | Sửa được ký tự? |
+| | Stack | Heap | Vùng tĩnh |
 |---|---|---|---|
-| `const char* s = "hi";` | `s` trên stack | `.rodata` | Không |
-| `char s[] = "hi";` | mảng 3 byte trên stack | stack (bản copy) | Có |
-| `std::string s = "hi";` | object trên stack | trong object nếu chuỗi ngắn, trên heap nếu dài | Có |
+| Ai giải phóng | tự động | bạn, hoặc smart pointer | hệ điều hành, khi chương trình kết thúc |
+| Tốc độ cấp phát | một lệnh trừ | chậm hơn, không cố định | không tốn lúc chạy |
+| Kích thước | nhỏ, có giới hạn | lớn | cố định từ lúc link |
+| Không khởi tạo thì | rác | `new int` là rác | 0 |
+| Giữa các thread | mỗi thread một stack | dùng chung | dùng chung |
+| Lỗi hay gặp | tràn stack, địa chỉ treo | rò rỉ, double free, phân mảnh | race, thứ tự khởi tạo |
 
-**Quy tắc chọn:** sống ngắn và nhỏ thì để trên stack; sống lâu, lớn hoặc chưa biết kích thước thì dùng container hoặc smart pointer; chỉ dùng biến tĩnh khi thật sự cần một bản duy nhất.
+**Chuyện gì xảy ra khi bạn chạy `./app`?**
 
-## 4. Câu hỏi phỏng vấn
+1. Hệ điều hành tạo không gian địa chỉ mới và ánh xạ các vùng của file vào đó. Dữ liệu chưa được đọc hết vào RAM.
+2. CPU chạm vào một trang chưa có trong RAM thì sinh **page fault**, hệ điều hành nạp trang đó rồi cho chạy tiếp. Xem bài [Virtual memory](#/vi/l/virtual-memory).
+3. Code khởi động chạy constructor của các biến toàn cục.
+4. `main` bắt đầu, với frame đầu tiên trên stack.
+
+**Chọn vùng nào?** Nhỏ và sống ngắn thì để trên stack. Lớn, sống lâu hoặc chưa biết kích thước thì dùng container hoặc smart pointer, dữ liệu sẽ nằm trên heap. Biến tĩnh chỉ dùng khi thật sự cần một bản duy nhất.
+
+## 7. Câu hỏi phỏng vấn
 
 ### [ml-regions] [fresher] Chương trình C++ có những vùng nhớ nào? Mỗi vùng chứa gì?
 @short
@@ -349,7 +539,7 @@ Dưới stack có vùng bảo vệ (guard page) để tràn stack bị phát hi�
 - page fault ngoài vùng hợp lệ dẫn tới SIGSEGV
 - sửa bằng heap hoặc vector
 
-## 5. Trước khi vào phòng phỏng vấn
+## 8. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 
