@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 262">
+<g class="gray"><path class="arr" d="M118 44L118 214"/></g><g class="gray"><path class="arr dash" d="M158 40L158 214"/></g><g class="gray"><path class="arr dash" d="M342 40L342 214"/></g>
+<text x="158" y="32" class="d mid" data-en="main starts">main bắt đầu</text><text x="342" y="32" class="d mid" data-en="main ends">main hết</text>
+<text x="14" y="70" class="d" data-en="global">toàn cục</text><g class="data"><rect class="box hot" x="122" y="54" width="268" height="24"/></g>
+<g data-from="2"><text x="14" y="110" class="d" data-en="local">cục bộ</text><g class="stack"><rect class="box" x="178" y="94" width="44" height="24"/><text x="200" y="111" class="m mid">f()</text></g><g class="stack"><rect class="box" x="248" y="94" width="44" height="24"/><text x="270" y="111" class="m mid">f()</text></g></g>
+<g data-from="3"><text x="14" y="150" class="d" data-en="static">static</text><text x="14" y="166" class="d" data-en="in a function">trong hàm</text><g class="data"><rect class="box hot" x="178" y="138" width="212" height="24"/></g><g class="gray"><path class="arr dash" d="M178 94L178 162"/></g></g>
+<g data-from="4"><text x="14" y="202" class="d">heap</text><g class="heap"><rect class="box" x="200" y="186" width="110" height="24"/></g><text x="200" y="228" class="m mid">new</text><text x="310" y="228" class="m mid">delete</text></g>
+<g data-to="1"><text x="14" y="254" class="d" data-en="time runs from left to right">thời gian đi từ trái sang phải</text></g><g data-from="2" data-to="2"><text x="14" y="254" class="d" data-en="every call of f() makes a new variable">mỗi lần gọi f() là một biến mới</text></g><g data-from="3" data-to="3"><text x="14" y="254" class="d" data-en="created on the first call, kept to the end">tạo ở lần gọi đầu, giữ tới cuối</text></g><g data-from="4"><text x="14" y="254" class="d" data-en="you decide when it dies">bạn quyết định lúc nào hủy</text></g>
+</svg>

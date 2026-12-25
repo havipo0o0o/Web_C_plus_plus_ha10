@@ -1,29 +1,139 @@
 # static, extern and linkage
-@hook The keyword `static` has three different meanings depending on where you put it. Being able to say which meaning applies where already sets you apart from "static means shared".
+@hook The keyword `static` means three different things depending on where you put it. Being able to say "which meaning, and where" sets you apart from people who only remember "static means shared".
 
-## 1. Definition and how it works
+## Overview
 
-Every variable has two **independent** properties:
+`static` confuses people because it seems to have three unrelated meanings. The way out is to set `static` aside and ask two questions about **any variable**:
 
-- **Storage duration**: how long it lives. Automatic (until the block ends), static (the whole program), dynamic (until `delete`), thread (until the thread ends).
-- **Linkage**: where the name is visible. None (inside a block), internal (one `.cpp`), external (the whole program).
+1. **How long does it live?** From when its storage exists until the storage is taken back. This is called *storage duration*.
+2. **Who can see its name?** Only this block, the whole file, or the whole program. This is called *linkage*.
 
-| Where `static` appears | Meaning |
-|---|---|
-| Inside a function | lives for the whole program, initialized the first time execution reaches it |
-| Outside functions | internal linkage: only this file sees it |
-| On a class member | belongs to the class, not to any object |
+The two questions are **independent**. A variable can live for a very long time while almost nobody can see its name. Once you have the two questions, `static`, `extern` and `inline` are just switches that change the answers.
 
-```diagram linkage-files
-1. An ordinary global variable has **external linkage**.
-2. `extern` says "it exists in another file". `b.cpp` creates no new storage.
-3. A `static` global: each file has its own variable, even with the same name.
-4. An `inline` variable (C++17) in a header: every file shares one variable.
+```map
+Storage duration :: From when until when a variable lives.
+Linkage :: Which files can see this name.
+static inside a function :: A local name that lives until the program ends.
+static outside functions and the anonymous namespace :: Hides a name inside one file.
+extern and inline :: Several files share one variable.
+static inside a class :: Belongs to the class, not to any object.
 ```
 
-### Under the hood: local static variables
+## 1. Storage duration
 
-The variable lives in `.data` or `.bss`, not on the stack. If its initial value must be computed at run time, the compiler adds a flag (a guard). Each call reads the flag; the first one locks, initializes and sets it. Since C++11 this is **safe when several threads** arrive together.
+### What it is
+
+The **lifetime** of the storage that holds a variable. C++ has four kinds:
+
+| Kind | Lives from | Until | Example |
+|---|---|---|---|
+| automatic | entering the block `{` | leaving the block `}` | local variables, parameters |
+| static | the start of the program | the end of the program | global variables, `static` variables |
+| dynamic | `new` | `delete` | objects on the heap |
+| thread | the start of the thread | the end of the thread | `thread_local` variables |
+
+```diagram lifetime-bars
+1. The program runs from left to right. A **global variable** exists from before `main` starts until after `main` ends.
+2. A **local variable** lives only inside its block. Calling the function again creates a new one.
+3. A **static variable in a function** is initialized on the first call, then lives until the program ends.
+4. An **object on the heap** lives from `new` to `delete`, regardless of any block.
+```
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+struct Tracer {
+    const char* name;
+    explicit Tracer(const char* n) : name(n) { std::cout << "+" << name << " "; }
+    ~Tracer() { std::cout << "-" << name << " "; }
+};
+
+Tracer global("global");                // static: created before main
+
+void f() {
+    Tracer local("local");              // automatic: a new object per call
+    static Tracer kept("kept");         // static: created on the first call only
+}
+
+int main() {
+    std::cout << "main ";
+    f();
+    f();
+    std::cout << "end ";
+}
+```
+```output
++global main +local +kept -local +local -local end -kept -global
+```
+
+Read the output from left to right:
+
+- `+global` appears **before** the word `main`.
+- `local` is created and destroyed twice, once per call to `f`.
+- `kept` is created once, and is destroyed only after `main` ends.
+- Static objects are destroyed in the **reverse** order of creation: `kept` first, then `global`.
+
+### Under the hood
+
+Each kind has its own memory area: automatic on the stack or in registers, static in `.data` or `.bss`, dynamic on the heap. `.data` and `.bss` are reserved when the program is loaded, so a static variable needs no allocation work. See [Program memory layout](#/en/l/memory-layout).
+
+A static variable of a number type without an initial value is **0**. A local one contains **garbage**.
+
+### Common mistakes
+
+**Keeping the address of an automatic variable after its block ends.** The storage has been taken back and the pointer dangles. This is the classic "returning the address of a local variable".
+
+**Using a static object while the program is exiting.** `global` and `kept` are destroyed after `main`. If the destructor of one uses another that is already gone, that is UB.
+
+## 2. Linkage
+
+### What it is
+
+**How far a name reaches** when files are linked together. There are three levels:
+
+- **No linkage**: the name works only in its block. Local variables and parameters are like this.
+- **Internal linkage**: the whole `.cpp` file can use it, other files cannot see it.
+- **External linkage**: the whole program can use it. Two files that say the same name mean the same thing.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+int total = 5;                  // external: other files can use it
+static int secret = 7;          // internal: only this file sees it
+const int LIMIT = 10;           // a const outside a function is internal by default
+
+int main() {
+    int local = 1;              // no linkage: gone after this block
+    std::cout << total + secret + LIMIT + local << "\n";
+}
+```
+```output
+23
+```
+
+`total`, `secret` and `LIMIT` all **live** equally long: the whole program. They only differ in **who sees the name**. This is what it means that the two questions are independent.
+
+### Under the hood
+
+A name with external linkage goes into the object file's symbol table in a form that other files may connect to. A name with internal linkage is only a local note, and the linker never compares it with other files, so two files can both have a `secret` without a clash. A local variable has no symbol at all. See [Compiling and linking](#/en/l/build-link).
+
+### Common mistakes
+
+**Confusing linkage with access control.** `private` is a rule inside a class, checked by the compiler. Linkage is about the linker and separate files. The two are unrelated.
+
+**Two files that both have a global variable `total`.** Both are external, so the linker reports `multiple definition`. If each file needs its own variable, give it internal linkage. If they should share one, use `extern`.
+
+## 3. static inside a function
+
+### What it is
+
+A `static` variable declared inside a function has a **local name** but **lives until the program ends**. The next call finds the value left by the previous one.
+
+### How to use it
 
 ```cpp run asm
 #include <iostream>
@@ -34,8 +144,8 @@ int load() {
 }
 
 int nextId() {
-    static int id = load();     // runs only on the first call
-    return ++id;
+    static int id = load();     // this line runs on the first call only
+    return ++id;                // this line runs every time
 }
 
 int main() {
@@ -50,7 +160,142 @@ load
 102
 ```
 
-### Static members
+Note the order: `main` is printed before `load`. So the variable is **not** initialized when the program starts, but at the moment the function first reaches that line.
+
+### Under the hood
+
+The variable lives in `.data` or `.bss`, not on the stack. Next to it the compiler places a **guard flag**. Each time the function reaches the declaration:
+
+1. It reads the flag. If the variable is already initialized, it moves on, at the cost of about one comparison.
+2. If not, it takes a **lock**, initializes, sets the flag and unlocks.
+
+Thanks to the lock, since C++11 the initialization is **safe when several threads** call the function: one does the work and the others wait. If the initial value is a constant, as in `static int n = 0;`, no flag is needed and the value is already in `.data` or `.bss`.
+
+### When to use it
+
+- A result computed once and used forever, such as a lookup table.
+- An object the program needs only one of, created on demand. This is the shortest way to write a [Singleton](#/en/l/singleton-factory).
+
+### Common mistakes
+
+**Believing that using the variable is thread safe too.** Only the **initialization** is protected. The line `++id` above is a data race when two threads call it. You need `std::atomic<int>` or a mutex.
+
+**Returning a pointer to a static buffer.** The next call overwrites the previous result. Some old C functions such as `ctime` and `strtok` have exactly this problem:
+
+```cpp bad
+char* a = std::ctime(&t1);
+char* b = std::ctime(&t2);      // a and b point to the same buffer, so a changes too
+```
+
+**Functions that are hard to test.** When a function remembers state, its result depends on earlier calls. If you can, turn the state into a parameter or a class member.
+
+## 4. static outside functions and the anonymous namespace
+
+### What it is
+
+Putting `static` in front of a variable or function **outside every function** changes the answer to the second question: the name gets **internal linkage** and only this file sees it. It does not change the lifetime, because such a variable already lives for the whole program.
+
+An **anonymous namespace** (a namespace without a name) does the same job and is what modern C++ recommends.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+namespace {                             // everything inside is visible in this file only
+    int hits = 0;
+    struct Entry { int id; };           // static cannot do this for a class
+    void touch(Entry& e) { e.id += 10; ++hits; }
+}
+
+int main() {
+    Entry e{1};
+    touch(e);                           // use it normally, no prefix
+    std::cout << e.id << " " << hits << "\n";
+}
+```
+```output
+11 1
+```
+
+### Under the hood
+
+The compiler gives the unnamed namespace an internal name that is unique to each file, and opens it automatically in that file. Other files cannot guess the name, so they can neither call into it nor clash with it.
+
+There is a speed benefit too: knowing that nobody outside can call the function, the compiler may inline it at the call site and drop the original.
+
+### When to use it
+
+For every helper function, helper class and constant used in a single `.cpp` file. Treat it as the default: hide whatever you can.
+
+### Common mistakes
+
+**`static int counter;` in a header.** Every `.cpp` that includes the header gets **its own variable**. One file increments it, another never sees the change, and no error is reported. To share one variable, read the next part.
+
+**An anonymous namespace in a header.** The same mistake: one copy per file, a larger program, and an easy way to violate the ODR.
+
+## 5. extern and inline
+
+### What it is
+
+Two ways to let **several files share one variable**:
+
+- `extern int n;` is a **declaration**: "there is a variable `n` in another file". It creates no storage. Exactly one file must contain the definition `int n = 5;`.
+- `inline int n = 5;` (C++17) is a **definition** that may live in a header. Many files have it and the linker keeps one.
+
+```diagram linkage-files
+1. An ordinary global variable has **external linkage**.
+2. `extern` says "it exists in another file". `b.cpp` creates no new storage.
+3. A `static` global: each file has its own variable, even with the same name.
+4. An `inline` variable (C++17) in a header: every file shares one variable.
+```
+
+### How to use it
+
+```cpp
+// The older way: declaration and definition apart
+// config.h
+extern int verbosity;               // only a promise
+// config.cpp
+int verbosity = 1;                  // the real storage lives here
+
+// Since C++17: everything in the header
+// config.h
+inline int verbosity = 1;
+inline constexpr int MAX_USERS = 100;   // shared constants are written this way too
+```
+
+`extern` also appears in `extern "C"`, but that is a different matter: it turns off name mangling.
+
+### Under the hood
+
+With `extern`, the compiler writes "need `verbosity`" into the object file and the linker connects it to the file with the definition. With `inline`, each object file has a copy marked weak and the linker keeps exactly one. The end result is the same: one piece of storage.
+
+### When to use it
+
+- Shared constants: `inline constexpr` in a header.
+- Shared variables that can change: avoid them. When anybody can modify it, you cannot tell who did, testing is hard, and several threads touching it is a data race. Pass it as a parameter or wrap it in a class.
+
+### Common mistakes
+
+**Writing `extern int n = 5;` in a header.** With an initial value it becomes a definition, and `multiple definition` is back.
+
+**Relying on the initialization order between files.** Within **one** file, globals are initialized top to bottom. Between **files**, no order is promised. If `b.cpp` uses the `logger` of `a.cpp` while initializing, one day `logger` will not exist yet. The bug is famous enough to have a name: the *static initialization order fiasco*. The cure is to turn the global into a static variable in a function (part 3), because it is created exactly when somebody asks for it:
+
+```cpp
+Logger& logger() {
+    static Logger instance;         // created on the first call, never too late
+    return instance;
+}
+```
+
+## 6. static inside a class
+
+### What it is
+
+A `static` member belongs to the **class**, not to any object. With a thousand objects there is still only one variable. A `static` member function can be called without an object, so it has **no `this`**.
+
+### How to use it
 
 ```cpp run
 #include <iostream>
@@ -58,18 +303,18 @@ load
 class Session {
 public:
     Session() { ++alive; }
-    Session(const Session&) { ++alive; }      // copies count too
+    Session(const Session&) { ++alive; }        // a copy counts too
     ~Session() { --alive; }
-    static int count() { return alive; }      // there is no this
+    static int count() { return alive; }        // call Session::count(), there is no this
 private:
-    inline static int alive = 0;              // C++17: defined right here
+    inline static int alive = 0;                // C++17: defined right here
 };
 
 int main() {
     Session a;
     {
         Session b = a;
-        std::cout << Session::count() << " ";
+        std::cout << Session::count() << " ";   // a and b
     }
     std::cout << Session::count() << " " << sizeof(Session) << "\n";
 }
@@ -78,55 +323,105 @@ int main() {
 2 1 1
 ```
 
-`sizeof` is 1: the variable `alive` is not inside the object.
+`sizeof(Session)` is 1, the size of an empty class. The variable `alive` is not inside the object.
 
-## 2. Usage and pitfalls
+Before C++17 you had to write it in two places: `static int alive;` in the class (declaration) and `int Session::alive = 0;` in exactly one `.cpp` file (definition).
 
-- Functions and variables used in only one `.cpp` go in an **anonymous namespace**. It also works for classes, which `static` does not.
-- Avoid mutable globals: hard to test, hard to know who changes them, and prone to races.
-- To share a global across files: `inline` in a header (C++17), or `extern` in the header plus a definition in one `.cpp`.
+### Under the hood
 
-### Mistake 1: initialization order between files
-
-Globals within **one** file are initialized in the order written. Between **different** files the order is not specified. If `b.cpp` uses `logger` from `a.cpp` during its own initialization, `logger` may not exist yet. This is known as the *static initialization order fiasco*. The fix is to return a local static:
-
-`Logger& logger() { static Logger instance; return instance; }`
-
-### Mistake 2: `static` in a header
-
-`static int counter;` in a header creates one copy for **each** `.cpp`. One file increments it and another never sees that. Use `inline int counter;`.
-
-### Mistake 3: functions that keep state in a static
-
-Functions that return a pointer to a static buffer, such as `strtok` and `ctime`: the next call overwrites the previous result, and calls from several threads are a data race. **Initialization** is safe; **modifying** it later is not.
-
-### Mistake 4: using static objects while the program exits
-
-Static objects are destroyed after `main` ends, in reverse order of creation. If one destructor uses another object that is already destroyed, that is UB.
-
-## 3. Comparison
-
-| | Local variable | Local static | Global variable |
-|---|---|---|---|
-| Lives in | the stack or a register | `.data` / `.bss` | `.data` / `.bss` |
-| Lifetime | until the block ends | until the program ends | the whole program |
-| Initialized | every time | the first time execution reaches it | before `main` |
-| Default value (numbers) | garbage | 0 | 0 |
-| Name visible in | the block | the block | depends on linkage |
-
-| | `static` global | Anonymous namespace | `extern` | `inline` variable |
-|---|---|---|---|---|
-| Linkage | internal | internal | external | external |
-| Works for classes | no | yes | no | no |
-| Copies in the program | one per file | one per file | one, in the defining file | one |
+A static data member is really a global variable whose name lives inside the class: the same `.data` or `.bss`, the same lifetime. A static member function is an ordinary function that happens to have access to the `private` part.
 
 | | Static member function | Free function | Member function |
 |---|---|---|---|
 | Has `this` | no | no | yes |
-| Access to private | yes | no | yes |
-| `virtual`, `const` | no | no | allowed |
+| Can access `private` | yes | no | yes |
+| Can be `virtual` or `const` | no | no | yes |
 
-## 4. Interview questions
+### When to use it
+
+- Constants that belong to the class: `static constexpr int MAX = 10;`.
+- Functions with a clear name that create objects: `Color::fromHex("#fff")`.
+- Callbacks handed to a C library, because they have the type of an ordinary function.
+
+### Common mistakes
+
+**`undefined reference to 'Session::alive'`.** It is declared in the class but the definition in the `.cpp` is missing. Adding `inline` fixes it.
+
+**Using an ordinary member in a static function.** Without `this` there is no way to tell which object's `x` you mean, so it does not compile. Pass the object as a parameter.
+
+## 7. Putting it together
+
+The three meanings of `static` are now just a small table:
+
+| `static` placed | What it changes | Result |
+|---|---|---|
+| inside a function | the **lifetime** | lives for the whole program, the name stays local |
+| outside functions | the **linkage** | only this file sees it, the lifetime is unchanged |
+| inside a class | the **owner** | belongs to the class, no `this` |
+
+**The two questions in one table:**
+
+| Variable | Lives | Who sees the name | Default value (number types) |
+|---|---|---|---|
+| local | until the block ends | the block | garbage |
+| `static` in a function | the whole program | the function | 0 |
+| global | the whole program | every file | 0 |
+| `static` global, anonymous namespace | the whole program | one file | 0 |
+
+**One copy per file or one for the whole program?**
+
+| | `static`, anonymous namespace | `extern` | `inline` |
+|---|---|---|---|
+| Linkage | internal | external | external |
+| Number of copies | one per file | one, in the defining file | one |
+| In a header | not a good idea | fine, it is only a declaration | fine |
+
+**All together in one file.** A small logger that uses almost everything from this lesson:
+
+```cpp run
+#include <iostream>
+#include <string>
+
+inline constexpr int LEVEL = 1;                     // a constant shared between files
+
+namespace {                                         // private to this file
+    std::string prefix(int n) { return "[" + std::to_string(n) + "] "; }
+}
+
+class Logger {
+public:
+    static Logger& get() {                          // static member: no object needed
+        static Logger instance;                     // static local: created once, on demand
+        return instance;
+    }
+    void log(int level, const std::string& s) {
+        if (level >= LEVEL) std::cout << prefix(++lines) << s << "\n";
+    }
+private:
+    Logger() = default;
+    int lines = 0;                                  // ordinary member: one per object
+};
+
+int main() {
+    Logger::get().log(1, "start");
+    Logger::get().log(0, "detail");                 // too low, skipped
+    Logger::get().log(2, "stop");
+}
+```
+```output
+[1] start
+[2] stop
+```
+
+**How to choose?**
+
+1. If a local variable is enough, use a local variable.
+2. Only one file needs it: anonymous namespace.
+3. A constant for many files: `inline constexpr` in a header.
+4. A single object for the whole program: a static variable in a function.
+5. A global variable that can change: the last resort, after you have tried passing a parameter.
+
+## 8. Interview questions
 
 ### [sl-meanings] [fresher] What does the keyword static mean?
 @short
@@ -232,7 +527,7 @@ Real consequences: two "singletons", two counters, or `dynamic_cast` and `catch`
 - visibility, RTLD_LOCAL
 - define it in one .cpp
 
-## 5. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 

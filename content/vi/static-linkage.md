@@ -1,29 +1,139 @@
 # static, extern và linkage
 @hook Từ khóa `static` có ba nghĩa khác nhau tùy chỗ đặt. Trả lời được "nghĩa nào, ở đâu" là đủ khác biệt với người chỉ nhớ "static là biến dùng chung".
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-Mỗi biến có hai tính chất **độc lập** với nhau:
+`static` làm nhiều người rối vì nó có vẻ mang ba nghĩa chẳng liên quan gì nhau. Cách gỡ rối là để `static` sang một bên và hỏi hai câu về **bất kỳ biến nào**:
 
-- **Storage duration**: sống bao lâu. Automatic (hết khối), static (cả chương trình), dynamic (tới khi `delete`), thread (hết thread).
-- **Linkage**: tên được nhìn thấy từ đâu. Không có (trong khối), internal (trong một `.cpp`), external (cả chương trình).
+1. **Nó sống bao lâu?** Từ lúc nào có ô nhớ tới lúc nào ô nhớ bị thu lại. Tên gọi: *storage duration*.
+2. **Ai nhìn thấy tên của nó?** Chỉ trong khối này, trong cả file, hay cả chương trình. Tên gọi: *linkage*.
 
-| `static` đặt ở | Ý nghĩa |
-|---|---|
-| Trong hàm | sống cả chương trình, khởi tạo ở lần chạy qua đầu tiên |
-| Ngoài hàm | internal linkage: chỉ file này thấy |
-| Thành viên của class | thuộc về class, không thuộc object nào |
+Hai câu này **độc lập** với nhau. Một biến có thể sống rất lâu mà gần như không ai thấy tên. Khi đã nắm hai câu hỏi, `static`, `extern` và `inline` chỉ là các công tắc đổi câu trả lời.
 
-```diagram linkage-files
-1. Biến toàn cục thường có **external linkage**.
-2. `extern` nói "có ở file khác". File `b.cpp` không tạo ô nhớ mới.
-3. Biến toàn cục `static`: mỗi file một biến riêng, dù trùng tên.
-4. Biến `inline` (C++17) đặt trong header: mọi file dùng chung một biến.
+```map
+Storage duration :: Biến sống từ lúc nào tới lúc nào.
+Linkage :: Những file nào nhìn thấy tên này.
+static trong hàm :: Tên thì cục bộ, nhưng sống tới hết chương trình.
+static ngoài hàm và anonymous namespace :: Giấu tên bên trong một file.
+extern và inline :: Nhiều file dùng chung một biến.
+static trong class :: Thuộc về class, không thuộc object nào.
 ```
 
-### Bên dưới: biến static cục bộ
+## 1. Storage duration
 
-Biến nằm ở `.data` hoặc `.bss`, không nằm trên stack. Nếu giá trị đầu phải tính lúc chạy, compiler thêm một cờ (guard). Mỗi lần đi qua, hàm đọc cờ; lần đầu thì khóa, khởi tạo, rồi bật cờ. Từ C++11 việc này **an toàn khi nhiều thread** cùng vào.
+### Là gì
+
+**Thời gian sống** của ô nhớ chứa biến. C++ có bốn loại:
+
+| Loại | Sống từ | Tới | Ví dụ |
+|---|---|---|---|
+| automatic (tự động) | lúc vào khối `{` | lúc ra khỏi khối `}` | biến cục bộ, tham số |
+| static (tĩnh) | lúc chương trình bắt đầu | lúc chương trình kết thúc | biến toàn cục, biến `static` |
+| dynamic (động) | lúc `new` | lúc `delete` | object trên heap |
+| thread | lúc thread bắt đầu | lúc thread kết thúc | biến `thread_local` |
+
+```diagram lifetime-bars
+1. Chương trình chạy từ trái sang phải. **Biến toàn cục** có từ trước khi `main` bắt đầu tới sau khi `main` kết thúc.
+2. **Biến cục bộ** chỉ sống trong khối chứa nó. Gọi hàm lần nữa là một biến mới.
+3. **Biến static trong hàm** được khởi tạo ở lần gọi đầu, rồi sống tới hết chương trình.
+4. **Object trên heap** sống từ `new` tới `delete`, không theo khối nào cả.
+```
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+struct Tracer {
+    const char* name;
+    explicit Tracer(const char* n) : name(n) { std::cout << "+" << name << " "; }
+    ~Tracer() { std::cout << "-" << name << " "; }
+};
+
+Tracer global("global");                // static: tạo trước main
+
+void f() {
+    Tracer local("local");              // automatic: mỗi lần gọi một object mới
+    static Tracer kept("kept");         // static: chỉ tạo ở lần gọi đầu
+}
+
+int main() {
+    std::cout << "main ";
+    f();
+    f();
+    std::cout << "end ";
+}
+```
+```output
++global main +local +kept -local +local -local end -kept -global
+```
+
+Đọc kết quả từ trái sang phải:
+
+- `+global` xuất hiện **trước** chữ `main`.
+- `local` được tạo và hủy hai lần, mỗi lần gọi `f` một lần.
+- `kept` chỉ được tạo một lần, và mãi tới khi `main` kết thúc mới bị hủy.
+- Object static bị hủy **ngược** thứ tự tạo: `kept` trước, `global` sau.
+
+### Bên dưới
+
+Loại nào nằm ở vùng nhớ đó: automatic trên stack hoặc trong thanh ghi, static ở `.data` hoặc `.bss`, dynamic trên heap. Vùng `.data` và `.bss` được dành sẵn ngay khi nạp chương trình, nên biến static không tốn công cấp phát. Xem bài [Memory layout](#/vi/l/memory-layout).
+
+Biến static kiểu số nếu không ghi giá trị thì bằng **0**. Biến cục bộ thì chứa **rác**.
+
+### Lỗi hay gặp
+
+**Giữ địa chỉ của biến automatic sau khi khối kết thúc.** Ô nhớ đã bị thu lại, con trỏ thành con trỏ treo. Đây là lỗi kinh điển "trả về địa chỉ biến cục bộ".
+
+**Dùng object static khi chương trình đang thoát.** `global` và `kept` bị hủy sau `main`. Nếu destructor của object này dùng object kia mà object kia đã bị hủy trước, đó là UB.
+
+## 2. Linkage
+
+### Là gì
+
+**Phạm vi mà cái tên có hiệu lực** khi các file được link lại với nhau. Có ba mức:
+
+- **Không có linkage**: tên chỉ dùng trong khối chứa nó. Biến cục bộ và tham số thuộc loại này.
+- **Internal linkage**: cả file `.cpp` dùng được, file khác không thấy.
+- **External linkage**: cả chương trình dùng được. Hai file nói cùng một tên là nói về cùng một thứ.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+int total = 5;                  // external: file khác có thể dùng
+static int secret = 7;          // internal: chỉ file này thấy
+const int LIMIT = 10;           // const ở ngoài hàm thì mặc định là internal
+
+int main() {
+    int local = 1;              // không có linkage: ra khỏi khối là hết
+    std::cout << total + secret + LIMIT + local << "\n";
+}
+```
+```output
+23
+```
+
+Cả `total`, `secret` và `LIMIT` đều **sống** như nhau, tức là cả chương trình. Chúng chỉ khác nhau ở chỗ **ai thấy tên**. Đây chính là điểm hai câu hỏi độc lập với nhau.
+
+### Bên dưới
+
+Tên có external linkage được ghi vào bảng symbol của object file, loại mà linker cho file khác nối tới. Tên có internal linkage thì chỉ ghi chú nội bộ, linker không đem ra so với file khác, nên hai file cùng có `secret` vẫn không đụng nhau. Biến cục bộ thì hoàn toàn không có symbol. Xem bài [Quá trình biên dịch và link](#/vi/l/build-link).
+
+### Lỗi hay gặp
+
+**Nhầm linkage với quyền truy cập.** `private` là luật trong class, do compiler kiểm tra. Linkage là chuyện của linker giữa các file. Hai thứ không liên quan.
+
+**Hai file cùng có biến toàn cục `total`.** Cả hai đều external nên linker báo `multiple definition`. Nếu mỗi file cần biến riêng, cho nó internal linkage. Nếu muốn chung một biến, dùng `extern`.
+
+## 3. static trong hàm
+
+### Là gì
+
+Biến khai báo `static` bên trong hàm có **tên cục bộ** nhưng **sống tới hết chương trình**. Lần gọi sau thấy lại giá trị của lần gọi trước.
+
+### Cách dùng
 
 ```cpp run asm
 #include <iostream>
@@ -34,8 +144,8 @@ int load() {
 }
 
 int nextId() {
-    static int id = load();     // chỉ chạy ở lần gọi đầu
-    return ++id;
+    static int id = load();     // dòng này chỉ chạy ở lần gọi đầu
+    return ++id;                // dòng này chạy mọi lần
 }
 
 int main() {
@@ -50,7 +160,142 @@ load
 102
 ```
 
-### Static member
+Để ý thứ tự: `main` in trước `load`. Nghĩa là biến **không** được khởi tạo lúc chương trình bắt đầu, mà đúng lúc hàm chạy tới dòng đó lần đầu.
+
+### Bên dưới
+
+Biến nằm ở `.data` hoặc `.bss`, không nằm trên stack. Bên cạnh nó, compiler đặt thêm một **cờ** (guard). Mỗi lần chạy tới dòng khai báo:
+
+1. Đọc cờ. Đã khởi tạo rồi thì đi tiếp, tốn chừng một lệnh so sánh.
+2. Chưa thì **khóa** lại, khởi tạo, bật cờ, mở khóa.
+
+Nhờ bước khóa, từ C++11 việc khởi tạo **an toàn khi nhiều thread** cùng gọi hàm: một thread làm, các thread khác chờ. Nếu giá trị đầu là hằng số, như `static int n = 0;`, thì không cần cờ, giá trị có sẵn trong `.data` hoặc `.bss`.
+
+### Khi nào dùng
+
+- Kết quả tính một lần rồi dùng mãi, như một bảng tra.
+- Object chỉ cần một bản trong chương trình, tạo khi cần. Đây là cách viết [Singleton](#/vi/l/singleton-factory) gọn nhất.
+
+### Lỗi hay gặp
+
+**Tưởng dùng biến cũng an toàn đa luồng.** Chỉ việc **khởi tạo** được bảo vệ. Dòng `++id` ở trên, khi hai thread cùng gọi, là data race. Cần `std::atomic<int>` hoặc mutex.
+
+**Trả về con trỏ tới buffer static.** Lần gọi sau ghi đè kết quả lần trước. Vài hàm cũ của C như `ctime`, `strtok` mắc đúng lỗi này:
+
+```cpp bad
+char* a = std::ctime(&t1);
+char* b = std::ctime(&t2);      // a và b trỏ cùng một buffer, nên a cũng đổi
+```
+
+**Hàm khó test.** Hàm nhớ trạng thái thì kết quả phụ thuộc vào những lần gọi trước đó. Nếu được, đưa trạng thái ra làm tham số hoặc thành viên của một class.
+
+## 4. static ngoài hàm và anonymous namespace
+
+### Là gì
+
+Đặt `static` trước biến hoặc hàm **ở ngoài mọi hàm** thì nó đổi câu trả lời thứ hai: tên có **internal linkage**, chỉ file này thấy. Nó không đổi thời gian sống, vì biến ngoài hàm vốn đã sống cả chương trình.
+
+**Anonymous namespace** (namespace không tên) làm cùng việc, và là cách C++ hiện đại khuyên dùng.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+namespace {                             // mọi thứ bên trong chỉ file này thấy
+    int hits = 0;
+    struct Entry { int id; };           // static không làm được với class
+    void touch(Entry& e) { e.id += 10; ++hits; }
+}
+
+int main() {
+    Entry e{1};
+    touch(e);                           // dùng như bình thường, không cần tiền tố
+    std::cout << e.id << " " << hits << "\n";
+}
+```
+```output
+11 1
+```
+
+### Bên dưới
+
+Compiler đặt cho namespace không tên một cái tên nội bộ riêng của từng file, rồi tự động mở nó ra trong file đó. File khác không đoán được tên nên không gọi được, và không thể trùng.
+
+Có thêm một cái lợi về tốc độ: biết chắc không ai bên ngoài gọi, compiler được phép inline hẳn hàm vào chỗ gọi rồi bỏ hàm gốc.
+
+### Khi nào dùng
+
+Mọi hàm phụ, class phụ, hằng số chỉ dùng trong một file `.cpp`. Hãy coi đây là mặc định: giấu được thì giấu.
+
+### Lỗi hay gặp
+
+**`static int counter;` trong header.** Mỗi file `.cpp` chèn header sẽ có **một biến riêng**. File này tăng, file kia không thấy, không có thông báo lỗi nào. Muốn chung một biến, đọc phần sau.
+
+**Anonymous namespace trong header.** Cùng một lỗi như trên: mỗi file một bản, chương trình phình ra và dễ vi phạm ODR.
+
+## 5. extern và inline
+
+### Là gì
+
+Hai cách để **nhiều file dùng chung một biến**:
+
+- `extern int n;` là **khai báo**: "có biến `n` ở một file khác". Nó không tạo ô nhớ. Đúng một file phải viết định nghĩa `int n = 5;`.
+- `inline int n = 5;` (C++17) là **định nghĩa** đặt được trong header. Nhiều file cùng có, linker giữ một.
+
+```diagram linkage-files
+1. Biến toàn cục thường có **external linkage**.
+2. `extern` nói "có ở file khác". File `b.cpp` không tạo ô nhớ mới.
+3. Biến toàn cục `static`: mỗi file một biến riêng, dù trùng tên.
+4. Biến `inline` (C++17) đặt trong header: mọi file dùng chung một biến.
+```
+
+### Cách dùng
+
+```cpp
+// Cách cũ: tách khai báo và định nghĩa
+// config.h
+extern int verbosity;               // chỉ là lời hứa
+// config.cpp
+int verbosity = 1;                  // ô nhớ thật nằm ở đây
+
+// Cách mới từ C++17: tất cả trong header
+// config.h
+inline int verbosity = 1;
+inline constexpr int MAX_USERS = 100;   // hằng số dùng chung cũng viết như vậy
+```
+
+`extern` cũng nằm trong `extern "C"`, nhưng đó là chuyện khác: tắt việc mã hóa tên hàm.
+
+### Bên dưới
+
+Với `extern`, compiler ghi vào object file "thiếu `verbosity`", linker nối tới file có định nghĩa. Với `inline`, mỗi object file có một bản đánh dấu weak, linker giữ đúng một. Kết quả cuối cùng như nhau: một ô nhớ.
+
+### Khi nào dùng
+
+- Hằng số dùng chung: `inline constexpr` trong header.
+- Biến sửa được dùng chung: hãy tránh. Ai cũng sửa được thì khó biết ai đã sửa, khó test, và nhiều thread đụng vào là data race. Truyền nó qua tham số, hoặc gói trong một class.
+
+### Lỗi hay gặp
+
+**Viết `extern int n = 5;` trong header.** Có giá trị khởi tạo thì nó thành định nghĩa, và `multiple definition` quay lại.
+
+**Dựa vào thứ tự khởi tạo giữa các file.** Trong **một** file, biến toàn cục được khởi tạo từ trên xuống. Giữa **các** file thì không ai hứa thứ tự nào. Nếu `b.cpp` khi khởi tạo lại dùng `logger` của `a.cpp`, có ngày `logger` chưa tồn tại. Lỗi này nổi tiếng tới mức có tên riêng: *static initialization order fiasco*. Cách chữa là đổi biến toàn cục thành biến static trong hàm (phần 3), vì nó được tạo đúng lúc có người gọi:
+
+```cpp
+Logger& logger() {
+    static Logger instance;         // tạo ở lần gọi đầu, không bao giờ quá muộn
+    return instance;
+}
+```
+
+## 6. static trong class
+
+### Là gì
+
+Thành viên `static` thuộc về **class**, không thuộc object nào. Cả nghìn object thì vẫn chỉ có một biến. Hàm thành viên `static` gọi được mà không cần object, nên nó **không có `this`**.
+
+### Cách dùng
 
 ```cpp run
 #include <iostream>
@@ -58,18 +303,18 @@ load
 class Session {
 public:
     Session() { ++alive; }
-    Session(const Session&) { ++alive; }      // bản copy cũng phải đếm
+    Session(const Session&) { ++alive; }        // bản copy cũng phải đếm
     ~Session() { --alive; }
-    static int count() { return alive; }      // không có this
+    static int count() { return alive; }        // gọi bằng Session::count(), không có this
 private:
-    inline static int alive = 0;              // C++17: định nghĩa ngay tại đây
+    inline static int alive = 0;                // C++17: định nghĩa ngay tại đây
 };
 
 int main() {
     Session a;
     {
         Session b = a;
-        std::cout << Session::count() << " ";
+        std::cout << Session::count() << " ";   // a và b
     }
     std::cout << Session::count() << " " << sizeof(Session) << "\n";
 }
@@ -78,55 +323,105 @@ int main() {
 2 1 1
 ```
 
-`sizeof` bằng 1: biến `alive` không nằm trong object.
+`sizeof(Session)` bằng 1, kích thước của một class rỗng. Biến `alive` không nằm trong object.
 
-## 2. Cách dùng và lưu ý
+Trước C++17 phải viết hai chỗ: `static int alive;` trong class (khai báo) và `int Session::alive = 0;` trong đúng một file `.cpp` (định nghĩa).
 
-- Hàm và biến chỉ dùng trong một `.cpp`: đặt trong **anonymous namespace**. Nó làm được cả với class, còn `static` thì không.
-- Tránh biến toàn cục sửa được: khó test, khó biết ai sửa, và dễ race.
-- Biến toàn cục dùng chung nhiều file: `inline` trong header (C++17), hoặc `extern` trong header và định nghĩa ở một `.cpp`.
+### Bên dưới
 
-### Lỗi 1: thứ tự khởi tạo giữa các file
+Biến static của class thật ra là một biến toàn cục có tên nằm trong class: cùng ở `.data` hoặc `.bss`, cùng thời gian sống. Hàm static thì là một hàm thường, chỉ khác là được quyền đụng tới phần `private`.
 
-Biến toàn cục trong **một** file khởi tạo theo thứ tự viết. Giữa **các** file thì không xác định. Nếu `b.cpp` dùng `logger` của `a.cpp` khi khởi tạo, có thể nó chưa tồn tại. Tên gọi của lỗi này là *static initialization order fiasco*. Cách sửa: trả về biến static cục bộ.
-
-`Logger& logger() { static Logger instance; return instance; }`
-
-### Lỗi 2: `static` trong header
-
-`static int counter;` trong header tạo một bản cho **mỗi** `.cpp`. File này tăng, file kia không thấy. Dùng `inline int counter;`.
-
-### Lỗi 3: hàm giữ trạng thái trong static
-
-Hàm trả về con trỏ tới buffer static, như `strtok`, `ctime`: lần gọi sau ghi đè kết quả lần trước, và nhiều thread gọi cùng lúc là data race. Việc **khởi tạo** an toàn, còn việc **sửa** sau đó thì không.
-
-### Lỗi 4: dùng object static khi chương trình đang thoát
-
-Object static bị hủy sau khi `main` kết thúc, ngược thứ tự tạo. Destructor của object này dùng object kia đã bị hủy là UB.
-
-## 3. So sánh
-
-| | Biến cục bộ | Static cục bộ | Biến toàn cục |
-|---|---|---|---|
-| Nằm ở | stack hoặc thanh ghi | `.data` / `.bss` | `.data` / `.bss` |
-| Sống | hết khối | tới hết chương trình | cả chương trình |
-| Khởi tạo | mỗi lần vào | lần đầu chạy qua | trước `main` |
-| Giá trị mặc định (kiểu số) | rác | 0 | 0 |
-| Ai thấy tên | trong khối | trong khối | theo linkage |
-
-| | `static` toàn cục | Anonymous namespace | `extern` | `inline` biến |
-|---|---|---|---|---|
-| Linkage | internal | internal | external | external |
-| Áp cho class | không | được | không | không |
-| Số bản trong chương trình | mỗi file một | mỗi file một | một, ở file định nghĩa | một |
-
-| | Static member function | Hàm tự do | Member function |
+| | Hàm static của class | Hàm tự do | Hàm thành viên |
 |---|---|---|---|
 | Có `this` | không | không | có |
-| Truy cập private | có | không | có |
-| `virtual`, `const` | không | không | được |
+| Truy cập `private` | có | không | có |
+| Được `virtual`, `const` ở cuối | không | không | được |
 
-## 4. Câu hỏi phỏng vấn
+### Khi nào dùng
+
+- Hằng số của riêng class: `static constexpr int MAX = 10;`.
+- Hàm tạo object có tên rõ nghĩa: `Color::fromHex("#fff")`.
+- Hàm callback đưa cho thư viện C, vì nó có kiểu như hàm thường.
+
+### Lỗi hay gặp
+
+**`undefined reference to 'Session::alive'`.** Đã khai báo trong class nhưng quên dòng định nghĩa trong `.cpp`. Thêm `inline` là xong.
+
+**Dùng thành viên thường trong hàm static.** Không có `this` thì không biết `x` của object nào, nên không biên dịch được. Truyền object vào làm tham số.
+
+## 7. Kết hợp và so sánh
+
+Bây giờ ba nghĩa của `static` chỉ còn là một bảng nhỏ:
+
+| `static` đặt ở | Nó đổi điều gì | Kết quả |
+|---|---|---|
+| trong hàm | **thời gian sống** | sống cả chương trình, tên vẫn cục bộ |
+| ngoài hàm | **linkage** | chỉ file này thấy, thời gian sống như cũ |
+| trong class | **chủ sở hữu** | thuộc về class, không có `this` |
+
+**Hai câu hỏi, đặt vào một bảng:**
+
+| Biến | Sống bao lâu | Ai thấy tên | Giá trị mặc định (kiểu số) |
+|---|---|---|---|
+| cục bộ | hết khối | trong khối | rác |
+| `static` trong hàm | cả chương trình | trong hàm | 0 |
+| toàn cục | cả chương trình | mọi file | 0 |
+| `static` toàn cục, anonymous namespace | cả chương trình | một file | 0 |
+
+**Mỗi file một bản hay cả chương trình một bản?**
+
+| | `static`, anonymous namespace | `extern` | `inline` |
+|---|---|---|---|
+| Linkage | internal | external | external |
+| Số bản | mỗi file một | một, ở file định nghĩa | một |
+| Để trong header | không nên | được, vì chỉ là khai báo | được |
+
+**Dùng chung trong một file.** Một bộ ghi log nhỏ dùng tới gần hết những thứ vừa học:
+
+```cpp run
+#include <iostream>
+#include <string>
+
+inline constexpr int LEVEL = 1;                     // hằng số dùng chung giữa các file
+
+namespace {                                         // chuyện riêng của file này
+    std::string prefix(int n) { return "[" + std::to_string(n) + "] "; }
+}
+
+class Logger {
+public:
+    static Logger& get() {                          // hàm static của class: gọi không cần object
+        static Logger instance;                     // static trong hàm: tạo khi cần, một lần
+        return instance;
+    }
+    void log(int level, const std::string& s) {
+        if (level >= LEVEL) std::cout << prefix(++lines) << s << "\n";
+    }
+private:
+    Logger() = default;
+    int lines = 0;                                  // thành viên thường: mỗi object một bản
+};
+
+int main() {
+    Logger::get().log(1, "start");
+    Logger::get().log(0, "detail");                 // mức thấp, bị bỏ qua
+    Logger::get().log(2, "stop");
+}
+```
+```output
+[1] start
+[2] stop
+```
+
+**Chọn thế nào?**
+
+1. Biến cục bộ là đủ thì dùng biến cục bộ.
+2. Chỉ một file cần: anonymous namespace.
+3. Hằng số cho nhiều file: `inline constexpr` trong header.
+4. Một object duy nhất cho cả chương trình: biến static trong hàm.
+5. Biến toàn cục sửa được: cách cuối cùng, sau khi đã thử truyền tham số.
+
+## 8. Câu hỏi phỏng vấn
 
 ### [sl-meanings] [fresher] Từ khóa static có những ý nghĩa gì?
 @short
@@ -232,7 +527,7 @@ Hậu quả thực tế: hai "singleton", hai bộ đếm, hoặc `dynamic_cast`
 - visibility, RTLD_LOCAL
 - định nghĩa trong một .cpp
 
-## 5. Trước khi vào phòng phỏng vấn
+## 9. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

@@ -1,11 +1,97 @@
-# Integer types and undefined behavior
-@hook Why is `-1 < 1u` false, and why may the compiler delete your overflow check? This is a short topic, but it is the most common source of "what does this print?" questions.
+# Number types and undefined behavior
+@hook Why is `-1 < 1u` false, and why may the compiler delete your overflow check? No other topic produces more "guess the output" questions.
 
-## 1. Definition and how it works
+## Overview
 
-- **Signed** integers are stored in **two's complement**, which C++20 requires.
-- **Unsigned** integers work modulo 2^N; overflow wraps around and is always defined.
-- **Undefined behavior (UB)**: the standard says nothing at all about what happens. The compiler may assume it **never occurs**.
+Integers in mathematics are endless. Integers in a computer are not: every variable has a fixed number of bits, for example `int` usually has 32. Three questions follow:
+
+- How do you store a negative number in bits?
+- What happens when a result is too big to fit?
+- When you add or compare two variables of different types, which type does the work?
+
+C++ often answers differently from what newcomers expect. Guess these three lines before reading on:
+
+```cpp
+std::cout << (-1 < 1u);                 // not 1
+std::cout << (0.1 + 0.2 == 0.3);        // not 1
+int x = 2147483647; ++x;                // must never happen
+```
+
+After this lesson you can explain all three.
+
+```map
+Sizes of the number types :: How many bits each type has, what the standard promises and what it does not.
+Signed numbers and two's complement :: How the machine stores negative numbers.
+Unsigned numbers :: No negative values, and running out of room wraps around.
+Implicit conversions :: The compiler changes types before computing. The source of most bugs.
+Undefined behavior :: Break the rule and the standard promises nothing.
+Floating point :: Why 0.1 + 0.2 is not 0.3.
+```
+
+## 1. Sizes of the number types
+
+### What it is
+
+The number of bits decides which values a type can hold. N bits give 2^N different values. For example 8 bits give 256: from 0 to 255 when unsigned, from -128 to 127 when signed.
+
+The surprise: the C++ standard does **not** say that `int` has 32 bits. It only sets a minimum, and the platform decides the real number:
+
+| Type | The standard guarantees | 64 bit Linux, macOS | 64 bit Windows |
+|---|---|---|---|
+| `char` | at least 8 bits | 8 | 8 |
+| `short` | at least 16 bits | 16 | 16 |
+| `int` | at least 16 bits | 32 | 32 |
+| `long` | at least 32 bits | **64** | **32** |
+| `long long` | at least 64 bits | 64 | 64 |
+
+The `long` row causes the most trouble: the same code holds huge numbers on Linux and overflows at 2 billion on Windows.
+
+### How to use it
+
+```cpp run
+#include <cstdint>
+#include <iostream>
+#include <limits>
+
+int main() {
+    std::cout << sizeof(char) << " " << sizeof(int) << " " << sizeof(long long) << "\n";   // in bytes
+    std::cout << std::numeric_limits<int>::min() << " " << std::numeric_limits<int>::max() << "\n";
+
+    std::int64_t big = 3'000'000'000;       // exactly 64 bits everywhere, ' is only for readability
+    std::cout << big << "\n";
+}
+```
+```output
+1 4 8
+-2147483648 2147483647
+3000000000
+```
+
+- `sizeof` returns a number of **bytes**. `sizeof(char)` is always 1.
+- `std::numeric_limits<T>` tells you the smallest and largest value of type `T`.
+- `std::int32_t`, `std::uint64_t` and friends in `<cstdint>` have **exactly** the number of bits in their name.
+
+### When to use it
+
+- Counting and everyday arithmetic: `int`.
+- Values that may exceed 2 billion (money, time in milliseconds, the product of two `int`s): `std::int64_t`.
+- Writing to files, sending over a network, hardware registers: always a type with the bit count in its name, because both sides must agree.
+
+### Common mistakes
+
+**Using `long` for large numbers.** On Windows it has only 32 bits. Use `long long` or `std::int64_t`.
+
+**Assuming `char` is always signed.** It usually is on x86, and is not on ARM Linux. For raw bytes use `unsigned char`, `std::uint8_t` or `std::byte`.
+
+**Printing a `std::uint8_t`.** It is really an `unsigned char`, so `cout` prints a **character** instead of a number. Write `static_cast<int>(x)`.
+
+## 2. Signed numbers and two's complement
+
+### What it is
+
+Bits are only 0 and 1, there is no minus sign. Computers use a scheme called **two's complement** for negative numbers. Since C++20 the standard requires it for every signed integer type.
+
+To get `-5`: write 5, **flip every bit**, then **add 1**.
 
 ```diagram twos-complement
 1. The number 5 in 8 bits.
@@ -14,56 +100,221 @@
 4. In hardware, the largest number plus 1 gives the smallest one. But in C++ `int` overflow is UB, so you must not rely on it.
 ```
 
-### Sizes
+A quick way to read it: the leftmost bit carries a **negative** value. With 8 bits it is worth -128 instead of +128. So `11111011` is -128 + 64 + 32 + 16 + 8 + 2 + 1 = -5.
 
-| Type | Guaranteed by the standard | 64-bit Linux/macOS | 64-bit Windows |
-|---|---|---|---|
-| `short` | at least 16 bits | 16 | 16 |
-| `int` | at least 16 bits | 32 | 32 |
-| `long` | at least 32 bits | **64** | **32** |
-| `long long` | at least 64 bits | 64 | 64 |
+### How to use it
 
-When you need an exact width, use `std::int32_t` or `std::uint64_t`. Whether `char` is signed depends on the platform (yes on x86, no on ARM Linux).
+```cpp run
+#include <bitset>
+#include <iostream>
 
-### Implicit conversions
+int main() {
+    signed char x = -5;
+    std::cout << std::bitset<8>(static_cast<unsigned char>(x)) << "\n";     // the bits of -5
 
-1. **Integer promotion**: types smaller than `int` become `int` before any arithmetic.
-2. **Mixing signed and unsigned of the same size**: the signed one is converted to unsigned.
+    std::cout << -7 / 2 << " " << -7 % 2 << "\n";     // division truncates toward 0, the remainder follows the dividend
+    std::cout << (-8 >> 1) << "\n";                   // a right shift keeps the sign: halves it
+}
+```
+```output
+11111011
+-3 -1
+-4
+```
+
+`-7 / 2` gives `-3`, not `-4`: C++ drops the fraction, which rounds **toward 0**. The remainder follows so that `(-7 / 2) * 2 + (-7 % 2)` is still `-7`.
+
+### Under the hood
+
+Why two's complement and not simply one bit for the sign? For two reasons:
+
+1. **One adder handles every case.** `5 + (-5)` is `00000101 + 11111011 = 1 00000000`. The ninth bit is dropped because there is no room, and 0 remains. The CPU need not know whether numbers are signed, it is the same `add` instruction.
+2. **There is only one zero.** A sign bit would give both +0 and -0.
+
+As a consequence the range is **lopsided by one**: 8 bits go from -128 to +127. The smallest number has no positive counterpart.
+
+### Common mistakes
+
+**Testing for odd with `x % 2 == 1`.** For `x = -3` the remainder is `-1`, so the test fails. Write `x % 2 != 0`.
+
+**`std::abs` of the smallest number.** `std::abs(INT_MIN)` should be 2147483648, but `int` stops at 2147483647. The result is an overflow, which is UB.
+
+## 3. Unsigned numbers
+
+### What it is
+
+An `unsigned` type only has values from 0 up. The same 32 bits now cover 0 to 4294967295. When it runs out of room it **wraps around** like a clock: past the largest value you are back at 0, and below 0 you land on the largest value. The standard defines this, so it is not an error. In mathematical terms, arithmetic is done modulo 2^N.
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+int main() {
+    unsigned a = 0;
+    std::cout << a - 1 << "\n";                 // below 0: wraps to the largest value
+
+    unsigned flags = 0b0101;                    // switches packed into bits
+    flags |= 0b0010;                            // turn bit 1 on
+    flags &= ~0b0001u;                          // turn bit 0 off
+    std::cout << flags << " " << ((flags >> 2) & 1u) << "\n";   // read bit 2
+}
+```
+```output
+4294967295
+6 1
+```
+
+`flags` starts as `0101`. Turning on bit 1 gives `0111`, turning off bit 0 gives `0110`, which is 6.
+
+### When to use it
+
+When you care about the **bits** and not the number: flags, hash codes, encryption, protocol data. Do not use `unsigned` just to say "this is never negative": it does not stop anybody from passing a negative number, it only turns that number into a huge one.
+
+### Common mistakes
+
+**A backwards loop that never ends.** `i >= 0` is always true for an unsigned number:
+
+```cpp bad
+for (std::size_t i = v.size() - 1; i >= 0; --i)     // endless, then out of bounds
+    std::cout << v[i];
+
+for (std::size_t i = v.size(); i-- > 0;)            // correct: compare first, then decrement
+    std::cout << v[i];
+```
+
+**`v.size() - 1` for an empty vector.** `size()` returns an unsigned value, so `0 - 1` becomes 18446744073709551615. Then `if (i < v.size() - 1)` is always true. Write `if (i + 1 < v.size())`.
+
+## 4. Implicit conversions
+
+### What it is
+
+A CPU can only add or compare two numbers of the **same type**. When you write `a + b` with two different types, the compiler converts them to a common type first, without asking. Learn two rules by heart:
+
+1. **Integer promotion**: types smaller than `int`, such as `char`, `short` and `uint8_t`, become `int` before any arithmetic.
+2. **Mixing signed and unsigned** of the same size: the **signed one is converted to unsigned**.
+
+The second rule explains `-1 < 1u`:
+
+```diagram sign-convert
+1. You compare an `int` with an `unsigned`. Two different types, so they cannot be compared yet.
+2. The compiler converts `x` to `unsigned`. The bits **stay the same**, only the reading changes: -1 becomes 4294967295.
+3. The comparison that really runs is 4294967295 < 1, so the result is `false`.
+```
+
+### How to use it
 
 ```cpp run
 #include <cstdint>
 #include <iostream>
+#include <utility>
 
 int main() {
     std::uint8_t a = 200, b = 100;
-    std::cout << a + b << "\n";                            // computed as int: 300
-    std::uint8_t c = static_cast<std::uint8_t>(a + b);     // cut to 8 bits: 300 - 256
+    std::cout << a + b << "\n";                         // promoted to int, then added
+    std::uint8_t c = static_cast<std::uint8_t>(a + b);  // stored back into 8 bits
     std::cout << static_cast<int>(c) << "\n";
+    std::cout << ~a << "\n";                            // promoted first, then flipped
 
     int x = -1;
     unsigned y = 1;
-    std::cout << std::boolalpha << (static_cast<unsigned>(x) < y) << "\n";   // what x < y does silently
-    std::cout << static_cast<unsigned>(x) << "\n";
-    std::cout << -7 / 2 << " " << -7 % 2 << "\n";          // division truncates toward 0
+    std::cout << (static_cast<unsigned>(x) < y) << "\n";    // exactly what x < y does silently
+    std::cout << std::cmp_less(x, y) << "\n";               // compares the mathematical values
 }
 ```
 ```output
 300
 44
-false
-4294967295
--3 -1
+-201
+0
+1
 ```
 
-### Under the hood: the compiler optimizes with UB
+Line by line:
 
-Because `int` overflow must not happen, the compiler treats `x + 1 > x` as always true and drops the comparison. Press "Show assembly": the signed function just returns 1, while the unsigned one really has to compare.
+- `a + b` gives 300 although both have only 8 bits, because the addition is done in `int`.
+- Storing it back into a `uint8_t` keeps only the last 8 bits: 300 - 256 = 44.
+- `~a`: `a` becomes the `int` `000...011001000`, and flipping all 32 bits gives a negative number, -201. For an 8 bit result you must cast back: `static_cast<std::uint8_t>(~a)` is 55.
+
+### Under the hood
+
+Converting `int` to `unsigned` of the same size costs the CPU nothing: the bits do not change. The difference is which **comparison instruction** the compiler picks. On x86 a signed comparison uses `jl`, an unsigned one uses `jb`.
+
+Converting to a smaller type cuts off the high bits. Converting to a larger type inserts bits: copies of the sign bit for signed numbers, zeros for unsigned ones.
+
+### Common mistakes
+
+**Multiplying first and converting later.** The type of the variable that receives the result has no influence on how the right side is computed:
+
+```cpp bad
+int w = 100000, h = 100000;
+long long bad = w * h;              // multiplied as int, overflows before the assignment
+long long good = 1LL * w * h;       // 1LL lifts the whole computation to 64 bits
+```
+
+**Comparing an `int` with `v.size()`.** `size()` is unsigned, so `int i = -1; i < v.size()` is false. Turn on `-Wall` to get a warning, and use `std::ssize(v)` (C++20) when you need a signed size.
+
+**Losing data silently.** `int n = 3.9;` gives 3. With braces, `int n{3.9};` is a compile error, because braces forbid conversions that lose information.
+
+## 5. Undefined behavior
+
+### What it is
+
+**Undefined behavior** (UB) is something about which the C++ standard says: "you must not do this, and if you do, I **promise nothing**". Not "you get a wrong number". Not "it will crash". Anything at all, including working on your machine and failing at the customer's.
+
+The most common cases:
+
+| Behavior | Example |
+|---|---|
+| **Signed** overflow | `INT_MAX + 1` |
+| Reading outside an array | `a[10]` when the array has 10 elements |
+| Using a null or deleted pointer | `*p` |
+| Reading an uninitialized variable | `int x; std::cout << x;` |
+| Shifting too far | `1 << 32` with a 32 bit `int` |
+| Dividing by 0 | `x / 0` |
+
+Two terms that are easy to confuse with it:
+
+| | Undefined | Unspecified | Implementation-defined |
+|---|---|---|---|
+| Meaning | nothing is guaranteed | one of several valid results, it does not say which | the compiler chooses and documents it |
+| Example | `int` overflow | the order in which function arguments are evaluated | `sizeof(long)`, the sign of `char` |
+
+### How to use it
+
+Check **before** the operation, because after an overflow it is too late:
+
+```cpp run
+#include <iostream>
+#include <limits>
+#include <optional>
+
+std::optional<int> add(int a, int b) {
+    constexpr int MAX = std::numeric_limits<int>::max(), MIN = std::numeric_limits<int>::min();
+    if (b > 0 && a > MAX - b) return std::nullopt;      // would go over the top
+    if (b < 0 && a < MIN - b) return std::nullopt;      // would go below the bottom
+    return a + b;                                       // safe for sure
+}
+
+int main() {
+    std::cout << add(2, 3).value() << " " << add(2147483647, 1).has_value() << "\n";
+}
+```
+```output
+5 0
+```
+
+`MAX - b` never overflows when `b > 0`, so the check itself is safe. That is the trick: rearrange the inequality so that both sides stay in range.
+
+### Under the hood
+
+Why does the standard not simply say "overflow wraps"? Because compilers want to **assume that UB never happens**, and they use the assumption to make code faster:
 
 ```cpp run asm
 #include <iostream>
 
-bool growsSigned(int x) { return x + 1 > x; }             // GCC: always returns true
-bool growsUnsigned(unsigned x) { return x + 1 > x; }      // has to be computed
+bool growsSigned(int x) { return x + 1 > x; }             // int never overflows, so always true
+bool growsUnsigned(unsigned x) { return x + 1 > x; }      // may wrap, must really compute
 
 int main() {
     std::cout << growsSigned(5) << " " << growsUnsigned(4294967295u) << "\n";
@@ -73,14 +324,19 @@ int main() {
 1 0
 ```
 
-## 2. Usage and pitfalls
+Press "View assembly": `growsSigned` is reduced to returning 1, with no addition or comparison left. The compiler reasons: "overflow is UB, UB does not happen, so `x + 1 > x` is always true".
 
-- Use `int` by default; above 2 billion use `long long` or `std::int64_t`.
-- Unsigned is for bit manipulation, hashes and protocol data. Do not use it just to say "never negative".
-- Turn on `-Wall -Wextra -Wconversion`. C++20's `std::cmp_less(-1, 1u)` gives the right answer.
-- Prefer `enum class` to `enum`: no implicit conversion to `int`, and the names do not leak out.
+The same reasoning is why this check is **deleted entirely**:
 
-### Mistake 1: signed overflow
+```cpp bad
+int sum = a + b;
+if (a > 0 && b > 0 && sum < 0)      // "overflow gives a negative": the compiler assumes it cannot happen
+    handleOverflow();
+```
+
+### Common mistakes
+
+**Signed overflow.** The UBSan tool (`-fsanitize=undefined`) catches it at run time:
 
 ```cpp bad run asan expect=overflow
 #include <iostream>
@@ -93,41 +349,105 @@ int main() {
 }
 ```
 
-Check **before** adding: `if (a > INT_MAX - b)` for `b > 0`. Checking after the overflow is too late, and the compiler may delete the check.
+**"I tried it and it works".** A debug build is not optimized, so it often works, and the bug only shows in the release build. Do not draw conclusions from one run. Turn on `-Wall -Wextra` and run your tests with ASan and UBSan.
 
-### Mistake 2: counting down with unsigned
+## 6. Floating point
 
-`for (size_t i = v.size() - 1; i >= 0; --i)` never stops, because an unsigned value is always >= 0. With an empty vector `size() - 1` is a huge number. Write `for (size_t i = v.size(); i-- > 0;)`.
+### What it is
 
-### Mistake 3: multiply first, convert later
+`float` (32 bits) and `double` (64 bits) store numbers in scientific notation, like `6.02 × 10^23` but in base 2. Each number has three parts: a **sign**, an **exponent** and a **mantissa** (the digits). The mantissa has a fixed number of bits, so floating point numbers are only **approximations**: `float` keeps about 7 digits, `double` about 15 to 16.
 
-In `long long area = w * h;` with `int` operands, the multiplication happens in `int` and overflows before the assignment. Write `1LL * w * h`.
+### How to use it
 
-### Mistake 4: comparing floating-point numbers with `==`
+```cpp run
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <iostream>
 
-`0.1 + 0.2 == 0.3` is false because these numbers have no exact binary representation. Compare with a tolerance, and use integers (cents) for money.
+bool nearlyEqual(double a, double b) {
+    return std::abs(a - b) <= 1e-9 * std::max({1.0, std::abs(a), std::abs(b)});   // tolerance scaled to the numbers
+}
 
-## 3. Comparison
+int main() {
+    std::cout << (0.1 + 0.2 == 0.3) << "\n";
+    std::cout << std::setprecision(17) << 0.1 + 0.2 << "\n";        // show all the digits
+    std::cout << nearlyEqual(0.1 + 0.2, 0.3) << "\n";
+}
+```
+```output
+0
+0.30000000000000004
+1
+```
 
-| | signed | unsigned |
+### Under the hood
+
+In decimal, 1/3 is 0.333... and never ends. In binary the same happens to 1/10: `0.0001100110011...` repeats forever. The machine must cut it at the 53rd bit, so the stored `0.1` is slightly larger than the real 0.1. Add two numbers that are already off, and the error shows up in the 17th digit.
+
+Numbers that are sums of powers of two, such as 0.5 or 0.75, are stored exactly.
+
+### Common mistakes
+
+**Comparing with `==`.** Use a tolerance as in `nearlyEqual`. Scale it to the size of the numbers, because 1e-9 is far too small when you compare numbers in the billions.
+
+**Using `double` for money.** Adding 0.1 a thousand times drifts. Store an integer count of the smallest unit, such as cents.
+
+**Storing large integers in a `float`.** It has only 24 mantissa bits, so 16777217 is stored as 16777216.
+
+**Comparing with NaN.** `0.0 / 0.0` gives NaN, "not a number". NaN equals nothing, not even itself. Test it with `std::isnan(x)`.
+
+## 7. Putting it together
+
+Back to the three lines from the beginning:
+
+- `-1 < 1u` is false, because -1 is **implicitly converted** to **unsigned** and becomes 4294967295.
+- `0.1 + 0.2 == 0.3` is false, because **floating point** is only approximate.
+- `++x` when `x` is `INT_MAX` is **UB**, because **signed** numbers must not overflow.
+
+**Signed or unsigned:**
+
+| | Signed | Unsigned |
 |---|---|---|
-| Overflow | UB | wraps modulo 2^N |
-| 32-bit range | -2³¹ … 2³¹-1 | 0 … 2³²-1 |
-| Right shift of a negative | keeps the sign (C++20) | shifts in zeros |
-| Use for | counting, arithmetic | bits, hashes, protocols |
+| Out of room | UB | wraps, well defined |
+| 32 bit range | -2³¹ to 2³¹-1 | 0 to 2³²-1 |
+| Right shift of a negative | keeps the sign (C++20) | inserts zeros |
+| Compiler optimization | more, thanks to the no overflow assumption | less |
+| Use it for | counting, arithmetic, differences | bits, hashes, protocols |
 
-| | Undefined | Unspecified | Implementation-defined |
-|---|---|---|---|
-| Meaning | no guarantees at all | one of several valid results | the compiler chooses and documents it |
-| Example | `int` overflow, reading an uninitialized variable | evaluation order of function arguments | `sizeof(long)`, signedness of `char` |
+**One example that needs all of it: the average of two numbers.** It looks trivial, but `(a + b) / 2` overflows when both are large:
+
+```cpp run
+#include <iostream>
+#include <numeric>
+
+int main() {
+    int a = 2'000'000'000, b = 2'100'000'000;
+    // (a + b) / 2 overflows because a + b exceeds 2147483647
+    std::cout << a + (b - a) / 2 << "\n";           // b - a is small, no overflow
+    std::cout << std::midpoint(a, b) << "\n";       // ready made in C++20, also right for mixed signs
+}
+```
+```output
+2050000000
+2050000000
+```
+
+This very bug lived in the binary search of several famous libraries for many years.
+
+**`enum class`: a number type with names and no implicit conversion.** When a variable only takes a few values, do not use `int`:
 
 | | `enum` | `enum class` |
 |---|---|---|
-| Converts to `int` implicitly | yes | no |
-| Names live in | the surrounding scope | the enum: `Color::Red` |
+| Converts to `int` by itself | yes | no |
+| Where the names live | they leak into the surrounding scope | inside the enum: `Color::Red` |
 | Default underlying type | chosen by the compiler | `int` |
 
-## 4. Interview questions
+`enum class` blocks exactly the kind of bug from part 4: the compiler refuses to compare `Color::Red` with a number.
+
+**In short, when you write code:** `int` by default, `std::int64_t` when it may get large, types with a bit count for data that leaves the program, `unsigned` only for bits. Turn on `-Wall -Wextra -Wconversion` and run your tests with UBSan.
+
+## 8. Interview questions
 
 ### [iu-overflow] [fresher] What happens on overflow with int and with unsigned int?
 @short
@@ -237,7 +557,7 @@ Adding a tiny number to a huge one loses the tiny one. Add from small to large, 
 - relative tolerance
 - integers for money
 
-## 5. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 

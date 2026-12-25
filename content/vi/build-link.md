@@ -1,12 +1,11 @@
 # Quá trình biên dịch và link
-@hook Từ file `.cpp` tới chương trình chạy được có bốn bước. Biết lỗi thuộc bước nào thì sửa trong một phút thay vì một buổi, và "undefined reference nghĩa là gì" là câu hỏi rất hay gặp.
+@hook Từ file `.cpp` tới chương trình chạy được có bốn bước. Biết lỗi thuộc bước nào thì sửa trong một phút thay vì một buổi.
 
-## 1. Định nghĩa và cách hoạt động
+## Tổng quan
 
-- **Translation unit**: một file `.cpp` sau khi đã chèn mọi `#include`. Compiler xử lý từng cái **độc lập**.
-- **Object file** (`.o`, `.obj`): lệnh máy cộng với bảng symbol, chưa chạy được.
-- **Symbol**: tên của hàm hoặc biến mà linker nhìn thấy.
-- **Linker**: ghép các object file và thư viện, điền địa chỉ cho mọi symbol.
+CPU không hiểu C++. Nó chỉ hiểu lệnh máy, tức là những con số. Vì vậy file bạn viết phải đi qua một dây chuyền, mỗi công đoạn đưa nó tới gần máy hơn một chút.
+
+Khi gõ `g++ main.cpp math.cpp -o app`, trông như một việc, nhưng bên trong có bốn bước nối tiếp nhau:
 
 ```diagram build-pipeline
 1. Mỗi file `.cpp` là một đơn vị riêng, không biết gì về nhau.
@@ -15,48 +14,221 @@
 4. **Link**: ghép lại, điền địa chỉ của `add` vào chỗ gọi.
 ```
 
-### Bên dưới: name mangling
+Điểm quan trọng nhất của cả bài: compiler dịch **từng file một**, và khi dịch file này nó không hề mở file kia. Những thứ hay làm người mới bối rối, như vì sao cần header, "undefined reference" là gì, "multiple definition" từ đâu ra, đều bắt nguồn từ điểm này.
 
-C++ cho phép nhiều hàm trùng tên, nhưng linker chỉ biết tên. Vì vậy compiler mã hóa kiểu tham số vào symbol. Với GCC và Clang:
+```map
+Tiền xử lý :: Chèn header, thay macro. Chỉ là thao tác trên chữ.
+Biên dịch :: Dịch từng file thành lệnh máy, file nào biết file đó.
+Link và symbol :: Nối chỗ gọi hàm với chỗ có thân hàm.
+ODR :: Luật mỗi hàm, mỗi biến chỉ có một định nghĩa.
+Name mangling :: Vì sao tên hàm biến thành _Z3addii.
+Thư viện tĩnh và động :: Dùng code đã dịch sẵn: chép vào, hoặc nạp lúc chạy.
+```
 
-| Khai báo | Symbol |
-|---|---|
-| `int add(int, int)` | `_Z3addii` |
-| `double add(double, double)` | `_Z3adddd` |
-| `extern "C" int add(int, int)` | `add` |
+Ba phần đầu là ba công đoạn, học theo đúng thứ tự. Ba phần sau là luật và công cụ đi kèm bước link.
 
-`extern "C"` tắt việc mã hóa, để code C hoặc ngôn ngữ khác gọi được. Đổi lại không overload được. Dùng `c++filt` để đọc symbol, `nm` để liệt kê.
+## 1. Tiền xử lý
 
-```cpp run asm
-#include <iostream>
+### Là gì
 
-int add(int a, int b) { return a + b; }
-double add(double a, double b) { return a + b; }
-extern "C" int c_add(int a, int b) { return a + b; }
+Công đoạn đầu tiên, do **preprocessor** làm. Nó đọc các dòng bắt đầu bằng `#` và sửa **chữ** trong file trước khi compiler nhìn thấy. Nó không hiểu C++. Với nó, file chỉ là một dãy chữ.
+
+Có ba việc chính:
+
+- `#include "math.h"`: mở file `math.h` và chép **nguyên nội dung** vào đúng dòng đó.
+- `#define N 10`: từ đây trở xuống, gặp chữ `N` thì thay bằng `10`.
+- `#if`, `#ifdef`: giữ lại hoặc bỏ đi một đoạn chữ.
+
+Kết quả là một file chữ dài, gọi là **translation unit** (đơn vị biên dịch). Đó mới là thứ compiler thật sự đọc.
+
+### Cách dùng
+
+```cpp run
+#include <iostream>             // chép cả thư viện vào ra vào đây
+
+#define GREETING "hi"           // gặp GREETING thì thay bằng "hi"
+#ifdef _WIN32
+#define SYSTEM "Windows"        // chỉ giữ dòng này khi build trên Windows
+#else
+#define SYSTEM "not Windows"
+#endif
 
 int main() {
-    std::cout << add(1, 2) << " " << add(1.5, 2.0) << " " << c_add(3, 4) << "\n";
+    std::cout << GREETING << ", " << SYSTEM << "\n";
 }
 ```
 ```output
-3 3.5 7
+hi, not Windows
 ```
 
-### ODR: quy tắc một định nghĩa
+Tới lúc compiler đọc, dòng trong `main` đã là `std::cout << "hi" << ", " << "not Windows" << "\n";`. Hai cái tên `GREETING` và `SYSTEM` không còn tồn tại nữa.
 
-- Trong một đơn vị biên dịch: mỗi thứ định nghĩa nhiều nhất một lần.
-- Trong cả chương trình: mỗi hàm và biến không `inline` có **đúng một** định nghĩa.
-- Class, template, hàm `inline` được phép lặp ở nhiều đơn vị, nhưng phải **giống hệt nhau**. Khác nhau là UB, và thường không ai báo.
+`#include` có hai kiểu viết, khác nhau ở chỗ tìm:
+
+| | `#include "x.h"` | `#include <x>` |
+|---|---|---|
+| Tìm ở | thư mục của file hiện tại trước, rồi mới tới hệ thống | thư mục hệ thống và các thư mục `-I` |
+| Dùng cho | header của dự án | thư viện |
+
+**Chặn chèn hai lần.** Giả sử `a.h` và `b.h` đều chèn `point.h`, còn `main.cpp` chèn cả `a.h` lẫn `b.h`. Lúc đó `struct Point` xuất hiện hai lần trong cùng một đơn vị biên dịch, và compiler báo `redefinition of 'struct Point'`. Vì vậy mỗi header cần một **include guard**:
+
+```cpp
+#ifndef POINT_H                 // lần đầu: chưa có POINT_H nên đi tiếp
+#define POINT_H                 // đánh dấu là đã chèn
+struct Point { int x, y; };
+#endif                          // lần sau: nhảy thẳng tới đây, không chép gì
+```
+
+Viết `#pragma once` ở dòng đầu header cũng cho kết quả đó, gọn hơn và không lo trùng tên. Nó không nằm trong chuẩn nhưng mọi compiler phổ biến đều hỗ trợ.
+
+### Bên dưới
+
+Lệnh `g++ -E main.cpp` dừng lại ngay sau bước này và in ra kết quả. Khi không hiểu một macro biến thành cái gì, đây là cách nhìn thẳng vào nó.
+
+Bạn sẽ thấy một file 10 dòng có `#include <iostream>` phình lên vài chục nghìn dòng. Dự án có 500 file `.cpp` thì compiler phải đọc lại chừng ấy dòng 500 lần. Đây là lý do lớn nhất làm C++ build chậm.
+
+### Lỗi hay gặp
+
+**`fatal error: math.h: No such file or directory`.** Preprocessor không tìm thấy file. Sửa đường dẫn, hoặc thêm thư mục bằng `-I`.
+
+**Hai header chèn lẫn nhau.** `a.h` chèn `b.h`, `b.h` lại chèn `a.h`. Include guard chặn được vòng lặp vô hạn, nhưng một trong hai file sẽ được đọc khi file kia chưa có gì, nên báo "chưa khai báo". Cách sửa: ở một bên, bỏ `#include` và chỉ viết khai báo trước `class A;` (giải thích ở phần sau).
+
+## 2. Biên dịch
+
+### Là gì
+
+Compiler nhận **một** đơn vị biên dịch, kiểm tra cú pháp và kiểu, rồi sinh lệnh máy. Kết quả là một **object file** (`main.o`, trên Windows là `main.obj`). File này đã là lệnh máy nhưng chưa chạy được, vì còn thiếu các hàm nằm ở file khác.
+
+Khi dịch `main.cpp`, compiler không mở `math.cpp`. Vậy làm sao nó biết `add(1, 2)` viết đúng? Nhờ **khai báo**:
+
+- **Khai báo** (declaration) là lời hứa: "có một hàm tên `add`, nhận hai `int`, trả về `int`". Chừng đó đủ để kiểm tra lời gọi.
+- **Định nghĩa** (definition) là hàng thật: có thân hàm, có ô nhớ cho biến.
+
+Header sinh ra vì lý do này. Nó là chỗ để chung các lời hứa, để file nào cần thì chép về.
+
+### Cách dùng
 
 ```cpp run
 #include <iostream>
 
-int counter();                      // khai báo: hứa là có ở đâu đó
-int counter();                      // khai báo lại thoải mái
+int add(int a, int b);                  // khai báo: hứa là hàm này có ở đâu đó
 
-inline int version() { return 3; }  // inline: được định nghĩa ở nhiều .cpp
+int main() {
+    std::cout << add(2, 3) << "\n";     // compiler mới thấy lời hứa, và vậy là đủ
+}
 
-int counter() {                     // định nghĩa: chỉ một lần
+int add(int a, int b) {                 // định nghĩa: thực hiện lời hứa
+    return a + b;
+}
+```
+```output
+5
+```
+
+Ở đây thân hàm nằm ngay bên dưới, nhưng nó có thể nằm ở một file khác. Compiler dịch `main` xong mà không cần quan tâm.
+
+| | Khai báo | Định nghĩa |
+|---|---|---|
+| Hàm | `int f(int);` | `int f(int x) { return x; }` |
+| Biến toàn cục | `extern int n;` | `int n = 5;` |
+| Class | `class A;` | `class A { ... };` |
+| Được viết mấy lần | bao nhiêu cũng được | một lần (xem phần ODR) |
+
+**Khai báo trước một class.** `class Foo;` chỉ nói "Foo là một class". Vậy đã đủ để dùng `Foo*` và `Foo&`, vì con trỏ nào cũng to như nhau, compiler không cần biết bên trong `Foo` có gì. Muốn tạo object, gọi hàm thành viên hay viết `sizeof(Foo)` thì mới cần định nghĩa đầy đủ. Header nào chỉ cần con trỏ thì dùng khai báo trước thay cho `#include`, build sẽ nhanh hơn.
+
+### Bên dưới
+
+Trong object file có ba thứ:
+
+1. **Lệnh máy** của các hàm trong file.
+2. **Bảng symbol**: danh sách tên mà file này có, và tên nó còn thiếu.
+3. **Chỗ trống cần điền** (relocation): ở lệnh gọi `add`, compiler chưa biết `add` nằm ở địa chỉ nào, nên để trống và ghi chú "điền địa chỉ của `add` vào đây".
+
+Bước này gồm hai bước nhỏ: compiler dịch C++ ra assembly (dừng ở đây bằng `g++ -S`), rồi assembler đổi assembly thành lệnh máy (`g++ -c`).
+
+### Lỗi hay gặp
+
+**`'add' was not declared in this scope`.** Compiler chưa thấy lời hứa nào về `add`. Thiếu `#include`, gõ sai tên, hoặc khai báo nằm **bên dưới** chỗ dùng (compiler đọc từ trên xuống).
+
+**Để thân template trong file `.cpp`.** Template không phải là hàm mà là cái khuôn để sinh hàm. Compiler phải nhìn thấy khuôn ở đúng nơi dùng thì mới sinh được, nên thân template phải nằm trong header. Xem bài [Template](#/vi/l/templates).
+
+## 3. Link và symbol
+
+### Là gì
+
+**Linker** gom các object file lại thành một chương trình. Việc chính của nó là nối **chỗ cần** với **chỗ có**. **Symbol** là tên của hàm hoặc biến mà linker nhìn thấy.
+
+```diagram symbol-resolve
+1. Mỗi object file có hai danh sách: **có** gì (T) và **thiếu** gì (U).
+2. `main.o` thiếu `add`, `math.o` có `add`. Khớp: linker điền địa chỉ vào lệnh gọi.
+3. `sub` thì không file nào có: `undefined reference to 'sub'`.
+4. Nếu hai file cùng có `add`, linker không biết chọn file nào: `multiple definition of 'add'`.
+```
+
+### Cách dùng
+
+Tách hai bước ra để thấy rõ:
+
+```text
+g++ -c main.cpp              // biên dịch, ra main.o
+g++ -c math.cpp              // biên dịch, ra math.o
+g++ main.o math.o -o app     // link
+```
+
+Tách như vậy có lợi: sửa `math.cpp` thì chỉ phải dịch lại nó rồi link lại, không đụng tới `main.cpp`. Các công cụ như CMake, Make, Ninja làm đúng việc này: xem file nào thay đổi rồi chỉ dịch lại file đó.
+
+### Bên dưới
+
+Lệnh `nm` in bảng symbol của một object file:
+
+```text
+$ nm main.o
+                 U _Z3addii        // U: undefined, còn thiếu
+0000000000000000 T main            // T: có ở đây, trong vùng .text
+```
+
+Khi gặp lỗi link, `nm` cho bạn biết ngay file nào có, file nào thiếu. Vì sao `add` hiện thành `_Z3addii` thì ở phần Name mangling.
+
+### Lỗi hay gặp
+
+**`undefined reference to 'add(int, int)'`.** Có lời hứa nhưng không ai thực hiện. Tìm nguyên nhân theo thứ tự này:
+
+1. Quên đưa `math.cpp` vào lệnh build hoặc vào CMake.
+2. Khai báo rồi nhưng chưa viết thân hàm.
+3. Chữ ký lệch nhau: header ghi `add(int, int)`, file `.cpp` lại viết `add(int, long)`. Với hàm thành viên thì hay quên `Foo::` ở trước tên.
+4. Thiếu thư viện, ví dụ chưa có `-lmath`.
+
+**`multiple definition of 'add(int, int)'`.** Có hai định nghĩa. Thường là do viết thân hàm trong header mà không có `inline`. Phần ODR giải thích kỹ.
+
+**Đặt thư viện tĩnh trước file cần nó.** `g++ -lmath main.o` có thể báo thiếu symbol. Linker đọc từ trái sang phải: gặp `-lmath` khi chưa ai thiếu gì nên nó bỏ qua, tới `main.o` mới biết là cần thì đã muộn. Viết `g++ main.o -lmath`.
+
+## 4. ODR
+
+### Là gì
+
+**One Definition Rule**, luật một định nghĩa: mỗi hàm và mỗi biến có **đúng một** định nghĩa trong cả chương trình. Khai báo thì bao nhiêu lần cũng được.
+
+Lý do dễ hiểu: có hai thân hàm `add` khác nhau thì linker biết nối vào cái nào?
+
+Nhưng luật này có ngoại lệ, vì class, template và hàm nhỏ thường nằm trong header, mà header bị chép vào nhiều file `.cpp`:
+
+| Thứ được định nghĩa | Trong một file `.cpp` | Trong cả chương trình |
+|---|---|---|
+| Hàm thường, biến toàn cục | một lần | một lần |
+| Class, `enum` | một lần | nhiều lần, phải **giống hệt nhau** |
+| Template, hàm `inline`, biến `inline` | một lần | nhiều lần, phải **giống hệt nhau** |
+
+### Cách dùng
+
+```cpp run
+#include <iostream>
+
+int counter();                          // khai báo
+int counter();                          // khai báo lại, không sao
+
+inline int version() { return 3; }      // inline: header được chép vào nhiều file cũng không sao
+
+int counter() {                         // định nghĩa: chỉ một lần
     static int n = 0;
     return ++n;
 }
@@ -70,66 +242,180 @@ int main() {
 2 3
 ```
 
-### Thư viện tĩnh và động
+Quy tắc đi kèm: **trong header chỉ để** khai báo, class, template, và hàm có `inline`. Hàm thành viên viết thân ngay trong class thì tự động là `inline`.
 
-- **Tĩnh** (`.a`, `.lib`): gói các object file. Linker chép phần cần dùng vào file chạy.
-- **Động** (`.so`, `.dll`): nằm riêng, được nạp lúc chạy và dùng chung giữa các tiến trình. Lần gọi đầu đi qua bảng PLT/GOT để tìm địa chỉ.
+### Bên dưới
 
-## 2. Cách dùng và lưu ý
+Với hàm `inline`, compiler đánh dấu symbol là **weak** (chữ `W` khi xem bằng `nm`). Gặp nhiều bản weak trùng tên, linker giữ một bản và bỏ các bản còn lại. Nó **không so sánh** nội dung. Vì vậy nếu các bản khác nhau, sẽ không có thông báo nào cả.
 
-- Header chỉ chứa khai báo, class, template, hàm `inline`. Định nghĩa hàm thường để trong `.cpp`.
-- Mỗi header có `#pragma once` hoặc include guard.
-- Chỉ include thứ cần; dùng khai báo trước (`class Foo;`) khi chỉ cần con trỏ hoặc tham chiếu.
+### Lỗi hay gặp
 
-### Đọc lỗi: thuộc bước nào?
+**Tưởng include guard ngăn được `multiple definition`.** Include guard chỉ ngăn chép hai lần trong **cùng một** file `.cpp`. Hai file `.cpp` khác nhau cùng chèn header thì mỗi file vẫn có một bản, và linker thấy hai bản. Phải thêm `inline`, hoặc chuyển thân hàm sang `.cpp`.
 
-| Thông báo | Bước | Nguyên nhân hay gặp |
+**Hai class trùng tên ở hai file `.cpp`.** Đây là lỗi khó tìm nhất trong bài:
+
+```cpp
+// list.cpp
+struct Node { int value; Node() : value(0) {} };
+
+// tree.cpp
+struct Node { int value; Node* left; Node() : value(0), left(nullptr) {} };
+```
+
+Constructor viết trong class là `inline`, nên cả hai file cùng tạo symbol `Node::Node()`. Linker giữ một bản, ví dụ bản của `tree.cpp`. Khi `list.cpp` tạo `Node` 4 byte, nó gọi nhầm constructor dành cho `Node` 16 byte và ghi đè lên vùng nhớ bên cạnh. Không có lỗi biên dịch, không có lỗi link. Cách tránh: thứ gì chỉ dùng trong một file `.cpp` thì đặt vào **anonymous namespace**, xem bài [static, extern và linkage](#/vi/l/static-linkage).
+
+## 5. Name mangling
+
+### Là gì
+
+C++ cho phép nhiều hàm cùng tên `add`, miễn khác tham số. Nhưng linker chỉ so **tên**, nó không biết kiểu. Hai symbol cùng tên `add` thì loạn.
+
+Giải pháp: compiler **mã hóa kiểu tham số vào tên**. Việc này gọi là name mangling. Với GCC và Clang:
+
+| Khai báo | Symbol | Đọc là |
 |---|---|---|
-| `foo.h: No such file` | tiền xử lý | thiếu đường dẫn `-I` |
-| `'x' was not declared` | biên dịch | thiếu include, sai tên |
-| `undefined reference to 'f()'` | link | thiếu file `.cpp` hoặc thư viện, chưa viết thân hàm, chữ ký lệch |
-| `multiple definition of 'f()'` | link | định nghĩa trong header mà không `inline` |
-| `cannot open shared object file` | lúc chạy | không tìm thấy `.so` |
+| `int add(int, int)` | `_Z3addii` | `_Z`, tên dài `3` chữ, `add`, hai `i` là hai `int` |
+| `double add(double, double)` | `_Z3adddd` | hai chữ `d` cuối là hai `double` |
+| `extern "C" int add(int, int)` | `add` | không mã hóa |
 
-### Lỗi 1: nghĩ include guard ngăn được trùng định nghĩa
+### Cách dùng
 
-Include guard chỉ ngăn chèn hai lần trong **cùng một** `.cpp`. Hai file `.cpp` khác nhau vẫn mỗi file có một bản, và linker báo `multiple definition`. Sửa bằng `inline`, hoặc chuyển thân hàm sang `.cpp`.
+`extern "C"` bảo compiler đừng mã hóa tên hàm này. Cần nó khi code C, Python, Rust hay một chương trình khác phải tìm hàm theo đúng tên.
 
-### Lỗi 2: sai thứ tự thư viện tĩnh
+```cpp run asm
+#include <iostream>
 
-`g++ -lmath main.o` có thể báo thiếu symbol: linker đọc từ trái sang phải, thấy `-lmath` khi chưa ai cần gì nên bỏ qua. Viết `g++ main.o -lmath`.
+int add(int a, int b) { return a + b; }                     // _Z3addii
+double add(double a, double b) { return a + b; }            // _Z3adddd
+extern "C" int c_add(int a, int b) { return a + b; }        // c_add
 
-### Lỗi 3: hai class trùng tên ở hai file `.cpp`
+int main() {
+    std::cout << add(1, 2) << " " << add(1.5, 2.0) << " " << c_add(3, 4) << "\n";
+}
+```
+```output
+3 3.5 7
+```
 
-Hai file mỗi file có một `struct Node` khác nhau, đều có hàm inline: vi phạm ODR, linker chọn bừa một bản. Đặt vào **anonymous namespace**.
+Bấm "Xem assembly" để thấy ba tên này trong kết quả thật. Đổi ngược từ symbol ra tên dễ đọc thì dùng `c++filt _Z3addii`.
 
-### Lỗi 4: hai class include lẫn nhau
+### Bên dưới
 
-`a.h` include `b.h` và ngược lại thì một bên sẽ thiếu khai báo. Dùng khai báo trước ở một bên và include trong `.cpp`.
+Kiểu trả về **không** nằm trong tên của hàm thường. Vì vậy hai hàm chỉ khác kiểu trả về không thể cùng tồn tại: chúng sẽ có cùng symbol.
 
-## 3. So sánh
+Mỗi hãng mã hóa một kiểu. GCC và Clang giống nhau, MSVC khác hẳn. Đây là một lý do thư viện C++ build bằng MSVC không link được với code build bằng GCC.
 
-| | Thư viện tĩnh | Thư viện động |
+### Lỗi hay gặp
+
+**Gọi thư viện C mà quên `extern "C"`.** Thư viện có symbol `foo`, còn C++ lại đi tìm `_Z3fooi`, nên báo `undefined reference to 'foo(int)'` dù đã link đúng thư viện. Header của C thường tự lo việc này:
+
+```cpp
+#ifdef __cplusplus              // chỉ có khi biên dịch bằng C++
+extern "C" {
+#endif
+int foo(int);
+#ifdef __cplusplus
+}
+#endif
+```
+
+**Overload hàm `extern "C"`.** Không được, vì hai hàm sẽ có cùng một tên thô.
+
+## 6. Thư viện tĩnh và động
+
+### Là gì
+
+Thư viện là một gói object file người khác đã dịch sẵn. Có hai cách đưa nó vào chương trình của bạn:
+
+- **Tĩnh** (`.a`, trên Windows là `.lib`): linker **chép** phần cần dùng vào file chạy.
+- **Động** (`.so`, trên Windows là `.dll`): file chạy chỉ ghi lại "cần `libmath.so`". Tới lúc **chạy**, hệ điều hành mới tìm file đó và nạp vào.
+
+```diagram static-shared-lib
+1. **Tĩnh**: mỗi chương trình mang theo một bản riêng, cả trong file lẫn trong RAM.
+2. **Động**: file chạy nhỏ. Hai chương trình dùng chung một bản code trong RAM.
+3. Thư viện có bản vá: bản động chỉ cần thay file `.so`. Bản tĩnh phải link lại từng chương trình.
+```
+
+### Cách dùng
+
+```text
+ar rcs libmath.a math.o                     // tạo thư viện tĩnh
+g++ -shared -fPIC math.cpp -o libmath.so    // tạo thư viện động
+g++ main.o -L. -lmath -o app                // dùng: -L là nơi tìm, -lmath là libmath
+```
+
+`-lmath` tự thêm chữ `lib` ở đầu và đuôi `.so` hoặc `.a`. Có cả hai thì GCC ưu tiên bản động.
+
+### Bên dưới
+
+Khi biên dịch, chưa ai biết `libmath.so` sẽ được nạp vào địa chỉ nào. Vì vậy lời gọi `add` đi vòng qua một bảng địa chỉ (tên gọi là PLT và GOT). Hệ thống tìm địa chỉ thật rồi ghi vào bảng một lần, lúc nạp thư viện hoặc ở lần gọi đầu tiên. Sau đó mỗi lần gọi chỉ là đọc bảng rồi nhảy, chi phí thêm rất nhỏ.
+
+**ABI** (application binary interface) là thỏa thuận ở mức lệnh máy giữa chương trình và thư viện: struct to bao nhiêu byte, thành viên nằm ở vị trí nào, hàm ảo xếp thứ tự ra sao, symbol tên gì. Thay file `.so` mà ABI đổi thì chương trình cũ chạy sai, dù không có lỗi biên dịch nào. Ví dụ thư viện mới thêm một thành viên vào struct công khai: chương trình cũ vẫn cấp phát 8 byte, còn thư viện mới ghi 12 byte vào đó.
+
+### Khi nào dùng
+
+- **Tĩnh**: muốn giao đúng một file chạy, không lo máy người dùng thiếu gì.
+- **Động**: nhiều chương trình dùng chung, muốn vá thư viện mà không build lại, hoặc nạp plugin lúc chạy.
+
+### Lỗi hay gặp
+
+**`error while loading shared libraries: libmath.so: cannot open shared object file`.** Build xong, chạy mới lỗi. Linker tìm thấy thư viện nhờ `-L`, nhưng lúc chạy hệ thống không tìm ở đó. Gõ `ldd app` để xem file nào thiếu. Cách sửa: cài thư viện vào thư mục hệ thống, ghi đường dẫn vào file chạy bằng `-Wl,-rpath,...`, hoặc đặt `LD_LIBRARY_PATH` khi thử nghiệm.
+
+## 7. Kết hợp và so sánh
+
+**Đi theo một hàm qua cả dây chuyền.** Dự án nhỏ gồm ba file:
+
+```cpp
+// math.h
+#pragma once
+int add(int a, int b);                          // chỉ khai báo
+inline int twice(int x) { return 2 * x; }       // hàm nhỏ trong header thì cần inline
+
+// math.cpp
+#include "math.h"
+int add(int a, int b) { return a + b; }         // định nghĩa duy nhất
+
+// main.cpp
+#include "math.h"
+int main() { return add(1, twice(2)); }
+```
+
+1. **Tiền xử lý**: `math.h` được chép vào cả hai file `.cpp`. Mỗi file giờ có lời hứa về `add` và một bản `twice`.
+2. **Biên dịch** `main.cpp`: thấy lời hứa nên cho gọi `add`, ghi "thiếu `_Z3addii`". `twice` có thân nên tự có, đánh dấu weak.
+3. **Biên dịch** `math.cpp`: ghi "có `_Z3addii`", và cũng có thể có một bản `twice` weak.
+4. **Link**: nối `_Z3addii` với `math.o`, giữ một bản `twice`. Xong.
+
+**Nhìn lỗi, biết bước:**
+
+| Thông báo | Bước | Việc cần làm |
+|---|---|---|
+| `foo.h: No such file` | tiền xử lý | sửa đường dẫn, thêm `-I` |
+| `'x' was not declared` | biên dịch | thêm `#include`, sửa tên |
+| `undefined reference to 'f()'` | link | thêm file `.cpp` hoặc thư viện, viết thân hàm, sửa chữ ký |
+| `multiple definition of 'f()'` | link | thêm `inline`, hoặc chuyển thân hàm sang `.cpp` |
+| `cannot open shared object file` | lúc chạy | chỉ chỗ để tìm file `.so` |
+
+**Để cái gì ở đâu?**
+
+| Trong header | Trong `.cpp` |
+|---|---|
+| khai báo hàm, `extern` biến | thân hàm, định nghĩa biến |
+| class, `enum` | hàm và class phụ, đặt trong anonymous namespace |
+| template, hàm `inline`, `constexpr` | những `#include` mà chỉ thân hàm mới cần |
+
+**Thư viện tĩnh hay động:**
+
+| | Tĩnh | Động |
 |---|---|---|
 | Kích thước file chạy | lớn | nhỏ |
-| Cập nhật | phải link lại | thay file `.so` nếu ABI không đổi |
+| Cập nhật thư viện | phải link lại | thay file `.so`, nếu ABI không đổi |
 | RAM khi nhiều tiến trình dùng | mỗi tiến trình một bản | dùng chung phần code |
 | Triển khai | một file, đơn giản | phải kèm đúng phiên bản |
 | Gọi hàm | trực tiếp | thêm một bước gián tiếp |
 
-| | Khai báo | Định nghĩa |
-|---|---|---|
-| Hàm | `int f(int);` | `int f(int x) { return x; }` |
-| Biến toàn cục | `extern int n;` | `int n = 5;` |
-| Class | `class A;` | `class A { ... };` |
-| Số lần | tùy ý | theo ODR |
+**Dự án build quá lâu thì sao?** Giờ bạn đã biết thời gian mất ở đâu, nên các cách chữa đều có lý do: bớt `#include` trong header và dùng khai báo trước (bớt chữ phải đọc lại), precompiled header hoặc C++20 modules (đọc một lần), `ccache` (không dịch lại thứ không đổi), build song song, và giảm template sinh lặp ở nhiều file.
 
-| | `#include "x.h"` | `#include <x>` |
-|---|---|---|
-| Tìm ở | thư mục hiện tại trước, rồi hệ thống | thư mục hệ thống và `-I` |
-| Dùng cho | header của dự án | thư viện |
-
-## 4. Câu hỏi phỏng vấn
+## 8. Câu hỏi phỏng vấn
 
 ### [bl-steps] [fresher] Các bước từ file .cpp tới file chạy được là gì?
 @short
@@ -245,7 +531,7 @@ Module của C++20 giải quyết gốc rễ vấn đề include, nhưng công c
 - ccache, PCH, song song
 - linker nhanh hơn
 
-## 5. Trước khi vào phòng phỏng vấn
+## 9. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

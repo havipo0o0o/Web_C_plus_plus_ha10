@@ -1,12 +1,11 @@
 # Compiling and linking
-@hook There are four steps from a `.cpp` file to a running program. Knowing which step an error belongs to turns an afternoon of confusion into a one-minute fix, and "what does undefined reference mean?" is a very common question.
+@hook Four steps turn a `.cpp` file into a running program. Know which step an error comes from and you fix it in a minute instead of an afternoon.
 
-## 1. Definition and how it works
+## Overview
 
-- **Translation unit**: one `.cpp` file after all its `#include`s have been pasted in. The compiler handles each one **independently**.
-- **Object file** (`.o`, `.obj`): machine code plus a symbol table; it cannot run yet.
-- **Symbol**: the name of a function or variable as the linker sees it.
-- **Linker**: joins object files and libraries and fills in the address of every symbol.
+A CPU does not understand C++. It only understands machine instructions, which are numbers. So the file you write travels along an assembly line, and each station brings it a little closer to the machine.
+
+`g++ main.cpp math.cpp -o app` looks like one action, but four steps happen inside:
 
 ```diagram build-pipeline
 1. Each `.cpp` file is a separate unit that knows nothing about the others.
@@ -15,48 +14,221 @@
 4. **Linking**: join them and write the address of `add` into the call.
 ```
 
-### Under the hood: name mangling
+The most important point of the whole lesson: the compiler translates **one file at a time**, and while it works on one file it never opens another. The things that puzzle newcomers, such as why headers exist, what "undefined reference" means and where "multiple definition" comes from, all start here.
 
-C++ allows several functions with the same name, but the linker only knows names. So the compiler encodes the parameter types into the symbol. With GCC and Clang:
+```map
+Preprocessing :: Pastes headers, replaces macros. It only handles text.
+Compiling :: Turns each file into machine code, one file at a time.
+Linking and symbols :: Connects a call to the place that has the function body.
+The ODR :: The rule that each function and variable has one definition.
+Name mangling :: Why a function name turns into _Z3addii.
+Static and shared libraries :: Use code that is already compiled: copy it in, or load it at run time.
+```
 
-| Declaration | Symbol |
-|---|---|
-| `int add(int, int)` | `_Z3addii` |
-| `double add(double, double)` | `_Z3adddd` |
-| `extern "C" int add(int, int)` | `add` |
+The first three parts are the three stations, in order. The last three are the rules and tools around linking.
 
-`extern "C"` turns the encoding off so that C or other languages can call the function. In exchange, it cannot be overloaded. Use `c++filt` to read symbols and `nm` to list them.
+## 1. Preprocessing
 
-```cpp run asm
-#include <iostream>
+### What it is
 
-int add(int a, int b) { return a + b; }
-double add(double a, double b) { return a + b; }
-extern "C" int c_add(int a, int b) { return a + b; }
+The first station, run by the **preprocessor**. It reads the lines that start with `#` and edits the **text** of the file before the compiler sees it. It does not understand C++. To the preprocessor a file is just characters.
+
+It does three main things:
+
+- `#include "math.h"`: open `math.h` and paste its **entire contents** at that line.
+- `#define N 10`: from here on, replace the word `N` with `10`.
+- `#if`, `#ifdef`: keep or drop a piece of text.
+
+The result is one long text file called a **translation unit**. That is what the compiler really reads.
+
+### How to use it
+
+```cpp run
+#include <iostream>             // pastes the whole I/O header here
+
+#define GREETING "hi"           // GREETING becomes "hi"
+#ifdef _WIN32
+#define SYSTEM "Windows"        // kept only on Windows
+#else
+#define SYSTEM "not Windows"
+#endif
 
 int main() {
-    std::cout << add(1, 2) << " " << add(1.5, 2.0) << " " << c_add(3, 4) << "\n";
+    std::cout << GREETING << ", " << SYSTEM << "\n";
 }
 ```
 ```output
-3 3.5 7
+hi, not Windows
 ```
 
-### The ODR: one definition rule
+By the time the compiler reads it, the line in `main` is already `std::cout << "hi" << ", " << "not Windows" << "\n";`. The names `GREETING` and `SYSTEM` no longer exist.
 
-- Within one translation unit, each thing is defined at most once.
-- In the whole program, each non-`inline` function and variable has **exactly one** definition.
-- Classes, templates and `inline` functions may be repeated across units but must be **identical**. If they differ it is UB, and usually nobody tells you.
+`#include` has two spellings that differ in where they look:
+
+| | `#include "x.h"` | `#include <x>` |
+|---|---|---|
+| Searches | the current file's folder first, then the system | system folders and the `-I` folders |
+| Used for | your project's headers | libraries |
+
+**Stop double inclusion.** Say `a.h` and `b.h` both include `point.h`, and `main.cpp` includes both `a.h` and `b.h`. Now `struct Point` appears twice in one translation unit and the compiler reports `redefinition of 'struct Point'`. So every header needs an **include guard**:
+
+```cpp
+#ifndef POINT_H                 // first time: POINT_H does not exist, so go on
+#define POINT_H                 // mark it as included
+struct Point { int x, y; };
+#endif                          // next time: jump here, nothing is pasted
+```
+
+Writing `#pragma once` on the first line of the header has the same effect. It is shorter and cannot clash with another name. It is not in the standard, but every common compiler supports it.
+
+### Under the hood
+
+`g++ -E main.cpp` stops right after this step and prints the result. When you cannot tell what a macro turns into, this shows you directly.
+
+You will see a 10 line file with `#include <iostream>` grow to tens of thousands of lines. With 500 `.cpp` files, the compiler rereads those lines 500 times. This is the biggest reason C++ builds are slow.
+
+### Common mistakes
+
+**`fatal error: math.h: No such file or directory`.** The preprocessor cannot find the file. Fix the path, or add a folder with `-I`.
+
+**Two headers that include each other.** `a.h` includes `b.h`, and `b.h` includes `a.h`. The include guard prevents an endless loop, but one of the two is read while the other is still empty, so you get "not declared". The fix: on one side, drop the `#include` and write a forward declaration `class A;` (explained in the next part).
+
+## 2. Compiling
+
+### What it is
+
+The compiler takes **one** translation unit, checks syntax and types, and generates machine code. The result is an **object file** (`main.o`, or `main.obj` on Windows). It already holds machine code, but it cannot run yet because functions from other files are missing.
+
+While compiling `main.cpp`, the compiler does not open `math.cpp`. So how does it know that `add(1, 2)` is correct? Through a **declaration**:
+
+- A **declaration** is a promise: "there is a function called `add` that takes two `int`s and returns an `int`". That is enough to check a call.
+- A **definition** is the real thing: a function body, or storage for a variable.
+
+This is why headers exist. A header is a shared place for promises, so any file that needs them can paste them in.
+
+### How to use it
 
 ```cpp run
 #include <iostream>
 
-int counter();                      // declaration: a promise that it exists somewhere
-int counter();                      // declaring again is fine
+int add(int a, int b);                  // declaration: a promise that it exists
 
-inline int version() { return 3; }  // inline: may be defined in several .cpp files
+int main() {
+    std::cout << add(2, 3) << "\n";     // the promise is all the compiler needs
+}
 
-int counter() {                     // definition: only once
+int add(int a, int b) {                 // definition: the promise is kept
+    return a + b;
+}
+```
+```output
+5
+```
+
+Here the body is right below, but it could live in another file. The compiler finishes `main` without caring.
+
+| | Declaration | Definition |
+|---|---|---|
+| Function | `int f(int);` | `int f(int x) { return x; }` |
+| Global variable | `extern int n;` | `int n = 5;` |
+| Class | `class A;` | `class A { ... };` |
+| How many times | as often as you like | once (see the ODR part) |
+
+**Forward declaring a class.** `class Foo;` only says "Foo is a class". That is enough to use `Foo*` and `Foo&`, because all pointers have the same size and the compiler does not need to know what is inside `Foo`. Creating an object, calling a member function or writing `sizeof(Foo)` needs the full definition. When a header only needs a pointer, forward declare instead of including, and builds get faster.
+
+### Under the hood
+
+An object file holds three things:
+
+1. **Machine code** for the functions in the file.
+2. A **symbol table**: the names this file has, and the names it still needs.
+3. **Blanks to fill in** (relocations): at the call to `add`, the compiler does not know the address of `add`, so it leaves a blank with a note "put the address of `add` here".
+
+This step is really two smaller ones: the compiler turns C++ into assembly (stop there with `g++ -S`), then the assembler turns assembly into machine code (`g++ -c`).
+
+### Common mistakes
+
+**`'add' was not declared in this scope`.** The compiler has not seen any promise about `add`. A missing `#include`, a typo, or the declaration is **below** the place that uses it (the compiler reads top to bottom).
+
+**Putting a template body in a `.cpp` file.** A template is not a function but a mold that produces functions. The compiler must see the mold where it is used in order to produce one, so template bodies belong in headers. See [Templates](#/en/l/templates).
+
+## 3. Linking and symbols
+
+### What it is
+
+The **linker** gathers object files into one program. Its main job is to connect **what is needed** to **what exists**. A **symbol** is the name of a function or variable as the linker sees it.
+
+```diagram symbol-resolve
+1. Each object file has two lists: what it **has** (T) and what it **needs** (U).
+2. `main.o` needs `add` and `math.o` has it. A match: the linker writes the address into the call.
+3. Nobody has `sub`: `undefined reference to 'sub'`.
+4. If two files both have `add`, the linker cannot choose: `multiple definition of 'add'`.
+```
+
+### How to use it
+
+Split the two steps to see them clearly:
+
+```text
+g++ -c main.cpp              // compile, gives main.o
+g++ -c math.cpp              // compile, gives math.o
+g++ main.o math.o -o app     // link
+```
+
+Splitting pays off: after a change in `math.cpp` you only recompile that file and link again, without touching `main.cpp`. Tools such as CMake, Make and Ninja do exactly this: they check which files changed and recompile only those.
+
+### Under the hood
+
+`nm` prints the symbol table of an object file:
+
+```text
+$ nm main.o
+                 U _Z3addii        // U: undefined, still missing
+0000000000000000 T main            // T: defined here, in .text
+```
+
+When you hit a link error, `nm` tells you at once which file has a symbol and which one lacks it. Why `add` shows up as `_Z3addii` is covered in the Name mangling part.
+
+### Common mistakes
+
+**`undefined reference to 'add(int, int)'`.** A promise nobody kept. Look for the cause in this order:
+
+1. `math.cpp` is missing from the build command or from CMake.
+2. The function is declared but its body was never written.
+3. The signatures differ: the header says `add(int, int)` and the `.cpp` says `add(int, long)`. With member functions people often forget `Foo::` before the name.
+4. A library is missing, for example no `-lmath`.
+
+**`multiple definition of 'add(int, int)'`.** There are two definitions. Usually a function body sits in a header without `inline`. The ODR part explains this in detail.
+
+**Placing a static library before the file that needs it.** `g++ -lmath main.o` may report missing symbols. The linker reads left to right: it meets `-lmath` while nobody needs anything and skips it, and when it reaches `main.o` it is too late. Write `g++ main.o -lmath`.
+
+## 4. The ODR
+
+### What it is
+
+The **One Definition Rule**: every function and every variable has **exactly one** definition in the whole program. You may declare it as often as you like.
+
+The reason is simple: with two different bodies for `add`, which one should the linker connect to?
+
+But there are exceptions, because classes, templates and small functions usually live in headers, and headers are pasted into many `.cpp` files:
+
+| What is defined | Within one `.cpp` file | In the whole program |
+|---|---|---|
+| Ordinary functions, global variables | once | once |
+| Classes, `enum`s | once | many times, all **identical** |
+| Templates, `inline` functions and variables | once | many times, all **identical** |
+
+### How to use it
+
+```cpp run
+#include <iostream>
+
+int counter();                          // declare
+int counter();                          // declare again, no problem
+
+inline int version() { return 3; }      // inline: fine even when the header is pasted into many files
+
+int counter() {                         // define: only once
     static int n = 0;
     return ++n;
 }
@@ -70,66 +242,180 @@ int main() {
 2 3
 ```
 
-### Static and shared libraries
+The rule that follows: **a header contains only** declarations, classes, templates and `inline` functions. Member functions whose bodies are written inside the class are `inline` automatically.
 
-- **Static** (`.a`, `.lib`): a bundle of object files. The linker copies the parts you use into the executable.
-- **Shared** (`.so`, `.dll`): a separate file loaded at run time and shared between processes. The first call goes through the PLT/GOT tables to find the address.
+### Under the hood
 
-## 2. Usage and pitfalls
+For an `inline` function the compiler marks the symbol as **weak** (the letter `W` in `nm`). When the linker meets several weak copies with the same name, it keeps one and drops the rest. It does **not compare** them. So if the copies differ, nobody tells you.
 
-- Headers hold only declarations, classes, templates and `inline` functions. Ordinary function definitions go in a `.cpp`.
-- Every header has `#pragma once` or an include guard.
-- Include only what you need; use a forward declaration (`class Foo;`) when a pointer or reference is enough.
+### Common mistakes
 
-### Reading errors: which step is it?
+**Believing an include guard prevents `multiple definition`.** An include guard only stops double pasting within **the same** `.cpp` file. Two different `.cpp` files that include the header each still get a copy, and the linker sees two. Add `inline`, or move the body to a `.cpp`.
 
-| Message | Step | Usual cause |
+**Two classes with the same name in two `.cpp` files.** This is the hardest bug in this lesson to find:
+
+```cpp
+// list.cpp
+struct Node { int value; Node() : value(0) {} };
+
+// tree.cpp
+struct Node { int value; Node* left; Node() : value(0), left(nullptr) {} };
+```
+
+A constructor written inside the class is `inline`, so both files produce the symbol `Node::Node()`. The linker keeps one, say the one from `tree.cpp`. When `list.cpp` creates its 4 byte `Node`, it calls the constructor meant for a 16 byte `Node`, which overwrites the memory next to it. No compile error, no link error. To avoid this, put anything used in a single `.cpp` into an **anonymous namespace**, see [static, extern and linkage](#/en/l/static-linkage).
+
+## 5. Name mangling
+
+### What it is
+
+C++ allows several functions called `add` as long as their parameters differ. But the linker compares only **names**, it knows nothing about types. Two symbols both called `add` would be chaos.
+
+The solution: the compiler **encodes the parameter types into the name**. That is name mangling. With GCC and Clang:
+
+| Declaration | Symbol | How to read it |
 |---|---|---|
-| `foo.h: No such file` | preprocessing | missing `-I` path |
-| `'x' was not declared` | compiling | missing include, wrong name |
-| `undefined reference to 'f()'` | linking | missing `.cpp` or library, no function body, mismatched signature |
-| `multiple definition of 'f()'` | linking | defined in a header without `inline` |
-| `cannot open shared object file` | run time | the `.so` was not found |
+| `int add(int, int)` | `_Z3addii` | `_Z`, a name of `3` letters, `add`, two `i` for two `int`s |
+| `double add(double, double)` | `_Z3adddd` | the last two `d`s are two `double`s |
+| `extern "C" int add(int, int)` | `add` | not encoded |
 
-### Mistake 1: thinking an include guard prevents duplicate definitions
+### How to use it
 
-An include guard only stops a header from being pasted twice into **the same** `.cpp`. Two different `.cpp` files still get one copy each, and the linker reports `multiple definition`. Use `inline`, or move the body into a `.cpp`.
+`extern "C"` tells the compiler not to encode this name. You need it when C, Python, Rust or another program must find the function by its plain name.
 
-### Mistake 2: static libraries in the wrong order
+```cpp run asm
+#include <iostream>
 
-`g++ -lmath main.o` may report missing symbols: the linker reads from left to right, sees `-lmath` when nobody needs anything yet, and skips it. Write `g++ main.o -lmath`.
+int add(int a, int b) { return a + b; }                     // _Z3addii
+double add(double a, double b) { return a + b; }            // _Z3adddd
+extern "C" int c_add(int a, int b) { return a + b; }        // c_add
 
-### Mistake 3: two classes with the same name in two `.cpp` files
+int main() {
+    std::cout << add(1, 2) << " " << add(1.5, 2.0) << " " << c_add(3, 4) << "\n";
+}
+```
+```output
+3 3.5 7
+```
 
-Two files each have a different `struct Node`, both with inline functions: that breaks the ODR and the linker picks one at random. Put them in an **anonymous namespace**.
+Press "View assembly" to see the three names in real output. To turn a symbol back into something readable, use `c++filt _Z3addii`.
 
-### Mistake 4: two headers that include each other
+### Under the hood
 
-If `a.h` includes `b.h` and the other way round, one of them will be missing a declaration. Use a forward declaration on one side and include the header in the `.cpp`.
+The return type of an ordinary function is **not** part of the name. That is why two functions that differ only in return type cannot coexist: they would have the same symbol.
 
-## 3. Comparison
+Each vendor encodes names its own way. GCC and Clang agree, MSVC is completely different. This is one reason a C++ library built with MSVC does not link with code built by GCC.
 
-| | Static library | Shared library |
+### Common mistakes
+
+**Calling a C library without `extern "C"`.** The library has the symbol `foo`, but C++ looks for `_Z3fooi`, so you get `undefined reference to 'foo(int)'` even though the right library is linked. C headers usually take care of this themselves:
+
+```cpp
+#ifdef __cplusplus              // defined only by C++ compilers
+extern "C" {
+#endif
+int foo(int);
+#ifdef __cplusplus
+}
+#endif
+```
+
+**Overloading an `extern "C"` function.** Not possible, because both functions would have the same plain name.
+
+## 6. Static and shared libraries
+
+### What it is
+
+A library is a package of object files that somebody already compiled. There are two ways to bring it into your program:
+
+- **Static** (`.a`, `.lib` on Windows): the linker **copies** the parts you use into the executable.
+- **Shared** (`.so`, `.dll` on Windows): the executable only records "I need `libmath.so`". When it **runs**, the operating system finds that file and loads it.
+
+```diagram static-shared-lib
+1. **Static**: each program carries its own copy, both in the file and in RAM.
+2. **Shared**: the executable is small. Two programs share one copy of the code in RAM.
+3. When the library gets a fix, the shared version only needs a new `.so` file. The static version means relinking every program.
+```
+
+### How to use it
+
+```text
+ar rcs libmath.a math.o                     // make a static library
+g++ -shared -fPIC math.cpp -o libmath.so    // make a shared library
+g++ main.o -L. -lmath -o app                // use it: -L says where, -lmath means libmath
+```
+
+`-lmath` adds the prefix `lib` and the suffix `.so` or `.a` for you. If both exist, GCC prefers the shared one.
+
+### Under the hood
+
+At compile time nobody knows at which address `libmath.so` will be loaded. So a call to `add` goes through a table of addresses (called the PLT and GOT). The system finds the real address and writes it into the table once, when the library is loaded or on the first call. After that each call is just a table read and a jump, which costs very little.
+
+The **ABI** (application binary interface) is the machine level agreement between a program and a library: how many bytes a struct has, where each member sits, the order of virtual functions, the names of symbols. If you replace the `.so` and the ABI changed, the old program misbehaves without any compile error. For example the new library adds a member to a public struct: the old program still allocates 8 bytes, while the new library writes 12 bytes into it.
+
+### When to use it
+
+- **Static**: you want to ship a single executable and not worry about what the user's machine lacks.
+- **Shared**: many programs use it, you want to patch the library without rebuilding, or you load plugins at run time.
+
+### Common mistakes
+
+**`error while loading shared libraries: libmath.so: cannot open shared object file`.** It builds, then fails when run. The linker found the library thanks to `-L`, but at run time the system does not look there. Run `ldd app` to see what is missing. Fixes: install the library in a system folder, record the path in the executable with `-Wl,-rpath,...`, or set `LD_LIBRARY_PATH` while experimenting.
+
+## 7. Putting it together
+
+**Follow one function down the whole line.** A small project with three files:
+
+```cpp
+// math.h
+#pragma once
+int add(int a, int b);                          // declaration only
+inline int twice(int x) { return 2 * x; }       // a small function in a header needs inline
+
+// math.cpp
+#include "math.h"
+int add(int a, int b) { return a + b; }         // the only definition
+
+// main.cpp
+#include "math.h"
+int main() { return add(1, twice(2)); }
+```
+
+1. **Preprocessing**: `math.h` is pasted into both `.cpp` files. Each now has the promise about `add` and a copy of `twice`.
+2. **Compiling** `main.cpp`: it sees the promise, so calling `add` is fine, and it notes "need `_Z3addii`". `twice` has a body, so the file has it, marked weak.
+3. **Compiling** `math.cpp`: it notes "have `_Z3addii`", and may also hold a weak copy of `twice`.
+4. **Linking**: connect `_Z3addii` to `math.o`, keep one copy of `twice`. Done.
+
+**From the message to the step:**
+
+| Message | Step | What to do |
 |---|---|---|
-| Executable size | large | small |
-| Updating | link again | replace the `.so` if the ABI is unchanged |
-| RAM when many processes use it | one copy each | code is shared |
+| `foo.h: No such file` | preprocessing | fix the path, add `-I` |
+| `'x' was not declared` | compiling | add the `#include`, fix the name |
+| `undefined reference to 'f()'` | linking | add the `.cpp` or library, write the body, fix the signature |
+| `multiple definition of 'f()'` | linking | add `inline`, or move the body to a `.cpp` |
+| `cannot open shared object file` | run time | tell the system where the `.so` is |
+
+**What goes where?**
+
+| In a header | In a `.cpp` |
+|---|---|
+| function declarations, `extern` variables | function bodies, variable definitions |
+| classes, `enum`s | helper functions and classes, in an anonymous namespace |
+| templates, `inline` and `constexpr` functions | the `#include`s only the bodies need |
+
+**Static or shared:**
+
+| | Static | Shared |
+|---|---|---|
+| Size of the executable | large | small |
+| Updating the library | relink | replace the `.so`, if the ABI is unchanged |
+| RAM with many processes | one copy each | the code is shared |
 | Deployment | one file, simple | must ship the right version |
-| Function calls | direct | one extra indirect step |
+| Calling a function | direct | one extra indirection |
 
-| | Declaration | Definition |
-|---|---|---|
-| Function | `int f(int);` | `int f(int x) { return x; }` |
-| Global variable | `extern int n;` | `int n = 5;` |
-| Class | `class A;` | `class A { ... };` |
-| How many | any number | as the ODR allows |
+**What if the project takes forever to build?** You now know where the time goes, so each remedy has a reason: fewer `#include`s in headers and more forward declarations (less text to reread), precompiled headers or C++20 modules (read it once), `ccache` (do not recompile what did not change), parallel builds, and fewer templates instantiated again in many files.
 
-| | `#include "x.h"` | `#include <x>` |
-|---|---|---|
-| Looks in | the current directory first, then the system | system directories and `-I` |
-| Use for | your project's headers | libraries |
-
-## 4. Interview questions
+## 8. Interview questions
 
 ### [bl-steps] [fresher] What are the steps from a .cpp file to an executable?
 @short
@@ -245,7 +531,7 @@ C++20 modules address the root of the include problem, but the build tools are s
 - ccache, PCH, parallel
 - a faster linker
 
-## 5. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 
