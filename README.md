@@ -4,7 +4,9 @@ Trang ôn phỏng vấn C++ song ngữ Việt - Anh. Mỗi chủ đề đi từ 
 
 *A bilingual (Vietnamese and English) C++ interview prep site: how things work down to the CPU and memory, interview questions with detailed answers, and coding exercises graded by tests.*
 
-Trang đang được viết dần; chủ đề chưa có hiện "Đang viết". *Work in progress; unfinished topics are marked "In progress".*
+**Mở trang / Open the site: https://havipo0o0o.github.io/Web_C_plus_plus_ha10/**
+
+Có 38 chủ đề, hơn 300 câu hỏi từ Fresher tới Senior, hơn 120 bài code, và phỏng vấn thử bằng cách gõ hoặc nói. *38 topics, 300+ questions from fresher to senior, 120+ coding exercises, and mock interviews by typing or speaking.*
 
 ## Chạy trên máy
 

@@ -317,7 +317,8 @@
      "id": "solid-patterns",
      "vi": "SOLID và design pattern",
      "en": "SOLID and design patterns",
-     "tags": "singleton observer factory dependency injection"
+     "tags": "singleton observer factory dependency injection",
+     "ready": true
     }
    ]
   }

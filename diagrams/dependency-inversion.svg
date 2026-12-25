@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+<g class="text"><rect class="box" x="14" y="24" width="140" height="38"/><text x="84" y="48" class="m mid">OrderService</text></g>
+<g data-to="1"><g class="data"><rect class="box" x="246" y="24" width="140" height="38"/><text x="316" y="48" class="m mid">MySqlStore</text></g><g class="red"><path class="arr" d="M154 43h81"/><path class="tip" d="M246 43l-11-5v10z"/></g></g>
+<g data-from="2"><g class="ro"><rect class="box dash" x="246" y="24" width="140" height="38"/><text x="316" y="48" class="m mid">Store</text></g><text x="316" y="16" class="d mid" data-en="interface">giao diện</text><g class="gray"><path class="arr" d="M154 43h81"/><path class="tip" d="M246 43l-11-5v10z"/></g><g class="data"><rect class="box" x="246" y="130" width="140" height="38"/><text x="316" y="154" class="m mid">MySqlStore</text></g><g class="gray"><path class="arr" d="M316 130v-57"/><path class="tip" d="M316 62l-5 11h10z"/></g><text x="306" y="102" class="d end" data-en="implements">cài đặt</text></g>
+<g data-from="3"><g class="stack"><rect class="box" x="14" y="130" width="140" height="38"/><text x="84" y="154" class="m mid">main</text></g><g class="stack"><path class="arr dash" d="M84 130v-57"/><path class="tip" d="M84 62l-5 11h10z"/></g><text x="94" y="102" class="d" data-en="passes it in">truyền vào</text></g>
+<g data-from="4"><g class="heap"><rect class="box hot" x="246" y="180" width="140" height="38"/><text x="316" y="204" class="m mid">FakeStore</text></g><text x="236" y="204" class="d end" data-en="in tests">khi test</text></g>
+<g data-to="1"><text x="14" y="246" class="d" data-en="tied to one database, needs MySQL to test">dính chặt vào một DB, test phải có MySQL</text></g>
+<g data-from="2" data-to="2"><text x="14" y="246" class="d" data-en="both sides depend on the interface">hai bên cùng phụ thuộc vào giao diện</text></g>
+<g data-from="3" data-to="3"><text x="14" y="246" class="d" data-en="dependency injection: main picks the class">dependency injection: main chọn class thật</text></g>
+<g data-from="4"><text x="14" y="246" class="d" data-en="swap it without touching OrderService">đổi mà không sửa OrderService</text></g>
+</svg>
