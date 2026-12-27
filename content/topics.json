@@ -33,6 +33,13 @@
      "tags": "storage duration global",
      "ready": true,
      "must": true
+    },
+    {
+     "id": "c-vs-cpp",
+     "vi": "C và C++ khác nhau ở đâu",
+     "en": "C versus C++",
+     "tags": "c khác c++ extern \"C\" malloc void* callback function pointer goto cleanup opaque flexible array restrict vla embedded nhúng",
+     "ready": true
     }
    ]
   },
@@ -118,10 +125,25 @@
      "must": true
     },
     {
+     "id": "operators-friend",
+     "vi": "Nạp chồng toán tử và friend",
+     "en": "Operator overloading and friend",
+     "tags": "operator overload operator<< operator== spaceship <=> friend explicit operator bool prefix postfix ++ literal",
+     "ready": true
+    },
+    {
      "id": "virtual-vtable",
      "vi": "Virtual, vtable và object slicing",
      "en": "Virtual functions, vtables and slicing",
      "tags": "vptr override destructor pure virtual abstract đa hình polymorphism",
+     "ready": true,
+     "must": true
+    },
+    {
+     "id": "inheritance-diamond",
+     "vi": "Đa kế thừa và kim cương",
+     "en": "Multiple inheritance and the diamond",
+     "tags": "diamond problem virtual inheritance base class public protected private composition is-a has-a interface kế thừa ảo",
      "ready": true,
      "must": true
     },

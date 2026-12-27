@@ -1,0 +1,264 @@
+=== id-predict-order
+level: 1
+time: 7
+title.vi: Ai được tạo trước?
+title.en: Who is built first?
+--- desc.vi
+Viết ra những gì chương trình in.
+--- desc.en
+Write down what the program prints.
+--- code
+#include <iostream>
+
+struct Base { Base(char c = '?') { std::cout << "Base" << c << " "; } };
+struct Left : virtual Base { Left() : Base('L') { std::cout << "Left "; } };
+struct Right : virtual Base { Right() : Base('R') { std::cout << "Right "; } };
+struct Both : Right, Left { Both() { std::cout << "Both\n"; } };
+
+struct Member { Member() { std::cout << "Member "; } ~Member() { std::cout << "~Member "; } };
+struct Parent { Parent() { std::cout << "Parent "; } ~Parent() { std::cout << "~Parent\n"; } };
+struct Child : Parent { Member m; Child() { std::cout << "Child\n"; } ~Child() { std::cout << "~Child "; } };
+
+int main() {
+    Left l;
+    std::cout << "\n";
+    Both b;
+    Child c;
+}
+--- expected
+BaseL Left 
+Base? Right Left Both
+Parent Member Child
+~Child ~Member ~Parent
+--- hints.vi
+- `Left l;` đứng một mình, nên `Left` là lớp cuối cùng và lời gọi `Base('L')` của nó được dùng.
+- Trong `Both`, lớp cuối cùng không gọi `Base(...)`, nên `Base` dùng giá trị mặc định.
+- Các lớp cha được tạo theo thứ tự ghi trong khai báo: `Right` trước `Left`.
+--- hints.en
+- `Left l;` stands alone, so `Left` is the most derived class and its call `Base('L')` is used.
+- In `Both`, the most derived class does not call `Base(...)`, so the default argument is used.
+- Bases are built in the order of the declaration: `Right` before `Left`.
+--- explain.vi
+- Dòng 1: `Left` tự tạo `Base` với `'L'`.
+- Dòng 2: chỉ một `Base`, do `Both` tạo. `Both` không nói gì nên dùng `'?'`. Lời gọi `'L'` và `'R'` bị bỏ qua.
+- Dòng 3 và 4: cha, thành viên, thân constructor; hủy theo thứ tự ngược lại.
+--- explain.en
+- Line 1: `Left` builds `Base` itself with `'L'`.
+- Line 2: a single `Base`, built by `Both`. `Both` says nothing, so `'?'` is used. The calls with `'L'` and `'R'` are ignored.
+- Lines 3 and 4: base, member, constructor body; destruction runs in reverse.
+
+=== id-fix-diamond
+level: 3
+time: 12
+title.vi: Một nhân viên, hai số lương
+title.en: One employee, two salaries
+--- desc.vi
+`TeachingAssistant` vừa là sinh viên, vừa là nhân viên. Cả hai đều là `Person` và dùng chung một tên. Hiện tại object có hai `Person`, nên đổi tên qua bên này thì bên kia vẫn là tên cũ.
+
+Sửa để:
+
+- chỉ có **một** `Person` trong object;
+- `TeachingAssistant ta("An")` đặt đúng tên, và `ta.name` viết được;
+- `Student("Bo")` và `Employee("Chi")` đứng một mình vẫn đúng.
+--- desc.en
+A `TeachingAssistant` is both a student and an employee. Both are a `Person` and must share one name. Right now the object holds two `Person`s, so renaming through one side leaves the old name on the other.
+
+Fix it so that:
+
+- the object contains exactly **one** `Person`;
+- `TeachingAssistant ta("An")` sets the right name, and `ta.name` compiles;
+- `Student("Bo")` and `Employee("Chi")` still work on their own.
+--- starter
+#include <iostream>
+#include <string>
+
+struct Person {
+    std::string name;
+    explicit Person(std::string n) : name(std::move(n)) {}
+};
+struct Student : Person {
+    explicit Student(std::string n) : Person(std::move(n)) {}
+};
+struct Employee : Person {
+    explicit Employee(std::string n) : Person(std::move(n)) {}
+};
+struct TeachingAssistant : Student, Employee {
+    explicit TeachingAssistant(std::string n) : Student(n), Employee(n) {}
+};
+
+int main() {
+    TeachingAssistant ta("An");
+    Student& s = ta;
+    Employee& e = ta;
+    s.name = "Binh";
+    std::cout << s.name << " " << e.name << "\n";   // Binh Binh
+}
+--- solution
+#include <iostream>
+#include <string>
+
+struct Person {
+    std::string name;
+    explicit Person(std::string n) : name(std::move(n)) {}
+};
+struct Student : virtual Person {
+    explicit Student(std::string n) : Person(std::move(n)) {}
+};
+struct Employee : virtual Person {
+    explicit Employee(std::string n) : Person(std::move(n)) {}
+};
+struct TeachingAssistant : Student, Employee {
+    // lớp cuối cùng phải tự tạo Person / the most derived class must build Person itself
+    explicit TeachingAssistant(std::string n) : Person(n), Student(n), Employee(n) {}
+};
+
+int main() {
+    TeachingAssistant ta("An");
+    Student& s = ta;
+    Employee& e = ta;
+    s.name = "Binh";
+    std::cout << s.name << " " << e.name << "\n";   // Binh Binh
+}
+--- wrong
+#include <string>
+struct Person { std::string name; explicit Person(std::string n = "?") : name(std::move(n)) {} };
+struct Student : virtual Person { explicit Student(std::string n) : Person(std::move(n)) {} };
+struct Employee : virtual Person { explicit Employee(std::string n) : Person(std::move(n)) {} };
+struct TeachingAssistant : Student, Employee { explicit TeachingAssistant(std::string n) : Student(n), Employee(n) {} };
+--- tests
+template <class T> concept OneName = requires(T t) { t.name; };
+template <class T> std::string nameOf(T& t) { if constexpr (OneName<T>) return t.name; else return "ambiguous"; }
+TEST("Chỉ còn một Person|Exactly one Person") { TeachingAssistant t("An"); static_cast<Student&>(t).name = "Binh"; CHECK_EQ(static_cast<Employee&>(t).name, std::string("Binh")); }
+TEST("Tên ban đầu đúng|The initial name is right") { TeachingAssistant t("An"); CHECK_EQ(nameOf(t), std::string("An")); }
+HIDDEN("Đứng một mình vẫn đúng|Still right on their own") { Student s("Bo"); Employee e("Chi"); CHECK_EQ(s.name, std::string("Bo")); CHECK_EQ(e.name, std::string("Chi")); }
+--- hints.vi
+- Chữ `virtual` đặt ở `Student` và `Employee`, không phải ở `TeachingAssistant`.
+- Sau đó compiler báo thiếu `Person()`. Ai phải tạo `Person` khi đó?
+- Thêm `Person(n)` vào danh sách khởi tạo của `TeachingAssistant`.
+--- hints.en
+- The word `virtual` goes on `Student` and `Employee`, not on `TeachingAssistant`.
+- The compiler then complains about a missing `Person()`. Who has to build `Person` now?
+- Add `Person(n)` to the initializer list of `TeachingAssistant`.
+--- explain.vi
+Với kế thừa ảo, hai lời gọi `Person(...)` trong `Student` và `Employee` bị bỏ qua khi object thật là `TeachingAssistant`. Lớp cuối cùng phải tự gọi.
+
+Cách sửa "nhanh" là thêm constructor mặc định cho `Person` để hết lỗi biên dịch. Khi đó tên lặng lẽ thành giá trị mặc định: lỗi biên dịch đã biến thành lỗi lúc chạy, tệ hơn.
+--- explain.en
+With virtual inheritance the two `Person(...)` calls in `Student` and `Employee` are ignored when the real object is a `TeachingAssistant`. The most derived class has to make the call itself.
+
+A "quick" fix is to give `Person` a default constructor so that it compiles. Then the name silently becomes the default value: a compile error has turned into a run-time bug, which is worse.
+
+=== id-write-abilities
+level: 4
+time: 18
+title.vi: Nhiều khả năng, một object
+title.en: Several abilities, one object
+--- desc.vi
+Có hai interface: `Readable` (`std::string read()`) và `Writable` (`void write(const std::string&)`). Viết:
+
+- `class Buffer`: vừa đọc vừa ghi. `write` nối thêm vào cuối, `read` trả về toàn bộ và làm rỗng.
+- `void copyAll(Readable& from, Writable& to)`: đọc hết từ bên này rồi ghi sang bên kia. Không ghi gì nếu bên kia rỗng.
+- `int abilities(const Readable* r)`: trả về 2 nếu object đó **còn** là `Writable`, 1 nếu chỉ đọc được, 0 nếu `r` là null.
+--- desc.en
+There are two interfaces: `Readable` (`std::string read()`) and `Writable` (`void write(const std::string&)`). Write:
+
+- `class Buffer`: both readable and writable. `write` appends, `read` returns everything and empties the buffer.
+- `void copyAll(Readable& from, Writable& to)`: reads everything from one side and writes it to the other. If there was nothing to read, do not call `write`.
+- `int abilities(const Readable* r)`: returns 2 if that object is **also** `Writable`, 1 if it is only readable, and 0 for null.
+--- starter
+#include <iostream>
+#include <string>
+
+struct Readable { virtual ~Readable() = default; virtual std::string read() = 0; };
+struct Writable { virtual ~Writable() = default; virtual void write(const std::string& s) = 0; };
+
+class Buffer : public Readable {
+    std::string data;
+public:
+    std::string read() override { return data; }
+    void write(const std::string& s) { data = s; }
+};
+
+void copyAll(Readable& from, Writable& to) {
+    (void)from; (void)to;
+}
+
+int abilities(const Readable* r) {
+    return r ? 1 : 0;
+}
+
+int main() {
+    Buffer b;
+    b.write("ab");
+    b.write("cd");
+    std::cout << b.read() << " " << abilities(&b) << "\n";   // abcd 2
+}
+--- solution
+#include <iostream>
+#include <string>
+#include <utility>
+
+struct Readable { virtual ~Readable() = default; virtual std::string read() = 0; };
+struct Writable { virtual ~Writable() = default; virtual void write(const std::string& s) = 0; };
+
+class Buffer : public Readable, public Writable {
+    std::string data;
+public:
+    std::string read() override { return std::exchange(data, {}); }   // trả về và để lại chuỗi rỗng / hand it over and leave an empty string
+    void write(const std::string& s) override { data += s; }
+};
+
+void copyAll(Readable& from, Writable& to) {
+    std::string s = from.read();
+    if (!s.empty()) to.write(s);
+}
+
+int abilities(const Readable* r) {
+    if (!r) return 0;
+    return dynamic_cast<const Writable*>(r) ? 2 : 1;   // đi ngang sang lớp cha kia / a sideways cast to the other base
+}
+
+int main() {
+    Buffer b;
+    b.write("ab");
+    b.write("cd");
+    std::cout << b.read() << " " << abilities(&b) << "\n";   // abcd 2
+}
+--- wrong
+#include <string>
+struct Readable { virtual ~Readable() = default; virtual std::string read() = 0; };
+struct Writable { virtual ~Writable() = default; virtual void write(const std::string& s) = 0; };
+class Buffer : public Readable, public Writable {
+    std::string data;
+public:
+    std::string read() override { return data; }
+    void write(const std::string& s) override { data += s; }
+};
+void copyAll(Readable& from, Writable& to) { to.write(from.read()); }
+int abilities(const Readable* r) { return !r ? 0 : dynamic_cast<const Buffer*>(r) ? 2 : 1; }
+--- tests
+#include <type_traits>
+struct Fixed : Readable { std::string s; explicit Fixed(std::string v) : s(std::move(v)) {} std::string read() override { return s; } };
+struct Count : Writable { int n = 0; std::string all; void write(const std::string& s) override { ++n; all += s; } };
+struct Pipe : Readable, Writable { std::string read() override { return ""; } void write(const std::string&) override {} };
+TEST("Buffer có cả hai khả năng|Buffer has both abilities") { CHECK((std::is_base_of_v<Readable, Buffer>)); CHECK((std::is_base_of_v<Writable, Buffer>)); }
+TEST("Ghi nối, đọc xong thì rỗng|Appends, and reading empties it") { Buffer b; b.write("ab"); b.write("cd"); CHECK_EQ(b.read(), std::string("abcd")); CHECK_EQ(b.read(), std::string("")); }
+TEST("copyAll") { Fixed f("xy"); Count c; copyAll(f, c); CHECK_EQ(c.all, std::string("xy")); Fixed e(""); copyAll(e, c); CHECK_EQ(c.n, 1); }
+TEST("abilities") { Fixed f("x"); CHECK_EQ(abilities(&f), 1); CHECK_EQ(abilities(nullptr), 0); }
+HIDDEN("Class khác cũng có hai khả năng|Another class with both abilities") { Pipe p; CHECK_EQ(abilities(&p), 2); }
+--- hints.vi
+- `class Buffer : public Readable, public Writable`, và đánh dấu `override` cho cả hai hàm.
+- `std::exchange(data, {})` trả giá trị cũ và gán giá trị mới trong một bước.
+- `dynamic_cast` đi **ngang** được, từ lớp cha này sang lớp cha kia của cùng một object.
+--- hints.en
+- `class Buffer : public Readable, public Writable`, with `override` on both functions.
+- `std::exchange(data, {})` returns the old value and assigns the new one in a single step.
+- `dynamic_cast` can go **sideways**, from one base to another base of the same object.
+--- explain.vi
+`copyAll` chỉ biết hai interface, nên dùng được với file, socket hay bộ đệm trong test mà không sửa dòng nào.
+
+Trong `abilities`, hỏi `dynamic_cast<const Buffer*>` là sai: nó hỏi "có đúng là class `Buffer` không" thay vì "có **khả năng** ghi không".
+--- explain.en
+`copyAll` knows only the two interfaces, so it works with files, sockets or a test buffer without changing a line.
+
+In `abilities`, asking for `dynamic_cast<const Buffer*>` is wrong: it asks "is this the class `Buffer`" instead of "does it have the **ability** to write".

@@ -6,7 +6,7 @@ Trang ôn phỏng vấn C++ song ngữ Việt - Anh. Mỗi chủ đề đi từ 
 
 **Mở trang / Open the site: https://havipo0o0o.github.io/Web_C_plus_plus_ha10/**
 
-Có 43 chủ đề, hơn 350 câu hỏi từ Fresher tới Senior, hơn 140 bài code, và phỏng vấn thử bằng cách gõ hoặc nói. *43 topics, 350+ questions from fresher to senior, 140+ coding exercises, and mock interviews by typing or speaking.*
+Có 46 chủ đề, hơn 380 câu hỏi từ Fresher tới Senior, hơn 150 bài code, và phỏng vấn thử bằng cách gõ hoặc nói. *46 topics, 380+ questions from fresher to senior, 150+ coding exercises, and mock interviews by typing or speaking.*
 
 ## Có gì trong web
 

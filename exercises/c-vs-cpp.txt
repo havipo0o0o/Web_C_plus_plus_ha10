@@ -1,0 +1,276 @@
+=== cc-predict-sizes
+level: 1
+time: 6
+title.vi: Cùng dòng code, chạy bằng C++
+title.en: The same lines, run as C++
+--- desc.vi
+Đoạn code này được biên dịch bằng compiler **C++**, kiểu số thông thường trên máy 64 bit. Viết ra những gì nó in.
+--- desc.en
+This is compiled with a **C++** compiler on a normal 64-bit machine. Write down what it prints.
+--- code
+#include <cstdio>
+#include <type_traits>
+
+struct Empty {};
+struct Plain { int a; char b; };
+struct WithVirtual { virtual ~WithVirtual() = default; int a = 0; };
+
+int main() {
+    std::printf("%zu %zu %zu\n", sizeof('a'), sizeof(1 == 1), sizeof(Empty));
+    std::printf("%d %d\n", std::is_standard_layout_v<Plain>, std::is_standard_layout_v<WithVirtual>);
+    const char* s = "hi";
+    std::printf("%zu %zu\n", sizeof(s), sizeof("hi"));
+}
+--- expected
+1 1 1
+1 0
+8 3
+--- hints.vi
+- Trong C++, `'a'` là `char` và kết quả so sánh là `bool`.
+- Class có hàm ảo không còn là standard layout.
+- `s` là con trỏ, còn `"hi"` là mảng 3 ký tự kể cả `'\0'`.
+--- hints.en
+- In C++ `'a'` is a `char` and a comparison gives a `bool`.
+- A class with a virtual function is no longer standard layout.
+- `s` is a pointer, while `"hi"` is an array of 3 characters including `'\0'`.
+--- explain.vi
+- Cùng dòng đầu tiên, compiler C sẽ in 4 cho hai số đầu. Struct rỗng thì C chuẩn không cho phép.
+- `WithVirtual` có thêm vptr, thứ mà C không biết, nên không đưa thẳng cho code C được.
+- `sizeof("hi")` là 3. Đây cũng là lý do `sizeof` trên tham số `char s[]` cho kết quả sai: ở đó nó đã thành con trỏ.
+--- explain.en
+- A C compiler would print 4 for the first two numbers. Standard C does not allow the empty struct at all.
+- `WithVirtual` carries a vptr, which C knows nothing about, so it cannot be handed to C code directly.
+- `sizeof("hi")` is 3. The same fact explains why `sizeof` on a `char s[]` parameter is wrong: there it has already become a pointer.
+
+=== cc-fix-callback
+level: 3
+time: 12
+title.vi: Callback chỉ đếm được một nơi
+title.en: A callback that serves only one caller
+--- desc.vi
+`scan_numbers` là hàm của thư viện C: nó gọi `cb(value, user)` cho từng số. Người viết `sumPositive` không biết dùng `user` nên đã dùng biến toàn cục, khiến gọi lần thứ hai ra kết quả sai, và không lồng nhau được.
+
+Viết lại `sumPositive` không dùng biến toàn cục hay `static`, và **không sửa** `scan_numbers`.
+--- desc.en
+`scan_numbers` is a C library function that calls `cb(value, user)` for every number. The author of `sumPositive` did not know what `user` is for and used a global variable, so the second call gives a wrong result and calls cannot be nested.
+
+Rewrite `sumPositive` without any global or `static` variable, and do **not** change `scan_numbers`.
+--- starter
+#include <iostream>
+#include <vector>
+
+extern "C" {
+typedef void (*number_cb)(int value, void* user);
+void scan_numbers(const int* a, int n, number_cb cb, void* user) {
+    for (int i = 0; i < n; ++i) cb(a[i], user);
+}
+}
+
+static long long total = 0;
+static void add(int value, void*) { if (value > 0) total += value; }
+
+long long sumPositive(const std::vector<int>& v) {
+    scan_numbers(v.data(), static_cast<int>(v.size()), add, nullptr);
+    return total;
+}
+
+int main() {
+    std::cout << sumPositive({1, -2, 3}) << "\n";   // 4
+}
+--- solution
+#include <iostream>
+#include <vector>
+
+extern "C" {
+typedef void (*number_cb)(int value, void* user);
+void scan_numbers(const int* a, int n, number_cb cb, void* user) {
+    for (int i = 0; i < n; ++i) cb(a[i], user);
+}
+}
+
+long long sumPositive(const std::vector<int>& v) {
+    long long total = 0;                                   // mỗi lần gọi có tổng riêng / every call has its own total
+    scan_numbers(v.data(), static_cast<int>(v.size()), [](int value, void* user) {
+        if (value > 0) *static_cast<long long*>(user) += value;
+    }, &total);
+    return total;
+}
+
+int main() {
+    std::cout << sumPositive({1, -2, 3}) << "\n";   // 4
+}
+--- wrong
+#include <vector>
+extern "C" {
+typedef void (*number_cb)(int value, void* user);
+void scan_numbers(const int* a, int n, number_cb cb, void* user) { for (int i = 0; i < n; ++i) cb(a[i], user); }
+}
+long long sumPositive(const std::vector<int>& v) {
+    int total = 0;
+    scan_numbers(v.data(), static_cast<int>(v.size()), [](int value, void* user) { if (value > 0) *static_cast<int*>(user) += value; }, &total);
+    return total;
+}
+--- tests
+TEST("Một lần gọi|One call") { CHECK_EQ(sumPositive({1, -2, 3}), 4); }
+TEST("Gọi nhiều lần không cộng dồn|Repeated calls do not add up") { CHECK_EQ(sumPositive({5}), 5); CHECK_EQ(sumPositive({5}), 5); CHECK_EQ(sumPositive({}), 0); }
+HIDDEN("Tổng vượt quá int|A total larger than int") { std::vector<int> v(3, 2000000000); CHECK_EQ(sumPositive(v), 6000000000LL); }
+--- hints.vi
+- `user` là `void*` để **bạn** gửi kèm bất cứ thứ gì. Gửi địa chỉ của biến tổng cục bộ.
+- Lambda không capture đổi được thành con trỏ hàm.
+- Trong callback, `static_cast` về đúng kiểu đã gửi: `long long*`, không phải `int*`.
+--- hints.en
+- `user` is a `void*` for **you** to send along anything you like. Send the address of a local total.
+- A lambda without captures converts to a function pointer.
+- Inside the callback, `static_cast` back to exactly the type you sent: `long long*`, not `int*`.
+--- explain.vi
+Mọi thư viện C tử tế đều có tham số `void*` này: `pthread_create`, `qsort_r`, SQLite, curl. Nó là cách C làm ra "closure".
+
+Biến toàn cục còn làm hàm không dùng được từ hai thread cùng lúc. Bản mới không chia sẻ gì nên an toàn.
+--- explain.en
+Every decent C library has this `void*` parameter: `pthread_create`, `qsort_r`, SQLite, curl. It is how C builds a "closure".
+
+The global also made the function unusable from two threads at once. The new version shares nothing, so it is safe.
+
+=== cc-write-wrapper
+level: 5
+time: 25
+title.vi: Bọc một thư viện C
+title.en: Wrap a C library
+--- desc.vi
+Thư viện C giả lập có ba hàm, handle là **số nguyên**:
+
+- `int dev_open(const char* name)`: trả về handle >= 0, hoặc -1 nếu lỗi.
+- `int dev_write(int h, const char* data, int n)`: trả về số byte **thật sự** ghi được (có thể ít hơn `n`), hoặc -1 nếu lỗi.
+- `void dev_close(int h)`: mỗi handle phải đóng đúng một lần.
+
+Viết `class Device`:
+
+- constructor nhận `const std::string& name`, ném `std::runtime_error` nếu mở lỗi;
+- destructor đóng handle; cấm copy; cho move (cả constructor lẫn phép gán);
+- `void write(std::string_view s)`: ghi **hết** dữ liệu, gọi `dev_write` nhiều lần nếu cần; ném `std::runtime_error` khi lỗi.
+--- desc.en
+The simulated C library has three functions, and its handle is an **integer**:
+
+- `int dev_open(const char* name)`: returns a handle >= 0, or -1 on failure.
+- `int dev_write(int h, const char* data, int n)`: returns how many bytes were **actually** written (possibly fewer than `n`), or -1 on failure.
+- `void dev_close(int h)`: every handle must be closed exactly once.
+
+Write `class Device`:
+
+- a constructor taking `const std::string& name` that throws `std::runtime_error` if opening fails;
+- a destructor that closes the handle; no copying; moving allowed (constructor and assignment);
+- `void write(std::string_view s)`: writes **all** the data, calling `dev_write` repeatedly if needed; throws `std::runtime_error` on failure.
+--- starter
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+
+// Thư viện C giả lập, không sửa phần này / The simulated C library, do not change it
+inline int opened = 0, closed = 0;
+inline std::string written;
+extern "C" inline int dev_open(const char* name) { return name[0] == '!' ? -1 : opened++; }
+extern "C" inline int dev_write(int h, const char* d, int n) { if (h < 0 || (n > 0 && d[0] == '#')) return -1; int k = n < 4 ? n : 4; written.append(d, k); return k; }
+extern "C" inline void dev_close(int h) { if (h >= 0) ++closed; else closed += 1000; }
+
+class Device {
+    int h;
+public:
+    explicit Device(const std::string& name) : h(dev_open(name.c_str())) {}
+    void write(std::string_view s) { dev_write(h, s.data(), static_cast<int>(s.size())); }
+};
+
+int main() {
+    Device d("com1");
+    d.write("hello");
+    std::cout << written << "\n";   // hello
+}
+--- solution
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+
+// Thư viện C giả lập, không sửa phần này / The simulated C library, do not change it
+inline int opened = 0, closed = 0;
+inline std::string written;
+extern "C" inline int dev_open(const char* name) { return name[0] == '!' ? -1 : opened++; }
+extern "C" inline int dev_write(int h, const char* d, int n) { if (h < 0 || (n > 0 && d[0] == '#')) return -1; int k = n < 4 ? n : 4; written.append(d, k); return k; }
+extern "C" inline void dev_close(int h) { if (h >= 0) ++closed; else closed += 1000; }
+
+class Device {
+    int h = -1;                                            // -1 nghĩa là không giữ gì / -1 means it holds nothing
+public:
+    explicit Device(const std::string& name) : h(dev_open(name.c_str())) {
+        if (h < 0) throw std::runtime_error("cannot open " + name);
+    }
+    ~Device() { if (h >= 0) dev_close(h); }
+    Device(const Device&) = delete;
+    Device& operator=(const Device&) = delete;
+    Device(Device&& o) noexcept : h(std::exchange(o.h, -1)) {}
+    Device& operator=(Device&& o) noexcept {
+        std::swap(h, o.h);                                 // handle cũ của mình sẽ được o đóng / o will close our old handle
+        return *this;
+    }
+    void write(std::string_view s) {
+        while (!s.empty()) {
+            int n = dev_write(h, s.data(), static_cast<int>(s.size()));
+            if (n <= 0) throw std::runtime_error("write failed");
+            s.remove_prefix(static_cast<std::size_t>(n));  // bỏ phần đã ghi / drop what has been written
+        }
+    }
+};
+
+int main() {
+    Device d("com1");
+    d.write("hello");
+    std::cout << written << "\n";   // hello
+}
+--- wrong
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+inline int opened = 0, closed = 0;
+inline std::string written;
+extern "C" inline int dev_open(const char* name) { return name[0] == '!' ? -1 : opened++; }
+extern "C" inline int dev_write(int h, const char* d, int n) { if (h < 0 || (n > 0 && d[0] == '#')) return -1; int k = n < 4 ? n : 4; written.append(d, k); return k; }
+extern "C" inline void dev_close(int h) { if (h >= 0) ++closed; else closed += 1000; }
+class Device {
+    int h = -1;
+public:
+    explicit Device(const std::string& name) : h(dev_open(name.c_str())) { if (h < 0) throw std::runtime_error("open"); }
+    ~Device() { if (h >= 0) dev_close(h); }
+    Device(const Device&) = delete;
+    Device& operator=(const Device&) = delete;
+    Device(Device&& o) noexcept : h(std::exchange(o.h, -1)) {}
+    Device& operator=(Device&& o) noexcept { h = std::exchange(o.h, -1); return *this; }
+    void write(std::string_view s) { while (!s.empty()) { int n = dev_write(h, s.data(), static_cast<int>(s.size())); if (n <= 0) throw std::runtime_error("write"); s.remove_prefix(static_cast<std::size_t>(n)); } }
+};
+--- tests
+#include <type_traits>
+template <class T> int moveTwice() { if constexpr (std::is_move_constructible_v<T> && std::is_move_assignable_v<T> && !std::is_copy_constructible_v<T>) { int before = closed; { T a("a"); T b = std::move(a); T c("c"); c = std::move(b); } return closed - before; } else return -1; }
+TEST("Ghi hết dữ liệu dài|Writes all of a long string") { written.clear(); Device d("x"); d.write("0123456789"); CHECK_EQ(written, std::string("0123456789")); }
+TEST("Mở lỗi thì ném|Throws when opening fails") { bool t = false; try { Device d("!bad"); } catch (const std::runtime_error&) { t = true; } CHECK(t); }
+TEST("Đóng đúng một lần|Closed exactly once") { int before = closed; { Device d("x"); } CHECK_EQ(closed - before, 1); }
+TEST("Cấm copy|No copying") { CHECK(!std::is_copy_constructible_v<Device>); }
+HIDDEN("Move không đóng thừa hay thiếu|Moving closes neither too much nor too little") { CHECK_EQ(moveTwice<Device>(), 2); }
+HIDDEN("Ghi lỗi thì ném|Throws when writing fails") { Device d("x"); bool t = false; try { d.write("#no"); } catch (const std::runtime_error&) { t = true; } CHECK(t); }
+--- hints.vi
+- Dùng `-1` làm giá trị "không giữ gì", và destructor chỉ đóng khi `h >= 0`.
+- Move: `std::exchange(o.h, -1)` lấy handle và để lại `-1`.
+- Khi gán move, handle **cũ** của mình cũng phải được đóng. Đổi chỗ bằng `std::swap` là gọn nhất.
+--- hints.en
+- Use `-1` for "holds nothing", and close in the destructor only when `h >= 0`.
+- Moving: `std::exchange(o.h, -1)` takes the handle and leaves `-1` behind.
+- In move assignment, your **old** handle must be closed too. Swapping is the shortest way.
+--- explain.vi
+Bản sai đáng nhớ: gán move mà quên handle cũ thì rò rỉ, và không test bình thường nào phát hiện, vì chương trình vẫn chạy đúng.
+
+`dev_write` ghi thiếu là chuyện có thật: `write` và `send` của Linux cũng trả về ít hơn số byte bạn đưa.
+--- explain.en
+The mistake to remember: a move assignment that forgets the old handle leaks it, and ordinary tests never notice, because the program still works.
+
+Short writes are real: `write` and `send` on Linux also return fewer bytes than you asked for.

@@ -80,7 +80,7 @@ export function parseLesson(src) {
       const h = b.match(/^\[([\w-]+)\] \[(\w+)\] (.+)$/m), q = { id: h[1], level: h[2], q: h[3], follow: [], key: [] };
       for (const f of b.slice(b.indexOf("\n") + 1).split(/^@/m).slice(1)) {
         const k = f.match(/^\w+/)[0], v = f.slice(k.length).trim();
-        if (k === "follow") { const [a, ...r] = v.split("::"); q.follow.push([a.trim(), r.join("::").trim()]); }
+        if (k === "follow") { const i = v.indexOf(" :: "); q.follow.push([v.slice(0, i).trim(), v.slice(i + 4).trim()]); }
         else if (k === "key") q.key = v.split("\n").map(x => x.replace(/^-\s*/, "").trim()).filter(Boolean);
         else q[k] = v;
       }

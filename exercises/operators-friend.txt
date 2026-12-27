@@ -1,0 +1,261 @@
+=== of-predict-calls
+level: 1
+time: 7
+title.vi: Hàm nào được gọi?
+title.en: Which function is called?
+--- desc.vi
+Viết ra những gì chương trình in.
+--- desc.en
+Write down what the program prints.
+--- code
+#include <iostream>
+
+struct N {
+    int v;
+    N& operator++() { ++v; std::cout << "pre "; return *this; }
+    N operator++(int) { N old = *this; ++v; std::cout << "post "; return old; }
+    N& operator+=(const N& o) { v += o.v; std::cout << "+= "; return *this; }
+    explicit operator bool() const { return v != 0; }
+};
+N operator+(N a, const N& b) { std::cout << "+ "; return a += b; }
+
+int main() {
+    N a{1}, b{10};
+    N x = a++;
+    N y = ++b;
+    N c = x + y;
+    std::cout << "\n" << a.v << " " << b.v << " " << c.v << "\n";
+    N z{0};
+    if (!z && c) std::cout << "yes\n";
+}
+--- expected
+post pre + += 
+2 11 12
+yes
+--- hints.vi
+- `a++` trả về bản cũ (1), nhưng `a` đã thành 2.
+- `operator+` nhận vế trái theo giá trị rồi gọi `+=`.
+- `explicit operator bool` vẫn được gọi trong `if`, `!` và `&&`.
+--- hints.en
+- `a++` returns the old copy (1), but `a` is already 2.
+- `operator+` takes the left side by value and then calls `+=`.
+- `explicit operator bool` is still called inside `if`, `!` and `&&`.
+--- explain.vi
+- `a++` in `post`, trả về 1. `++b` in `pre`, trả về 11.
+- Rồi `operator+` in `+`, bên trong gọi `+=`: 1 + 11 = 12.
+- Vì sao không viết gọn `a++ + ++b`? Vì chuẩn không quy định vế nào của `+` được tính trước. Thử trên GCC 14 thì vế phải chạy trước, nên `pre` in ra trước `post`. Đừng viết code dựa vào thứ tự đó.
+--- explain.en
+- `a++` prints `post` and returns 1. `++b` prints `pre` and returns 11.
+- Then `operator+` prints `+` and calls `+=` inside: 1 + 11 = 12.
+- Why not simply `a++ + ++b`? Because the standard does not say which side of `+` is evaluated first. On GCC 14 the right side ran first, so `pre` came out before `post`. Never write code that depends on that order.
+
+=== of-fix-temperature
+level: 3
+time: 12
+title.vi: Năm lỗi trong một class nhỏ
+title.en: Five bugs in one small class
+--- desc.vi
+`Temp` là nhiệt độ. Người viết đã nạp chồng toán tử nhưng sai nhiều chỗ. Sửa để:
+
+- `a + b` không làm đổi `a`;
+- so sánh được cả object `const`;
+- `t++` trả về giá trị **cũ**, `++t` trả về chính `t`;
+- `<<` in vào đúng luồng được đưa vào, và nối được nhiều lần.
+--- desc.en
+`Temp` is a temperature. The author overloaded the operators but got several of them wrong. Fix it so that:
+
+- `a + b` leaves `a` unchanged;
+- constant objects can be compared;
+- `t++` returns the **old** value and `++t` returns `t` itself;
+- `<<` writes to the stream it is given, and can be chained.
+--- starter
+#include <iostream>
+#include <sstream>
+
+struct Temp {
+    int d;
+    Temp& operator+(const Temp& o) { d += o.d; return *this; }
+    bool operator==(const Temp& o) { return d = o.d; }
+    Temp operator++() { ++d; return *this; }
+    Temp operator++(int) { ++d; return *this; }
+};
+void operator<<(std::ostream& os, const Temp& t) {
+    (void)os;
+    std::cout << t.d << "C";
+}
+
+int main() {
+    Temp a{20}, b{5};
+    Temp c = a + b;
+    std::cout << a.d << " " << c.d << "\n";   // 20 25
+}
+--- solution
+#include <iostream>
+#include <sstream>
+
+struct Temp {
+    int d;
+    Temp& operator+=(const Temp& o) { d += o.d; return *this; }
+    bool operator==(const Temp& o) const { return d == o.d; }
+    Temp& operator++() { ++d; return *this; }
+    Temp operator++(int) { Temp old = *this; ++*this; return old; }
+};
+Temp operator+(Temp a, const Temp& b) { return a += b; }
+std::ostream& operator<<(std::ostream& os, const Temp& t) { return os << t.d << "C"; }
+
+int main() {
+    Temp a{20}, b{5};
+    Temp c = a + b;
+    std::cout << a.d << " " << c.d << "\n";   // 20 25
+}
+--- wrong
+#include <iostream>
+#include <sstream>
+struct Temp {
+    int d;
+    bool operator==(const Temp& o) const { return d == o.d; }
+    Temp operator++() { ++d; return *this; }
+    Temp operator++(int) { Temp old = *this; ++d; return old; }
+};
+Temp operator+(Temp a, const Temp& b) { a.d += b.d; return a; }
+std::ostream& operator<<(std::ostream& os, const Temp& t) { std::cout << t.d << "C"; return os; }
+--- tests
+#include <string>
+#include <type_traits>
+#include <utility>
+template <class T> std::string text(const T& a, const T& b) { std::ostringstream os; if constexpr (std::is_same_v<decltype(os << a), std::ostream&>) os << a << "|" << b; else os << a; return os.str(); }
+template <class T> bool sameConst(const T& a, const T& b) { if constexpr (requires { a == b; }) return a == b; else return false; }
+TEST("Cộng không đổi vế trái|Adding keeps the left side") { Temp a{20}, b{5}; Temp c = a + b; CHECK_EQ(c.d, 25); CHECK_EQ(a.d, 20); }
+TEST("So sánh object const|Comparing const objects") { CHECK(sameConst(Temp{3}, Temp{3})); CHECK(!sameConst(Temp{3}, Temp{4})); }
+TEST("Hậu tố trả giá trị cũ|Postfix returns the old value") { Temp t{1}; CHECK_EQ((t++).d, 1); CHECK_EQ(t.d, 2); }
+TEST("In vào đúng luồng|Prints to the right stream") { CHECK_EQ(text(Temp{7}, Temp{8}), std::string("7C|8C")); }
+HIDDEN("Tiền tố trả về chính nó|Prefix returns itself") { Temp t{1}; CHECK((std::is_same_v<decltype(++t), Temp&>)); ++t; CHECK_EQ(t.d, 2); }
+--- hints.vi
+- `operator+` đang làm việc của `+=`. Tách ra: `+=` là thành viên, `+` là hàm tự do nhận vế trái theo giá trị.
+- Đọc kỹ `operator==`: có một dấu `=` bị thiếu, và thiếu cả `const`.
+- `<<` phải trả về `os` và chỉ được dùng `os`.
+--- hints.en
+- `operator+` is doing the job of `+=`. Split them: `+=` as a member, `+` as a free function taking the left side by value.
+- Look closely at `operator==`: one `=` is missing, and so is `const`.
+- `<<` must return `os` and use nothing but `os`.
+--- explain.vi
+Năm lỗi: `+` sửa vế trái, `==` dùng `=` và thiếu `const`, `++t` trả về bản copy, `t++` trả giá trị mới, `<<` in ra `std::cout` và trả về `void`.
+
+`return d = o.d` là lỗi kinh điển: nó gán, rồi trả về giá trị vừa gán. Viết hàm so sánh là `const` thì compiler bắt được ngay.
+--- explain.en
+The five bugs: `+` changes its left side, `==` uses `=` and lacks `const`, `++t` returns a copy, `t++` returns the new value, and `<<` prints to `std::cout` and returns `void`.
+
+`return d = o.d` is a classic: it assigns and returns the assigned value. Marking the comparison `const` lets the compiler catch it at once.
+
+=== of-write-bigtime
+level: 4
+time: 18
+title.vi: Viết class Duration
+title.en: Write a Duration class
+--- desc.vi
+Viết `class Duration` lưu một khoảng thời gian tính bằng giây:
+
+- `Duration(int h, int m, int s)` và `explicit Duration(int seconds = 0)`.
+- `int seconds() const`.
+- `+=` và `+` giữa hai `Duration`. `*` với một số nguyên, viết được **cả hai chiều**: `d * 2` và `2 * d`.
+- Đủ sáu phép so sánh.
+- `<<` in dạng `h:mm:ss`, ví dụ `1:05:09`. Số âm thì có dấu trừ ở trước: `-0:00:30`.
+--- desc.en
+Write `class Duration`, which stores a span of time in seconds:
+
+- `Duration(int h, int m, int s)` and `explicit Duration(int seconds = 0)`.
+- `int seconds() const`.
+- `+=` and `+` between two `Duration`s. `*` with an integer, working in **both orders**: `d * 2` and `2 * d`.
+- All six comparisons.
+- `<<` prints `h:mm:ss`, for example `1:05:09`. Negative values get a leading minus: `-0:00:30`.
+--- starter
+#include <compare>
+#include <iostream>
+
+class Duration {
+    int s_ = 0;
+public:
+    explicit Duration(int seconds = 0) : s_(seconds) {}
+    int seconds() const { return s_; }
+    // viết tiếp ở đây / continue here
+};
+
+int main() {
+    Duration d(3909);
+    std::cout << d.seconds() << "\n";   // 3909
+}
+--- solution
+#include <compare>
+#include <iostream>
+
+class Duration {
+    int s_ = 0;
+public:
+    explicit Duration(int seconds = 0) : s_(seconds) {}
+    Duration(int h, int m, int s) : s_(h * 3600 + m * 60 + s) {}
+    int seconds() const { return s_; }
+
+    Duration& operator+=(const Duration& o) { s_ += o.s_; return *this; }
+    friend Duration operator+(Duration a, const Duration& b) { return a += b; }
+    friend Duration operator*(const Duration& d, int k) { return Duration(d.s_ * k); }
+    friend Duration operator*(int k, const Duration& d) { return d * k; }   // dùng lại bản kia / reuse the other one
+    auto operator<=>(const Duration&) const = default;
+
+    friend std::ostream& operator<<(std::ostream& os, const Duration& d) {
+        int t = d.s_ < 0 ? -d.s_ : d.s_, m = t / 60 % 60, s = t % 60;
+        if (d.s_ < 0) os << "-";
+        return os << t / 3600 << (m < 10 ? ":0" : ":") << m << (s < 10 ? ":0" : ":") << s;
+    }
+};
+
+int main() {
+    Duration d(1, 5, 9);
+    std::cout << d << " " << 2 * d << " " << (d < Duration(4000)) << "\n";   // 1:05:09 2:10:18 1
+}
+--- wrong
+#include <compare>
+#include <iostream>
+class Duration {
+    int s_ = 0;
+public:
+    explicit Duration(int seconds = 0) : s_(seconds) {}
+    Duration(int h, int m, int s) : s_(h * 3600 + m * 60 + s) {}
+    int seconds() const { return s_; }
+    Duration& operator+=(const Duration& o) { s_ += o.s_; return *this; }
+    friend Duration operator+(Duration a, const Duration& b) { return a += b; }
+    friend Duration operator*(const Duration& d, int k) { return Duration(d.s_ * k); }
+    friend Duration operator*(int k, const Duration& d) { return d * k; }
+    auto operator<=>(const Duration&) const = default;
+    friend std::ostream& operator<<(std::ostream& os, const Duration& d) { return os << d.s_ / 3600 << ":" << d.s_ / 60 % 60 << ":" << d.s_ % 60; }
+};
+--- tests
+#include <sstream>
+#include <string>
+#include <type_traits>
+template <class T> std::string text(const T& d) { std::ostringstream os; if constexpr (requires { os << d; }) os << d; else os << "no <<"; return os.str(); }
+template <class T> int both(const T& d) { if constexpr (requires { d * 2; 2 * d; }) return (d * 2).seconds() == (2 * d).seconds() ? (d * 2).seconds() : -1; else return -2; }
+template <class T> int plus(const T& a, const T& b) { if constexpr (requires { a + b; }) return (a + b).seconds(); else return -1; }
+template <class T> int order(const T& a, const T& b) { if constexpr (requires { a < b; a == b; a >= b; }) return (a < b) * 100 + (a == b) * 10 + (a >= b); else return -1; }
+template <class T, class... A> int make(A... a) { if constexpr (std::is_constructible_v<T, A...>) return T(a...).seconds(); else return -1; }
+TEST("Tạo từ giờ, phút, giây|From hours, minutes, seconds") { CHECK_EQ(make<Duration>(1, 5, 9), 3909); CHECK_EQ(make<Duration>(0, 0, 0), 0); }
+TEST("Cộng và nhân hai chiều|Add, and multiply both ways") { CHECK_EQ(plus(Duration(60), Duration(5)), 65); CHECK_EQ(both(Duration(30)), 60); }
+TEST("So sánh|Comparisons") { CHECK_EQ(order(Duration(1), Duration(2)), 100); CHECK_EQ(order(Duration(2), Duration(2)), 11); }
+TEST("In đủ hai chữ số|Two digits when printing") { CHECK_EQ(text(Duration(3909)), std::string("1:05:09")); CHECK_EQ(text(Duration(45)), std::string("0:00:45")); }
+HIDDEN("Số âm|Negative values") { CHECK_EQ(text(Duration(-30)), std::string("-0:00:30")); CHECK_EQ(text(Duration(-3661)), std::string("-1:01:01")); }
+HIDDEN("Không đổi ngầm từ số nguyên|No implicit conversion from an integer") { CHECK((!std::is_convertible_v<int, Duration>)); }
+--- hints.vi
+- Viết `operator*(const Duration&, int)` trước, rồi bản đảo chiều chỉ cần gọi lại nó.
+- `auto operator<=>(const Duration&) const = default;` cho đủ sáu phép so sánh.
+- Khi in, đổi sang số dương trước rồi mới chia. `-30 / 60 % 60` và `-30 % 60` cho kết quả âm.
+--- hints.en
+- Write `operator*(const Duration&, int)` first; the swapped version just calls it.
+- `auto operator<=>(const Duration&) const = default;` gives all six comparisons.
+- When printing, make the value positive before dividing. `-30 % 60` is negative.
+--- explain.vi
+`std::setw` và `std::setfill('0')` cũng in được hai chữ số, nhưng `setfill` **giữ lại** trong luồng sau khi hàm xong, làm hỏng các lần in sau. Tự chèn số 0 thì không để lại dấu vết.
+
+Constructor một tham số là `explicit`, nên `d + 5` không biên dịch được: 5 giây hay 5 phút? Bắt người dùng nói rõ.
+--- explain.en
+`std::setw` with `std::setfill('0')` also prints two digits, but `setfill` **stays** in the stream after your function returns and spoils later output. Inserting the zero yourself leaves no trace.
+
+The one-parameter constructor is `explicit`, so `d + 5` does not compile: 5 seconds or 5 minutes? It makes the caller say so.

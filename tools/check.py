@@ -87,7 +87,7 @@ def structure(tid, ids, ex_ids):
             for k in ("short", "detail", "follow", "trap", "key"):
                 if not re.search(rf"^@{k}\b", body, re.M): bad(w, q, "thiếu @" + k)
             for f in re.findall(r"^@follow (.*)$", body, re.M):
-                if "::" not in f: bad(w, q, "@follow thiếu ::")
+                if f.count(" :: ") != 1: bad(w, q, "@follow cần đúng một dấu ' :: ' giữa câu hỏi và câu trả lời")
         runs = 0
         for info, _ in fences(s):
             if info and info[0] == "diagram" and not (ROOT / f"diagrams/{info[1]}.svg").exists(): bad(w, "thiếu hình", info[1])
