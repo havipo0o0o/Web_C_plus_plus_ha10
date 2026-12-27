@@ -97,7 +97,7 @@ blockquote{border-left:3px solid var(--line);padding-left:12px;color:var(--dim);
 @media(min-width:1000px){body.tt{padding-right:440px}body.tt .lesson{display:block}body.tt .toc{display:none}body.tt .work{display:block}}
 @media(min-width:901px){.p-problem{position:sticky;top:72px;max-height:calc(100vh - 88px);overflow-y:auto;padding-right:12px}body.tt .p-problem{position:static;max-height:none}}
 /* Tổng quan ở trang đầu */
-.ov{margin:0 0 10px}.ov strong{font-size:28px}.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--grayb)}.bar .done{background:var(--ok)}.bar .doing{background:var(--data)}
+.ov{margin:0 0 10px}.ov strong{font-size:28px}.pbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--grayb)}.pbar .done{background:var(--ok)}.pbar .doing{background:var(--data)}
 .ps{font-weight:600;color:var(--dim)}.ps.done{color:var(--ok)}.ps.doing{color:var(--data)}.ps.new{font-weight:400}.st:has(.ps){text-align:right}.st small{display:block;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
 .seg h2{display:flex;justify-content:space-between;gap:12px}.seg h2 span{font-weight:500;font-size:14px;white-space:nowrap}
 @media(max-width:700px){.st:has(.ps){display:flex;gap:10px;align-items:baseline;text-align:left;grid-column:2/-1}}
