@@ -194,3 +194,122 @@ HIDDEN("Chuỗi rỗng|Empty string") { char s[] = ""; CHECK_EQ(trim(s), 0u); CH
 The conditions `begin < end` and `end > begin` protect the empty string, where `s[end - 1]` would be `s[-1]`.
 
 Time O(n), extra memory O(1). A common trap is `strcpy(s, s + begin)`: the regions overlap, so it is UB.
+
+=== ac-write-cstring
+level: 4
+time: 20
+title.vi: Tự viết strlen, strcpy và strcmp
+title.en: Write strlen, strcpy and strcmp yourself
+--- desc.vi
+Đây là ba hàm hay bị yêu cầu viết tay nhất ở vòng phỏng vấn C. Không dùng `<cstring>` hay `std::string`.
+
+- `myStrlen(s)`: số ký tự, không tính `'\0'`.
+- `myStrcpy(dst, src)`: chép cả `'\0'`, trả về `dst`. Người gọi bảo đảm `dst` đủ chỗ.
+- `myStrcmp(a, b)`: âm nếu `a` đứng trước `b`, 0 nếu bằng nhau, dương nếu đứng sau. So sánh theo `unsigned char`, đúng như chuẩn C quy định.
+--- desc.en
+These are the three functions you are most often asked to write by hand in a C interview. Do not use `<cstring>` or `std::string`.
+
+- `myStrlen(s)`: the number of characters, not counting `'\0'`.
+- `myStrcpy(dst, src)`: copies the `'\0'` too and returns `dst`. The caller guarantees that `dst` is large enough.
+- `myStrcmp(a, b)`: negative if `a` comes before `b`, 0 if they are equal, positive if it comes after. Compare as `unsigned char`, exactly as the C standard says.
+--- starter
+#include <cstddef>
+#include <iostream>
+
+std::size_t myStrlen(const char* s) {
+    // viết ở đây / write here
+    (void)s;
+    return 0;
+}
+
+char* myStrcpy(char* dst, const char* src) {
+    // viết ở đây / write here
+    (void)src;
+    return dst;
+}
+
+int myStrcmp(const char* a, const char* b) {
+    // viết ở đây / write here
+    (void)a; (void)b;
+    return 0;
+}
+
+int main() {
+    char buf[16] = "";
+    myStrcpy(buf, "hello");
+    std::cout << buf << " " << myStrlen(buf) << " " << (myStrcmp(buf, "help") < 0) << "\n";   // hello 5 1
+}
+--- solution
+#include <cstddef>
+#include <iostream>
+
+std::size_t myStrlen(const char* s) {
+    const char* p = s;
+    while (*p) ++p;                 // dừng ở '\0' / stops at '\0'
+    return static_cast<std::size_t>(p - s);
+}
+
+char* myStrcpy(char* dst, const char* src) {
+    char* d = dst;
+    while ((*d++ = *src++)) {}      // gán xong mới kiểm tra, nên '\0' cũng được chép / assigns, then tests: '\0' is copied too
+    return dst;
+}
+
+int myStrcmp(const char* a, const char* b) {
+    while (*a && *a == *b) { ++a; ++b; }
+    // unsigned char: ký tự trên 127 không bị thành số âm / characters above 127 must not turn negative
+    return static_cast<unsigned char>(*a) - static_cast<unsigned char>(*b);
+}
+
+int main() {
+    char buf[16] = "";
+    myStrcpy(buf, "hello");
+    std::cout << buf << " " << myStrlen(buf) << " " << (myStrcmp(buf, "help") < 0) << "\n";   // hello 5 1
+}
+--- wrong
+#include <cstddef>
+#include <iostream>
+
+std::size_t myStrlen(const char* s) {
+    std::size_t n = 0;
+    while (s[n]) ++n;
+    return n;
+}
+
+char* myStrcpy(char* dst, const char* src) {
+    std::size_t i = 0;
+    for (; src[i]; ++i) dst[i] = src[i];    // quên '\0' / forgets '\0'
+    return dst;
+}
+
+int myStrcmp(const char* a, const char* b) {
+    while (*a && *a == *b) { ++a; ++b; }
+    return *a - *b;
+}
+
+int main() {}
+--- tests
+TEST("Độ dài|Length") { CHECK_EQ(myStrlen("hello"), 5u); CHECK_EQ(myStrlen("a"), 1u); }
+TEST("Chuỗi rỗng|Empty string") { CHECK_EQ(myStrlen(""), 0u); char b[4] = "xyz"; myStrcpy(b, ""); CHECK_EQ(b[0], '\0'); }
+TEST("Chép cả ký tự kết thúc|Copies the terminator") { char b[8]; for (char& c : b) c = '#'; char* r = myStrcpy(b, "abc"); CHECK_EQ(b[3], '\0'); CHECK_EQ(std::string(b), "abc"); CHECK(r == b); CHECK_EQ(b[4], '#'); }
+TEST("So sánh|Compare") { CHECK(myStrcmp("abc", "abd") < 0); CHECK(myStrcmp("b", "abc") > 0); CHECK_EQ(myStrcmp("abc", "abc"), 0); }
+TEST("Chuỗi này là phần đầu của chuỗi kia|One is a prefix of the other") { CHECK(myStrcmp("ab", "abc") < 0); CHECK(myStrcmp("abc", "ab") > 0); CHECK(myStrcmp("", "a") < 0); }
+HIDDEN("Ký tự ngoài bảng ASCII|Characters outside ASCII") { CHECK(myStrcmp("\xC3", "a") > 0); CHECK(myStrcmp("a", "\xE1") < 0); }
+--- hints.vi
+- `strlen`: chạy một con trỏ tới `'\0'` rồi lấy hiệu hai con trỏ.
+- `strcpy`: ký tự `'\0'` cũng phải được chép. Gán trước, kiểm tra sau.
+- `strcmp`: đi tới khi hai ký tự khác nhau hoặc hết chuỗi, rồi trả về hiệu của chúng dưới dạng `unsigned char`.
+--- hints.en
+- `strlen`: run a pointer to the `'\0'` and subtract the two pointers.
+- `strcpy`: the `'\0'` has to be copied as well. Assign first, test afterwards.
+- `strcmp`: walk until the characters differ or the string ends, then return their difference as `unsigned char`.
+--- explain.vi
+- `while ((*d++ = *src++)) {}` là dòng kinh điển: phép gán trả về chính giá trị vừa gán, nên vòng lặp dừng **sau khi** đã chép `'\0'`. Cặp ngoặc kép cho compiler biết bạn cố ý gán chứ không gõ nhầm `==`.
+- `strcmp` không cần kiểm tra riêng `*b`: nếu `b` hết trước thì `*a == *b` sai và vòng lặp dừng.
+- `char` có dấu trên x86, nên `'\xC3'` là số âm. Không đổi sang `unsigned char` thì chữ có dấu tiếng Việt xếp trước chữ `a`.
+- Câu hỏi thường đi kèm: `strcpy` nguy hiểm ở đâu? Nó không biết `dst` rộng bao nhiêu, nên chuỗi dài hơn sẽ ghi tràn. Dùng `snprintf` hoặc `std::string`.
+--- explain.en
+- `while ((*d++ = *src++)) {}` is the classic line: an assignment yields the value it assigned, so the loop stops **after** the `'\0'` has been copied. The double parentheses tell the compiler that you really mean `=` and not `==`.
+- `strcmp` needs no separate check of `*b`: if `b` ends first, `*a == *b` is false and the loop stops.
+- `char` is signed on x86, so `'\xC3'` is negative. Without the conversion to `unsigned char`, accented letters would sort before `a`.
+- The usual follow-up: what is dangerous about `strcpy`? It does not know how large `dst` is, so a longer string writes past the end. Use `snprintf` or `std::string`.

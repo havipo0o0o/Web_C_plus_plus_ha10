@@ -265,7 +265,7 @@ If closing can fail, for example when the last data must be written to disk, off
 
 ### What it is
 
-Not leaking is only half the story. The other half is the question: "if this function fails halfway, what state is the **data** in?". There are four levels of answers:
+Not leaking is only half the story. The other half is the question: "if this function fails halfway, what state is the **data** in?". There are three levels of guarantee, plus the case with none at all:
 
 | Level | When an exception happens |
 |---|---|

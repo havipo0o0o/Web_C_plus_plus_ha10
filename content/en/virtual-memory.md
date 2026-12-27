@@ -64,7 +64,7 @@ An extra translation for every read and write sounds wasteful. In return we get 
 - **Sharing**: a hundred programs use the C library, but RAM holds it only once.
 - **More than RAM**: when RAM runs short, the operating system stores rarely used parts on disk. This is called **swap**.
 
-On x86-64 a virtual address has 48 bits, that is 256 TB for each process. No machine has that much RAM, and none needs it: these are only room numbers, not real rooms.
+On x86-64 a virtual address has 48 bits, that is 256 TB. The upper half belongs to the kernel and the lower half, 128 TB, to the process. No machine has that much RAM, and none needs it: these are only room numbers, not real rooms.
 
 ### When to use it
 

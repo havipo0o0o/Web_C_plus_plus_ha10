@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 262">
-<text x="80" y="26" class="d mid">main.o</text><text x="320" y="26" class="d mid">math.o</text>
+<text x="80" y="26" class="d mid">main.o</text><text x="320" y="26" class="d mid">calc.o</text>
 <g class="text"><rect class="box" x="20" y="34" width="120" height="34"/><text x="80" y="56" class="m mid">T main</text></g>
 <g data-to="1"><g class="gray"><rect class="box" x="20" y="68" width="120" height="34"/><text x="80" y="90" class="m mid">U add</text></g></g><g data-from="2" data-to="2"><g class="heap"><rect class="box hot" x="20" y="68" width="120" height="34"/><text x="80" y="90" class="m mid">U add</text></g></g><g data-from="3"><g class="gray"><rect class="box" x="20" y="68" width="120" height="34"/><text x="80" y="90" class="m mid">U add</text></g></g>
 <g data-to="2"><g class="gray"><rect class="box" x="20" y="102" width="120" height="34"/><text x="80" y="124" class="m mid">U sub</text></g></g><g data-from="3" data-to="3"><g class="red"><rect class="box hot" x="20" y="102" width="120" height="34"/><text x="80" y="124" class="m mid">U sub</text></g></g><g data-from="4"><g class="gray"><rect class="box" x="20" y="102" width="120" height="34"/><text x="80" y="124" class="m mid">U sub</text></g></g>

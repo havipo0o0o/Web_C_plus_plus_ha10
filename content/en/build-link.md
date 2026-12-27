@@ -5,12 +5,12 @@
 
 A CPU does not understand C++. It only understands machine instructions, which are numbers. So the file you write travels along an assembly line, and each station brings it a little closer to the machine.
 
-`g++ main.cpp math.cpp -o app` looks like one action, but four steps happen inside:
+`g++ main.cpp calc.cpp -o app` looks like one action, but four steps happen inside:
 
 ```diagram build-pipeline
 1. Each `.cpp` file is a separate unit that knows nothing about the others.
 2. **Preprocessing**: paste in the `#include`s, replace macros, drop unused `#if` branches.
-3. **Compiling and assembling**: produces object files. `main.o` says "I need `add`" (U), `math.o` says "I have `add`" (T).
+3. **Compiling and assembling**: produces object files. `main.o` says "I need `add`" (U), `calc.o` says "I have `add`" (T).
 4. **Linking**: join them and write the address of `add` into the call.
 ```
 
@@ -35,7 +35,7 @@ The first station, run by the **preprocessor**. It reads the lines that start wi
 
 It does three main things:
 
-- `#include "math.h"`: open `math.h` and paste its **entire contents** at that line.
+- `#include "calc.h"`: open `calc.h` and paste its **entire contents** at that line.
 - `#define N 10`: from here on, replace the word `N` with `10`.
 - `#if`, `#ifdef`: keep or drop a piece of text.
 
@@ -89,9 +89,11 @@ You will see a 10 line file with `#include <iostream>` grow to tens of thousands
 
 ### Common mistakes
 
-**`fatal error: math.h: No such file or directory`.** The preprocessor cannot find the file. Fix the path, or add a folder with `-I`.
+**`fatal error: calc.h: No such file or directory`.** The preprocessor cannot find the file. Fix the path, or add a folder with `-I`.
 
 **Two headers that include each other.** `a.h` includes `b.h`, and `b.h` includes `a.h`. The include guard prevents an endless loop, but one of the two is read while the other is still empty, so you get "not declared". The fix: on one side, drop the `#include` and write a forward declaration `class A;` (explained in the next part).
+
+**Naming a file like a system header.** Do not call your own header `math.h`, `string.h` or `time.h`. With `-I.` on the command line, the standard headers may pick up your file instead, and you get hundreds of errors in files you have never opened.
 
 ## 2. Compiling
 
@@ -99,7 +101,7 @@ You will see a 10 line file with `#include <iostream>` grow to tens of thousands
 
 The compiler takes **one** translation unit, checks syntax and types, and generates machine code. The result is an **object file** (`main.o`, or `main.obj` on Windows). It already holds machine code, but it cannot run yet because functions from other files are missing.
 
-While compiling `main.cpp`, the compiler does not open `math.cpp`. So how does it know that `add(1, 2)` is correct? Through a **declaration**:
+While compiling `main.cpp`, the compiler does not open `calc.cpp`. So how does it know that `add(1, 2)` is correct? Through a **declaration**:
 
 - A **declaration** is a promise: "there is a function called `add` that takes two `int`s and returns an `int`". That is enough to check a call.
 - A **definition** is the real thing: a function body, or storage for a variable.
@@ -160,7 +162,7 @@ The **linker** gathers object files into one program. Its main job is to connect
 
 ```diagram symbol-resolve
 1. Each object file has two lists: what it **has** (T) and what it **needs** (U).
-2. `main.o` needs `add` and `math.o` has it. A match: the linker writes the address into the call.
+2. `main.o` needs `add` and `calc.o` has it. A match: the linker writes the address into the call.
 3. Nobody has `sub`: `undefined reference to 'sub'`.
 4. If two files both have `add`, the linker cannot choose: `multiple definition of 'add'`.
 ```
@@ -171,11 +173,11 @@ Split the two steps to see them clearly:
 
 ```text
 g++ -c main.cpp              // compile, gives main.o
-g++ -c math.cpp              // compile, gives math.o
-g++ main.o math.o -o app     // link
+g++ -c calc.cpp              // compile, gives calc.o
+g++ main.o calc.o -o app     // link
 ```
 
-Splitting pays off: after a change in `math.cpp` you only recompile that file and link again, without touching `main.cpp`. Tools such as CMake, Make and Ninja do exactly this: they check which files changed and recompile only those.
+Splitting pays off: after a change in `calc.cpp` you only recompile that file and link again, without touching `main.cpp`. Tools such as CMake, Make and Ninja do exactly this: they check which files changed and recompile only those.
 
 ### Under the hood
 
@@ -193,14 +195,14 @@ When you hit a link error, `nm` tells you at once which file has a symbol and wh
 
 **`undefined reference to 'add(int, int)'`.** A promise nobody kept. Look for the cause in this order:
 
-1. `math.cpp` is missing from the build command or from CMake.
+1. `calc.cpp` is missing from the build command or from CMake.
 2. The function is declared but its body was never written.
 3. The signatures differ: the header says `add(int, int)` and the `.cpp` says `add(int, long)`. With member functions people often forget `Foo::` before the name.
-4. A library is missing, for example no `-lmath`.
+4. A library is missing, for example no `-lcalc`.
 
 **`multiple definition of 'add(int, int)'`.** There are two definitions. Usually a function body sits in a header without `inline`. The ODR part explains this in detail.
 
-**Placing a static library before the file that needs it.** `g++ -lmath main.o` may report missing symbols. The linker reads left to right: it meets `-lmath` while nobody needs anything and skips it, and when it reaches `main.o` it is too late. Write `g++ main.o -lmath`.
+**Placing a static library before the file that needs it.** `g++ -lcalc main.o` may report missing symbols. The linker reads left to right: it meets `-lcalc` while nobody needs anything and skips it, and when it reaches `main.o` it is too late. Write `g++ main.o -lcalc`.
 
 ## 4. The ODR
 
@@ -329,7 +331,7 @@ int foo(int);
 A library is a package of object files that somebody already compiled. There are two ways to bring it into your program:
 
 - **Static** (`.a`, `.lib` on Windows): the linker **copies** the parts you use into the executable.
-- **Shared** (`.so`, `.dll` on Windows): the executable only records "I need `libmath.so`". When it **runs**, the operating system finds that file and loads it.
+- **Shared** (`.so`, `.dll` on Windows): the executable only records "I need `libcalc.so`". When it **runs**, the operating system finds that file and loads it.
 
 ```diagram static-shared-lib
 1. **Static**: each program carries its own copy, both in the file and in RAM.
@@ -340,16 +342,16 @@ A library is a package of object files that somebody already compiled. There are
 ### How to use it
 
 ```text
-ar rcs libmath.a math.o                     // make a static library
-g++ -shared -fPIC math.cpp -o libmath.so    // make a shared library
-g++ main.o -L. -lmath -o app                // use it: -L says where, -lmath means libmath
+ar rcs libcalc.a calc.o                     // make a static library
+g++ -shared -fPIC calc.cpp -o libcalc.so    // make a shared library
+g++ main.o -L. -lcalc -o app                // use it: -L says where, -lcalc means libcalc
 ```
 
-`-lmath` adds the prefix `lib` and the suffix `.so` or `.a` for you. If both exist, GCC prefers the shared one.
+`-lcalc` adds the prefix `lib` and the suffix `.so` or `.a` for you. If both exist, GCC prefers the shared one.
 
 ### Under the hood
 
-At compile time nobody knows at which address `libmath.so` will be loaded. So a call to `add` goes through a table of addresses (called the PLT and GOT). The system finds the real address and writes it into the table once, when the library is loaded or on the first call. After that each call is just a table read and a jump, which costs very little.
+At compile time nobody knows at which address `libcalc.so` will be loaded. So a call to `add` goes through a table of addresses (called the PLT and GOT). The system finds the real address and writes it into the table once, when the library is loaded or on the first call. After that each call is just a table read and a jump, which costs very little.
 
 The **ABI** (application binary interface) is the machine level agreement between a program and a library: how many bytes a struct has, where each member sits, the order of virtual functions, the names of symbols. If you replace the `.so` and the ABI changed, the old program misbehaves without any compile error. For example the new library adds a member to a public struct: the old program still allocates 8 bytes, while the new library writes 12 bytes into it.
 
@@ -360,32 +362,32 @@ The **ABI** (application binary interface) is the machine level agreement betwee
 
 ### Common mistakes
 
-**`error while loading shared libraries: libmath.so: cannot open shared object file`.** It builds, then fails when run. The linker found the library thanks to `-L`, but at run time the system does not look there. Run `ldd app` to see what is missing. Fixes: install the library in a system folder, record the path in the executable with `-Wl,-rpath,...`, or set `LD_LIBRARY_PATH` while experimenting.
+**`error while loading shared libraries: libcalc.so: cannot open shared object file`.** It builds, then fails when run. The linker found the library thanks to `-L`, but at run time the system does not look there. Run `ldd app` to see what is missing. Fixes: install the library in a system folder, record the path in the executable with `-Wl,-rpath,...`, or set `LD_LIBRARY_PATH` while experimenting.
 
 ## 7. Putting it together
 
 **Follow one function down the whole line.** A small project with three files:
 
 ```cpp
-// math.h
+// calc.h
 #pragma once
 int add(int a, int b);                          // declaration only
 // a small function in a header needs inline
 inline int twice(int x) { return 2 * x; }
 
-// math.cpp
-#include "math.h"
+// calc.cpp
+#include "calc.h"
 int add(int a, int b) { return a + b; }         // the only definition
 
 // main.cpp
-#include "math.h"
+#include "calc.h"
 int main() { return add(1, twice(2)); }
 ```
 
-1. **Preprocessing**: `math.h` is pasted into both `.cpp` files. Each now has the promise about `add` and a copy of `twice`.
+1. **Preprocessing**: `calc.h` is pasted into both `.cpp` files. Each now has the promise about `add` and a copy of `twice`.
 2. **Compiling** `main.cpp`: it sees the promise, so calling `add` is fine, and it notes "need `_Z3addii`". `twice` has a body, so the file has it, marked weak.
-3. **Compiling** `math.cpp`: it notes "have `_Z3addii`", and may also hold a weak copy of `twice`.
-4. **Linking**: connect `_Z3addii` to `math.o`, keep one copy of `twice`. Done.
+3. **Compiling** `calc.cpp`: it notes "have `_Z3addii`", and may also hold a weak copy of `twice`.
+4. **Linking**: connect `_Z3addii` to `calc.o`, keep one copy of `twice`. Done.
 
 **From the message to the step:**
 

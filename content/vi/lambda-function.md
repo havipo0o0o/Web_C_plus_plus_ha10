@@ -13,6 +13,7 @@ Functor :: Object gọi được như hàm, nên mang được dữ liệu.
 Lambda :: Cách viết ngắn để tạo functor ngay tại chỗ dùng.
 Capture :: Lambda mang biến bên ngoài theo bằng cách nào.
 std::function :: Một chiếc hộp chứa được mọi loại kể trên.
+Con trỏ tới thành viên và std::invoke :: Gọi một hàm thành viên được chọn lúc chạy.
 ```
 
 ## 1. Con trỏ hàm
@@ -386,7 +387,57 @@ Hỏi một câu: **callback có phải giữ lại không?**
 
 **Gọi callback khi đang giữ khóa.** Callback có thể gọi ngược lại hàm cần chính khóa đó, và chương trình treo. Chép danh sách callback ra, nhả khóa, rồi mới gọi.
 
-## 6. Kết hợp và so sánh
+## 6. Con trỏ tới thành viên và std::invoke
+
+### Là gì
+
+Hàm thành viên cần một object để chạy, vì nó có tham số ẩn [`this`](#/vi/l/classes-oop). Vì vậy địa chỉ của nó có kiểu riêng: `int (Dog::*)() const` đọc là "hàm thành viên const của `Dog`, trả về `int`". Đây **không** phải con trỏ hàm thường, và không đổi qua lại được.
+
+### Cách dùng
+
+```cpp run
+#include <functional>
+#include <iostream>
+
+struct Dog {
+    int age = 3;
+    int years() const { return age * 7; }
+};
+
+int main() {
+    Dog d;
+    Dog* p = &d;
+    int (Dog::*f)() const = &Dog::years;     // hàm thành viên
+    int Dog::*m = &Dog::age;                 // biến thành viên cũng được
+
+    std::cout << (d.*f)() << " " << (p->*f)() << " " << d.*m << "\n";
+    // std::invoke: một cú pháp cho mọi thứ gọi được
+    std::cout << std::invoke(f, d) << " " << std::invoke(m, p) << "\n";
+}
+```
+```output
+21 21 3
+21 3
+```
+
+- `.*` đi với object, `->*` đi với con trỏ. Cặp ngoặc trong `(d.*f)()` là bắt buộc, vì dấu `()` được ưu tiên hơn `.*`.
+- `std::invoke(f, d, ...)` tự chọn cách viết đúng: hàm thường, lambda, hàm thành viên hay biến thành viên. Thư viện chuẩn dùng nó ở khắp nơi, nên `std::thread(&Dog::bark, &d)` chạy được, và từ C++20 viết được `std::ranges::sort(dogs, {}, &Dog::age)` để xếp theo tuổi.
+
+### Bên dưới
+
+Hàm thành viên có thể là hàm ảo, nên con trỏ tới nó phải nhớ được cả hai trường hợp: một địa chỉ thật, hoặc một vị trí trong [vtable](#/vi/l/virtual-vtable). Thêm phần điều chỉnh `this` cho đa kế thừa, trên GCC 64-bit nó dài **16 byte**, gấp đôi con trỏ hàm thường. Gọi hàm ảo qua nó vẫn ra đúng bản của lớp con.
+
+### Khi nào dùng
+
+Khi phải chọn **hàm thành viên nào** lúc chạy, ví dụ bảng nối tên lệnh với hàm xử lý. Còn để đưa một hàm thành viên làm callback thì lambda dễ đọc hơn: `[&d] { return d.years(); }`.
+
+### Lỗi hay gặp
+
+**Quên `&` và tên class.** Phải viết đủ `&Dog::years`. Viết `Dog::years` hay `d.years` đều là lỗi biên dịch.
+
+**Dùng `std::bind` theo thói quen cũ.** `std::bind(&Dog::years, &d)` ra đời trước khi có lambda. Nó khó đọc, báo lỗi rất dài, và **copy** tham số vào trong mà không nói: muốn truyền tham chiếu phải nhớ viết `std::ref(x)`. Từ C++14 lambda làm được mọi việc của nó.
+
+## 7. Kết hợp và so sánh
 
 | | Con trỏ hàm | Functor, lambda | `std::function` |
 |---|---|---|---|
@@ -448,7 +499,7 @@ int main() {
 - Dòng gọi `each`: capture làm thay việc của `void*`, ngắn hơn và compiler kiểm tra được kiểu.
 - Bảng `ops`: một lambda và một functor có sẵn, hai kiểu khác nhau, nằm chung một `map`.
 
-## 7. Câu hỏi phỏng vấn
+## 8. Câu hỏi phỏng vấn
 
 ### [lf-what] [fresher] Lambda là gì? Bên dưới nó thành cái gì?
 @short
@@ -525,6 +576,21 @@ Init capture cũng dùng để đổi tên, để tính sẵn (`[n = v.size()]`)
 - lambda chỉ move được
 - mutable để move ra
 
+### [lf-member-ptr] [middle] Con trỏ tới hàm thành viên khác con trỏ hàm thường thế nào? std::invoke để làm gì?
+@short
+Hàm thành viên cần thêm object để chạy, nên con trỏ tới nó có kiểu riêng gắn với class và phải gọi bằng chấm sao hoặc mũi tên sao cùng một object. Nó cũng lớn hơn, vì phải nhớ được cả hàm ảo. std::invoke cho một cú pháp chung cho hàm thường, lambda, hàm thành viên và biến thành viên, nên code generic không phải viết từng trường hợp.
+@detail
+Trên GCC 64-bit nó dài 16 byte: địa chỉ hàm hoặc vị trí trong vtable, cộng phần điều chỉnh `this`.
+
+`static` member function không có `this`, nên địa chỉ của nó là con trỏ hàm bình thường. Vì vậy callback của thư viện C hay dùng hàm `static` kèm một `void*` trỏ tới object.
+@follow std::bind và lambda, bạn chọn cái nào? :: Lambda. std::bind copy tham số một cách âm thầm, muốn truyền tham chiếu phải nhớ std::ref, và lỗi biên dịch khó đọc. Từ C++14 lambda làm được mọi việc bind làm.
+@trap Đưa thẳng &Dog::years cho hàm C nhận con trỏ hàm.
+@key
+- cần object, kiểu gắn với class
+- .* và ->*
+- nhớ được hàm ảo, 16 byte
+- std::invoke: một cú pháp chung
+
 ### [lf-generic] [senior] Generic lambda hoạt động thế nào? Truyền tiếp tham số ra sao?
 @short
 Khi tham số ghi là auto, operator() trở thành một hàm template, nên mỗi kiểu truyền vào sinh ra một bản riêng. Muốn truyền tiếp hoàn hảo thì viết auto&& và std::forward với decltype của tham số. Từ C++20 em viết được tham số template tường minh trong lambda nên rõ hơn.
@@ -554,7 +620,7 @@ Tài liệu của hàm phải nói rõ: callback chạy ở thread nào, có đ�
 - std::function theo giá trị rồi move
 - thread, exception, gọi lại
 
-## 8. Trước khi vào phòng phỏng vấn
+## 9. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

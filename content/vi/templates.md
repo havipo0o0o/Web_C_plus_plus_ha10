@@ -131,7 +131,7 @@ void f(const C& c) {
 }
 ```
 
-C++20 cho bỏ `typename` ở những chỗ rõ ràng là kiểu, như kiểu trả về, nhưng không phải trong thân hàm. Cùng lý do đó, đôi khi phải viết `obj.template get<int>()`: nếu không, compiler hiểu dấu `<` là phép so sánh.
+C++20 cho bỏ `typename` ở những chỗ chỉ có thể là kiểu: kiểu trả về của hàm, kiểu của thành viên, sau `using X =`. Khai báo **biến trong thân hàm** thì vẫn phải viết. Cùng lý do đó, đôi khi phải viết `obj.template get<int>()`: nếu không, compiler hiểu dấu `<` là phép so sánh.
 
 ## 3. Instantiation và header
 

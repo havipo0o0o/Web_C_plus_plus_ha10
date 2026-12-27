@@ -198,6 +198,8 @@ struct Derived : Base {
 };
 ```
 
+**Kiểu trả về được phép khác một chút.** Hàm gốc trả về `Shape*` thì bản override được trả về `Circle*`, vì `Circle*` dùng được ở mọi nơi cần `Shape*`. Tên gọi là *covariant return type*, hay gặp nhất ở hàm `clone()`. Nó chỉ áp dụng cho con trỏ thô và tham chiếu. `unique_ptr<Circle>` và `unique_ptr<Shape>` là hai kiểu không có quan hệ kế thừa, nên với smart pointer bản override vẫn phải ghi `unique_ptr<Shape>`.
+
 ### Bên dưới
 
 `override` chỉ là phép kiểm tra lúc biên dịch, không đổi lệnh máy. `final` thì có thể: biết không còn lớp con nào, compiler được phép gọi thẳng thay vì tra bảng.

@@ -492,7 +492,7 @@ Khi tự viết move constructor, phải để nguồn ở trạng thái mà des
 @short
 Vì nó cản NRVO. Khi viết return x, compiler có thể dựng thẳng object ở chỗ người gọi, không copy cũng không move. Kể cả khi không làm được, chuẩn quy định coi x như rvalue nên vẫn move. Thêm std::move làm biểu thức không còn là tên biến, nên mất khả năng đó.
 @detail
-Ngoại lệ cần `std::move`: trả về **thành viên** của object cục bộ (`return std::move(pair.first);`), hoặc trả về tham số kiểu tham chiếu khi thật sự muốn lấy ruột nó.
+Ngoại lệ cần `std::move`: trả về **thành viên** của object cục bộ (`return std::move(pair.first);`), hoặc trả về thứ nhận qua tham chiếu thường `T&` khi thật sự muốn lấy ruột nó. Tham số kiểu `T&&` thì từ C++20 `return x` cũng tự move, còn trước đó phải viết `std::move`.
 @follow Trả về tham số nhận theo giá trị thì sao? :: Không có NRVO cho tham số, nhưng return x vẫn tự move, nên cũng không cần viết std::move.
 @trap Nói nên thêm std::move "cho chắc".
 @key

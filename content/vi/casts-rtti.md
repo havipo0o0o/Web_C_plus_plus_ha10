@@ -415,6 +415,8 @@ Trong C thì không có lựa chọn khác. Trong C++ thì tránh. Muốn đổi
 
 **Khó tìm.** Không thể tìm chuỗi `(T)` trong cả dự án, còn `static_cast` thì tìm được ngay. Tên dài và xấu là có chủ ý. Cờ `-Wold-style-cast` giúp GCC báo mọi cast kiểu C.
 
+**Bỏ qua cả quyền truy cập.** Class kế thừa `private` thì từ bên ngoài `static_cast<Base*>(&d)` bị chặn, còn `(Base*)&d` vẫn đi lọt.
+
 ## 7. Kết hợp và so sánh
 
 **Bốn cast cạnh nhau:**

@@ -5,12 +5,12 @@
 
 CPU không hiểu C++. Nó chỉ hiểu lệnh máy, tức là những con số. Vì vậy file bạn viết phải đi qua một dây chuyền, mỗi công đoạn đưa nó tới gần máy hơn một chút.
 
-Khi gõ `g++ main.cpp math.cpp -o app`, trông như một việc, nhưng bên trong có bốn bước nối tiếp nhau:
+Khi gõ `g++ main.cpp calc.cpp -o app`, trông như một việc, nhưng bên trong có bốn bước nối tiếp nhau:
 
 ```diagram build-pipeline
 1. Mỗi file `.cpp` là một đơn vị riêng, không biết gì về nhau.
 2. **Tiền xử lý**: chèn nội dung `#include`, thay macro, bỏ các nhánh `#if` không dùng.
-3. **Biên dịch và hợp ngữ**: ra object file. `main.o` ghi "cần `add`" (U), `math.o` ghi "có `add`" (T).
+3. **Biên dịch và hợp ngữ**: ra object file. `main.o` ghi "cần `add`" (U), `calc.o` ghi "có `add`" (T).
 4. **Link**: ghép lại, điền địa chỉ của `add` vào chỗ gọi.
 ```
 
@@ -35,7 +35,7 @@ Công đoạn đầu tiên, do **preprocessor** làm. Nó đọc các dòng bắ
 
 Có ba việc chính:
 
-- `#include "math.h"`: mở file `math.h` và chép **nguyên nội dung** vào đúng dòng đó.
+- `#include "calc.h"`: mở file `calc.h` và chép **nguyên nội dung** vào đúng dòng đó.
 - `#define N 10`: từ đây trở xuống, gặp chữ `N` thì thay bằng `10`.
 - `#if`, `#ifdef`: giữ lại hoặc bỏ đi một đoạn chữ.
 
@@ -89,9 +89,11 @@ Bạn sẽ thấy một file 10 dòng có `#include <iostream>` phình lên vài
 
 ### Lỗi hay gặp
 
-**`fatal error: math.h: No such file or directory`.** Preprocessor không tìm thấy file. Sửa đường dẫn, hoặc thêm thư mục bằng `-I`.
+**`fatal error: calc.h: No such file or directory`.** Preprocessor không tìm thấy file. Sửa đường dẫn, hoặc thêm thư mục bằng `-I`.
 
 **Hai header chèn lẫn nhau.** `a.h` chèn `b.h`, `b.h` lại chèn `a.h`. Include guard chặn được vòng lặp vô hạn, nhưng một trong hai file sẽ được đọc khi file kia chưa có gì, nên báo "chưa khai báo". Cách sửa: ở một bên, bỏ `#include` và chỉ viết khai báo trước `class A;` (giải thích ở phần sau).
+
+**Đặt tên file trùng với header của hệ thống.** Đừng gọi header của mình là `math.h`, `string.h` hay `time.h`. Chỉ cần lệnh build có `-I.` là các header chuẩn có thể vớ nhầm file của bạn, và bạn nhận hàng trăm dòng lỗi ở những file chưa từng mở.
 
 ## 2. Biên dịch
 
@@ -99,7 +101,7 @@ Bạn sẽ thấy một file 10 dòng có `#include <iostream>` phình lên vài
 
 Compiler nhận **một** đơn vị biên dịch, kiểm tra cú pháp và kiểu, rồi sinh lệnh máy. Kết quả là một **object file** (`main.o`, trên Windows là `main.obj`). File này đã là lệnh máy nhưng chưa chạy được, vì còn thiếu các hàm nằm ở file khác.
 
-Khi dịch `main.cpp`, compiler không mở `math.cpp`. Vậy làm sao nó biết `add(1, 2)` viết đúng? Nhờ **khai báo**:
+Khi dịch `main.cpp`, compiler không mở `calc.cpp`. Vậy làm sao nó biết `add(1, 2)` viết đúng? Nhờ **khai báo**:
 
 - **Khai báo** (declaration) là lời hứa: "có một hàm tên `add`, nhận hai `int`, trả về `int`". Chừng đó đủ để kiểm tra lời gọi.
 - **Định nghĩa** (definition) là hàng thật: có thân hàm, có ô nhớ cho biến.
@@ -160,7 +162,7 @@ Bước này gồm hai bước nhỏ: compiler dịch C++ ra assembly (dừng �
 
 ```diagram symbol-resolve
 1. Mỗi object file có hai danh sách: **có** gì (T) và **thiếu** gì (U).
-2. `main.o` thiếu `add`, `math.o` có `add`. Khớp: linker điền địa chỉ vào lệnh gọi.
+2. `main.o` thiếu `add`, `calc.o` có `add`. Khớp: linker điền địa chỉ vào lệnh gọi.
 3. `sub` thì không file nào có: `undefined reference to 'sub'`.
 4. Nếu hai file cùng có `add`, linker không biết chọn file nào: `multiple definition of 'add'`.
 ```
@@ -171,11 +173,11 @@ Tách hai bước ra để thấy rõ:
 
 ```text
 g++ -c main.cpp              // biên dịch, ra main.o
-g++ -c math.cpp              // biên dịch, ra math.o
-g++ main.o math.o -o app     // link
+g++ -c calc.cpp              // biên dịch, ra calc.o
+g++ main.o calc.o -o app     // link
 ```
 
-Tách như vậy có lợi: sửa `math.cpp` thì chỉ phải dịch lại nó rồi link lại, không đụng tới `main.cpp`. Các công cụ như CMake, Make, Ninja làm đúng việc này: xem file nào thay đổi rồi chỉ dịch lại file đó.
+Tách như vậy có lợi: sửa `calc.cpp` thì chỉ phải dịch lại nó rồi link lại, không đụng tới `main.cpp`. Các công cụ như CMake, Make, Ninja làm đúng việc này: xem file nào thay đổi rồi chỉ dịch lại file đó.
 
 ### Bên dưới
 
@@ -193,14 +195,14 @@ Khi gặp lỗi link, `nm` cho bạn biết ngay file nào có, file nào thiế
 
 **`undefined reference to 'add(int, int)'`.** Có lời hứa nhưng không ai thực hiện. Tìm nguyên nhân theo thứ tự này:
 
-1. Quên đưa `math.cpp` vào lệnh build hoặc vào CMake.
+1. Quên đưa `calc.cpp` vào lệnh build hoặc vào CMake.
 2. Khai báo rồi nhưng chưa viết thân hàm.
 3. Chữ ký lệch nhau: header ghi `add(int, int)`, file `.cpp` lại viết `add(int, long)`. Với hàm thành viên thì hay quên `Foo::` ở trước tên.
-4. Thiếu thư viện, ví dụ chưa có `-lmath`.
+4. Thiếu thư viện, ví dụ chưa có `-lcalc`.
 
 **`multiple definition of 'add(int, int)'`.** Có hai định nghĩa. Thường là do viết thân hàm trong header mà không có `inline`. Phần ODR giải thích kỹ.
 
-**Đặt thư viện tĩnh trước file cần nó.** `g++ -lmath main.o` có thể báo thiếu symbol. Linker đọc từ trái sang phải: gặp `-lmath` khi chưa ai thiếu gì nên nó bỏ qua, tới `main.o` mới biết là cần thì đã muộn. Viết `g++ main.o -lmath`.
+**Đặt thư viện tĩnh trước file cần nó.** `g++ -lcalc main.o` có thể báo thiếu symbol. Linker đọc từ trái sang phải: gặp `-lcalc` khi chưa ai thiếu gì nên nó bỏ qua, tới `main.o` mới biết là cần thì đã muộn. Viết `g++ main.o -lcalc`.
 
 ## 4. ODR
 
@@ -329,7 +331,7 @@ int foo(int);
 Thư viện là một gói object file người khác đã dịch sẵn. Có hai cách đưa nó vào chương trình của bạn:
 
 - **Tĩnh** (`.a`, trên Windows là `.lib`): linker **chép** phần cần dùng vào file chạy.
-- **Động** (`.so`, trên Windows là `.dll`): file chạy chỉ ghi lại "cần `libmath.so`". Tới lúc **chạy**, hệ điều hành mới tìm file đó và nạp vào.
+- **Động** (`.so`, trên Windows là `.dll`): file chạy chỉ ghi lại "cần `libcalc.so`". Tới lúc **chạy**, hệ điều hành mới tìm file đó và nạp vào.
 
 ```diagram static-shared-lib
 1. **Tĩnh**: mỗi chương trình mang theo một bản riêng, cả trong file lẫn trong RAM.
@@ -340,16 +342,16 @@ Thư viện là một gói object file người khác đã dịch sẵn. Có hai
 ### Cách dùng
 
 ```text
-ar rcs libmath.a math.o                     // tạo thư viện tĩnh
-g++ -shared -fPIC math.cpp -o libmath.so    // tạo thư viện động
-g++ main.o -L. -lmath -o app                // dùng: -L là nơi tìm, -lmath là libmath
+ar rcs libcalc.a calc.o                     // tạo thư viện tĩnh
+g++ -shared -fPIC calc.cpp -o libcalc.so    // tạo thư viện động
+g++ main.o -L. -lcalc -o app                // dùng: -L là nơi tìm, -lcalc là libcalc
 ```
 
-`-lmath` tự thêm chữ `lib` ở đầu và đuôi `.so` hoặc `.a`. Có cả hai thì GCC ưu tiên bản động.
+`-lcalc` tự thêm chữ `lib` ở đầu và đuôi `.so` hoặc `.a`. Có cả hai thì GCC ưu tiên bản động.
 
 ### Bên dưới
 
-Khi biên dịch, chưa ai biết `libmath.so` sẽ được nạp vào địa chỉ nào. Vì vậy lời gọi `add` đi vòng qua một bảng địa chỉ (tên gọi là PLT và GOT). Hệ thống tìm địa chỉ thật rồi ghi vào bảng một lần, lúc nạp thư viện hoặc ở lần gọi đầu tiên. Sau đó mỗi lần gọi chỉ là đọc bảng rồi nhảy, chi phí thêm rất nhỏ.
+Khi biên dịch, chưa ai biết `libcalc.so` sẽ được nạp vào địa chỉ nào. Vì vậy lời gọi `add` đi vòng qua một bảng địa chỉ (tên gọi là PLT và GOT). Hệ thống tìm địa chỉ thật rồi ghi vào bảng một lần, lúc nạp thư viện hoặc ở lần gọi đầu tiên. Sau đó mỗi lần gọi chỉ là đọc bảng rồi nhảy, chi phí thêm rất nhỏ.
 
 **ABI** (application binary interface) là thỏa thuận ở mức lệnh máy giữa chương trình và thư viện: struct to bao nhiêu byte, thành viên nằm ở vị trí nào, hàm ảo xếp thứ tự ra sao, symbol tên gì. Thay file `.so` mà ABI đổi thì chương trình cũ chạy sai, dù không có lỗi biên dịch nào. Ví dụ thư viện mới thêm một thành viên vào struct công khai: chương trình cũ vẫn cấp phát 8 byte, còn thư viện mới ghi 12 byte vào đó.
 
@@ -360,31 +362,31 @@ Khi biên dịch, chưa ai biết `libmath.so` sẽ được nạp vào địa c
 
 ### Lỗi hay gặp
 
-**`error while loading shared libraries: libmath.so: cannot open shared object file`.** Build xong, chạy mới lỗi. Linker tìm thấy thư viện nhờ `-L`, nhưng lúc chạy hệ thống không tìm ở đó. Gõ `ldd app` để xem file nào thiếu. Cách sửa: cài thư viện vào thư mục hệ thống, ghi đường dẫn vào file chạy bằng `-Wl,-rpath,...`, hoặc đặt `LD_LIBRARY_PATH` khi thử nghiệm.
+**`error while loading shared libraries: libcalc.so: cannot open shared object file`.** Build xong, chạy mới lỗi. Linker tìm thấy thư viện nhờ `-L`, nhưng lúc chạy hệ thống không tìm ở đó. Gõ `ldd app` để xem file nào thiếu. Cách sửa: cài thư viện vào thư mục hệ thống, ghi đường dẫn vào file chạy bằng `-Wl,-rpath,...`, hoặc đặt `LD_LIBRARY_PATH` khi thử nghiệm.
 
 ## 7. Kết hợp và so sánh
 
 **Đi theo một hàm qua cả dây chuyền.** Dự án nhỏ gồm ba file:
 
 ```cpp
-// math.h
+// calc.h
 #pragma once
 int add(int a, int b);                          // chỉ khai báo
 inline int twice(int x) { return 2 * x; }  // hàm nhỏ trong header thì cần inline
 
-// math.cpp
-#include "math.h"
+// calc.cpp
+#include "calc.h"
 int add(int a, int b) { return a + b; }         // định nghĩa duy nhất
 
 // main.cpp
-#include "math.h"
+#include "calc.h"
 int main() { return add(1, twice(2)); }
 ```
 
-1. **Tiền xử lý**: `math.h` được chép vào cả hai file `.cpp`. Mỗi file giờ có lời hứa về `add` và một bản `twice`.
+1. **Tiền xử lý**: `calc.h` được chép vào cả hai file `.cpp`. Mỗi file giờ có lời hứa về `add` và một bản `twice`.
 2. **Biên dịch** `main.cpp`: thấy lời hứa nên cho gọi `add`, ghi "thiếu `_Z3addii`". `twice` có thân nên tự có, đánh dấu weak.
-3. **Biên dịch** `math.cpp`: ghi "có `_Z3addii`", và cũng có thể có một bản `twice` weak.
-4. **Link**: nối `_Z3addii` với `math.o`, giữ một bản `twice`. Xong.
+3. **Biên dịch** `calc.cpp`: ghi "có `_Z3addii`", và cũng có thể có một bản `twice` weak.
+4. **Link**: nối `_Z3addii` với `calc.o`, giữ một bản `twice`. Xong.
 
 **Nhìn lỗi, biết bước:**
 

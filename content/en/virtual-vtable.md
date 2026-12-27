@@ -199,6 +199,8 @@ struct Derived : Base {
 };
 ```
 
+**The return type may differ a little.** If the base function returns a `Shape*`, the override may return a `Circle*`, because a `Circle*` works wherever a `Shape*` is needed. This is called a *covariant return type*, and `clone()` is where you meet it most. It only applies to raw pointers and references. `unique_ptr<Circle>` and `unique_ptr<Shape>` are not related by inheritance, so with smart pointers the override still has to say `unique_ptr<Shape>`.
+
 ### Under the hood
 
 `override` is only a compile time check and does not change the machine code. `final` can: knowing there are no further derived classes, the compiler may call directly instead of using the table.

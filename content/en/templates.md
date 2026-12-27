@@ -131,7 +131,7 @@ void f(const C& c) {
 }
 ```
 
-C++20 lets you drop `typename` where only a type can stand, such as a return type, but not inside the function body. For the same reason you sometimes have to write `obj.template get<int>()`: otherwise the compiler takes `<` for a comparison.
+C++20 lets you drop `typename` where only a type can stand: the return type of a function, the type of a member, after `using X =`. To declare **a variable inside a function body** you still have to write it. For the same reason you sometimes have to write `obj.template get<int>()`: otherwise the compiler takes `<` for a comparison.
 
 ## 3. Instantiation and headers
 

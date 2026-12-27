@@ -317,6 +317,8 @@ int main() {
 
 Recursion suits tree shaped data, where the depth is small. For long, list shaped data use a loop.
 
+**Does the compiler turn recursion into a loop by itself?** Sometimes. If the recursive call is the **very last thing** a function does (a *tail call*), the current frame is no longer needed, so with `-O2` the compiler usually reuses it and the function runs like a loop. But the C++ standard does not promise this, a `-O0` build does not do it, and a single local variable with a destructor is enough for the call not to be last any more. So do not write a function that only survives thanks to the optimizer: write the loop yourself.
+
 **Rules to remember:** small variables on the stack, large objects passed as `const T&`, always return by value, and never let the address of a local variable outlive its function.
 
 ## 7. Interview questions

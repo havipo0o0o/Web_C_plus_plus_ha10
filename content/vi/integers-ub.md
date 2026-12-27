@@ -70,7 +70,7 @@ int main() {
 ```
 
 - `sizeof` trả về số **byte**. `sizeof(char)` luôn là 1.
-- `std::numeric_limits<T>` cho biết số nhỏ nhất và lớn nhất của kiểu `T`.
+- `std::numeric_limits<T>` cho biết số nhỏ nhất và lớn nhất của kiểu số nguyên `T`. Với `double` thì cẩn thận: `min()` là một số **dương** rất nhỏ, còn số âm nhất là `lowest()`.
 - `std::int32_t`, `std::uint64_t`... trong `<cstdint>` có **đúng** số bit ghi trong tên.
 
 ### Khi nào dùng

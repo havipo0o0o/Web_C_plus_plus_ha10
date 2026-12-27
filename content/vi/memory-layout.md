@@ -315,7 +315,7 @@ int main() {
 }
 ```
 
-**Cả năm vùng trong một bảng:**
+**Các vùng trong một bảng:**
 
 | Vùng | Chứa gì | Sống bao lâu | Quyền |
 |---|---|---|---|
@@ -324,6 +324,7 @@ int main() {
 | `.data` | biến tĩnh có giá trị đầu khác 0 | cả chương trình | đọc, ghi |
 | `.bss` | biến tĩnh bằng 0 | cả chương trình | đọc, ghi |
 | heap | thứ do `new`, `malloc` cấp | tới khi `delete`, `free` | đọc, ghi |
+| vùng mmap (giữa heap và stack) | thư viện `.so`, khối `malloc` lớn, stack của thread phụ | tới khi được gỡ ra | tùy từng khối |
 | stack | biến cục bộ, địa chỉ trả về | tới khi ra khỏi hàm hoặc khối | đọc, ghi |
 
 **Ba vùng ghi được, so kỹ hơn:**

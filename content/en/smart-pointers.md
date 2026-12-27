@@ -232,6 +232,28 @@ Where does the counter live? It cannot sit inside each `shared_ptr`, because all
 
 **How should a `shared_ptr` be passed to a function?** Passing it by value increments and decrements the atomic counter, which is wasted work if the function only reads the object. A function that only borrows takes a `const T&`, as with `unique_ptr`. Take a `shared_ptr<T>` by value only when the function **wants to keep** a share of the ownership.
 
+**The two pointers do not have to be about the same thing.** One constructor lets you point at **a part** of an object and still keep the whole object alive:
+
+```cpp run
+#include <iostream>
+#include <memory>
+
+struct Car { int wheels = 4; int doors = 5; };
+
+int main() {
+    auto car = std::make_shared<Car>();
+    // points at doors, but is an owner of the whole Car
+    std::shared_ptr<int> doors(car, &car->doors);
+    car.reset();                             // the Car lives on, thanks to doors
+    std::cout << *doors << " " << doors.use_count() << "\n";
+}
+```
+```output
+5 1
+```
+
+This is called the *aliasing constructor*. Use it to hand out one member of a large object without the receiver having to worry about the object being destroyed.
+
 ### When to use it
 
 When you really **cannot tell who lives longest**, for example a picture shown by several windows. If you can name one clear owner, use a `unique_ptr`.

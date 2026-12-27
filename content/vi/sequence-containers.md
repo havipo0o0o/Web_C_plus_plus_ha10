@@ -266,6 +266,8 @@ Hiếm. Chỉ khi cần đúng những thứ này:
 
 Ví dụ kinh điển là **LRU cache**: một `list` giữ thứ tự dùng gần đây, và một `unordered_map` từ khóa tới iterator trong `list`. Cả đọc lẫn ghi đều O(1).
 
+**`std::forward_list`** là danh sách liên kết **đơn**: mỗi nút chỉ có một con trỏ, nên đỡ tốn 8 byte mỗi nút. Đổi lại chỉ đi được một chiều, chỉ chèn được **sau** một vị trí (`insert_after`), và không có `size()`, vì đếm số nút là O(n). Dùng khi có rất nhiều danh sách mà phần lớn rỗng hoặc rất ngắn, ví dụ các ngăn của một bảng băm.
+
 ### Lỗi hay gặp
 
 **Chọn `list` vì "chèn giữa là O(1)".** Chỉ đúng khi **đã có iterator** ở chỗ cần chèn. Phải đi tìm chỗ đó thì vẫn O(n), và là O(n) chậm.

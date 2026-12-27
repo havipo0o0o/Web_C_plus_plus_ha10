@@ -71,6 +71,23 @@ When you need to **keep** a string: a class member, an element of a container, t
 
 **Keeping the result of `c_str()` across a change.** `const char* p = s.c_str(); s += "...";` can make `s` move to another block, and `p` becomes a dangling pointer.
 
+**Thinking that `size()` counts letters.** A `std::string` only knows bytes. In UTF-8 an accented letter takes 2 or 3 bytes:
+
+```cpp run
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string s = "Việt";
+    std::cout << s.size() << "\n";     // V, i and t take 1 byte each, ệ takes 3
+}
+```
+```output
+6
+```
+
+So `s[2]` is not the letter `ệ` but one third of it, and `substr` can cut a letter in half. Comparing, joining and searching for a substring still work. To count or cut by letters, use a Unicode library such as ICU.
+
 ## 2. Small string optimization
 
 ### What it is

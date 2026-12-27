@@ -222,7 +222,7 @@ This picture answers three common questions:
 
 **How does `free(p)` know how large the block is?** It reads the header right before `p`.
 
-**Why does RAM not drop after `free`?** Small blocks stay on the free list to be handed out again, they do not go back to the operating system. On Linux, large blocks (from about 128 KB) are requested separately with `mmap` and returned immediately on `free`.
+**Why does RAM not drop after `free`?** Small blocks stay on the free list to be handed out again, they do not go back to the operating system. On Linux, large blocks are requested separately with `mmap` and returned immediately on `free`. "Large" starts at 128 KB by default, and glibc raises that limit by itself when a program keeps requesting and freeing big blocks.
 
 **Why is heap allocation slow?** It must find a block that fits, update the bookkeeping, sometimes take a lock because several threads are asking, and now and then call the operating system. Modern allocators keep a small private stock per thread, so most requests need no lock. There is also a hidden price: blocks end up scattered, so the CPU cache works less well.
 

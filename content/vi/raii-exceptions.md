@@ -266,7 +266,7 @@ Thao tác đóng có thể thất bại, như ghi nốt dữ liệu ra đĩa, th
 
 ### Là gì
 
-Không rò rỉ mới là một nửa câu chuyện. Nửa còn lại là câu hỏi: "hàm này lỗi giữa chừng thì **dữ liệu** còn ra sao?". Có bốn mức trả lời:
+Không rò rỉ mới là một nửa câu chuyện. Nửa còn lại là câu hỏi: "hàm này lỗi giữa chừng thì **dữ liệu** còn ra sao?". Có ba mức bảo đảm, cộng thêm trường hợp không bảo đảm gì:
 
 | Mức | Khi có exception thì |
 |---|---|

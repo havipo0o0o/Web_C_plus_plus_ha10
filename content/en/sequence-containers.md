@@ -268,6 +268,8 @@ Rarely. Only when you need exactly one of these:
 
 The classic example is an **LRU cache**: a `list` keeps the order of recent use, and an `unordered_map` leads from a key to an iterator into the `list`. Both reading and writing are O(1).
 
+**`std::forward_list`** is a **singly** linked list: each node has just one pointer, which saves 8 bytes per node. In return you can only walk one way, you can only insert **after** a position (`insert_after`), and there is no `size()`, because counting the nodes is O(n). It fits when you have very many lists and most are empty or very short, such as the buckets of a hash table.
+
 ### Common mistakes
 
 **Choosing `list` because "inserting in the middle is O(1)".** That is only true when you **already have an iterator** to the place. If you have to look for it, it is still O(n), and a slow O(n).

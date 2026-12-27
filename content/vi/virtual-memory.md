@@ -64,7 +64,7 @@ Thêm một bước dịch cho mỗi lần đọc ghi nghe có vẻ phí. Đổi
 - **Dùng chung**: một trăm chương trình cùng dùng thư viện C, nhưng RAM chỉ cần một bản.
 - **Lớn hơn RAM**: khi thiếu RAM, hệ điều hành cất phần ít dùng ra đĩa. Việc này gọi là **swap**.
 
-Trên x86-64, địa chỉ ảo dài 48 bit, tức 256 TB cho mỗi process. Không máy nào có chừng đó RAM, và cũng không cần: đó chỉ là số phòng, chưa phải phòng thật.
+Trên x86-64, địa chỉ ảo dài 48 bit, tức 256 TB. Nửa trên dành cho kernel, nửa dưới, 128 TB, là của process. Không máy nào có chừng đó RAM, và cũng không cần: đó chỉ là số phòng, chưa phải phòng thật.
 
 ### Khi nào dùng
 

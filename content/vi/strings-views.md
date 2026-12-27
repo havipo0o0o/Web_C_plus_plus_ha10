@@ -71,6 +71,23 @@ Khi cần **giữ** chuỗi: thành viên của class, phần tử trong contain
 
 **Giữ kết quả của `c_str()` qua một lần sửa.** `const char* p = s.c_str(); s += "...";` có thể làm `s` chuyển sang vùng nhớ khác, và `p` thành con trỏ treo.
 
+**Tưởng `size()` là số chữ.** `std::string` chỉ biết byte. Với UTF-8, một chữ có dấu chiếm 2 hoặc 3 byte:
+
+```cpp run
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string s = "Việt";
+    std::cout << s.size() << "\n";     // V, i, t mỗi chữ 1 byte, còn ệ là 3 byte
+}
+```
+```output
+6
+```
+
+Vì vậy `s[2]` không phải chữ `ệ` mà là một phần ba của nó, và cắt bằng `substr` có thể cắt đôi một chữ. So sánh, nối và tìm chuỗi con thì vẫn đúng. Cần đếm hay cắt theo chữ thì dùng thư viện Unicode như ICU.
+
 ## 2. Small string optimization
 
 ### Là gì

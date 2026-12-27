@@ -320,6 +320,8 @@ int main() {
 
 Đệ quy hợp với dữ liệu có dạng cây, nơi độ sâu nhỏ. Dữ liệu dạng danh sách dài thì dùng vòng lặp.
 
+**Compiler có tự đổi đệ quy thành vòng lặp không?** Có khi có. Nếu lời gọi đệ quy là **việc cuối cùng** của hàm (*tail call*), frame hiện tại không còn cần nữa, nên với `-O2` compiler thường dùng lại nó và hàm chạy như một vòng lặp. Nhưng chuẩn C++ không hứa điều này, bản `-O0` không làm, và chỉ cần một biến cục bộ có destructor là lời gọi không còn nằm cuối. Vì vậy đừng viết hàm chỉ sống được nhờ tối ưu: hãy tự viết vòng lặp.
+
 **Quy tắc nhớ:** biến nhỏ để trên stack, object lớn truyền bằng `const T&`, trả về luôn theo giá trị, và không bao giờ để địa chỉ của biến cục bộ sống lâu hơn hàm.
 
 ## 7. Câu hỏi phỏng vấn

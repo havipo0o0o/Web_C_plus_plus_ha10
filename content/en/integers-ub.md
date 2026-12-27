@@ -70,7 +70,7 @@ int main() {
 ```
 
 - `sizeof` returns a number of **bytes**. `sizeof(char)` is always 1.
-- `std::numeric_limits<T>` tells you the smallest and largest value of type `T`.
+- `std::numeric_limits<T>` tells you the smallest and largest value of an integer type `T`. Careful with `double`: `min()` is a tiny **positive** number, and the most negative one is `lowest()`.
 - `std::int32_t`, `std::uint64_t` and friends in `<cstdint>` have **exactly** the number of bits in their name.
 
 ### When to use it

@@ -324,6 +324,7 @@ int main() {
 | `.data` | static variables with a nonzero initial value | the whole program | read, write |
 | `.bss` | static variables that are 0 | the whole program | read, write |
 | heap | whatever `new` and `malloc` hand out | until `delete`, `free` | read, write |
+| mmap area (between heap and stack) | shared libraries, large `malloc` blocks, stacks of extra threads | until it is unmapped | depends on the block |
 | stack | local variables, return addresses | until the function or block ends | read, write |
 
 **The three writable regions in more detail:**

@@ -773,7 +773,7 @@ Wrap tasks in `std::packaged_task` to get a `future`.
 
 ### [pt-fork-thread] [senior] What is the problem with calling fork in a multithreaded program?
 @short
-The child has only one thread, the one that called fork. If another thread was holding a lock, such as malloc's, that lock stays locked forever in the child with nobody to release it, so the child can hang on its first malloc. The safest approach is to exec immediately and call only async-signal-safe functions before that, or to use posix_spawn.
+The child has only one thread, the one that called fork. If another thread was holding a lock at that moment, say the one inside a logging library, that lock stays locked forever in the child with nobody to release it, so the child hangs on its first log line. The safest approach is to exec immediately and call only async-signal-safe functions before that, or to use posix_spawn.
 @detail
 glibc handles its own `malloc` lock, but not the locks of other libraries or yours.
 

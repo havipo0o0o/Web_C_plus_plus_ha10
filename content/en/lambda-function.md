@@ -13,6 +13,7 @@ Functors :: Objects that can be called like functions, so they can carry data.
 Lambdas :: A short way to create a functor right where you need it.
 Captures :: How a lambda takes outside variables along.
 std::function :: One box that can hold any of the above.
+Pointers to members and std::invoke :: Calling a member function that is chosen at run time.
 ```
 
 ## 1. Function pointers
@@ -387,7 +388,57 @@ Ask one question: **does the callback have to be kept?**
 
 **Calling a callback while holding a lock.** The callback may call back into a function that needs the same lock, and the program hangs. Copy the list of callbacks, release the lock, then call them.
 
-## 6. Putting it together
+## 6. Pointers to members and std::invoke
+
+### What it is
+
+A member function needs an object to run on, because it has the hidden parameter [`this`](#/en/l/classes-oop). So its address has a type of its own: read `int (Dog::*)() const` as "a const member function of `Dog` that returns an `int`". This is **not** an ordinary function pointer, and you cannot convert one into the other.
+
+### How to use it
+
+```cpp run
+#include <functional>
+#include <iostream>
+
+struct Dog {
+    int age = 3;
+    int years() const { return age * 7; }
+};
+
+int main() {
+    Dog d;
+    Dog* p = &d;
+    int (Dog::*f)() const = &Dog::years;     // a member function
+    int Dog::*m = &Dog::age;                 // a data member works too
+
+    std::cout << (d.*f)() << " " << (p->*f)() << " " << d.*m << "\n";
+    // std::invoke: one syntax for everything you can call
+    std::cout << std::invoke(f, d) << " " << std::invoke(m, p) << "\n";
+}
+```
+```output
+21 21 3
+21 3
+```
+
+- `.*` goes with an object, `->*` with a pointer. The parentheses in `(d.*f)()` are required, because `()` binds tighter than `.*`.
+- `std::invoke(f, d, ...)` picks the right notation by itself: ordinary function, lambda, member function or data member. The standard library uses it everywhere. That is why `std::thread(&Dog::bark, &d)` works, and why C++20 lets you write `std::ranges::sort(dogs, {}, &Dog::age)` to sort by age.
+
+### Under the hood
+
+A member function may be virtual, so a pointer to it has to remember either case: a real address, or a position in the [vtable](#/en/l/virtual-vtable). Together with the adjustment of `this` for multiple inheritance it takes **16 bytes** on 64-bit GCC, twice as much as an ordinary function pointer. Calling a virtual function through it still reaches the version of the derived class.
+
+### When to use it
+
+When **which member function** to call is decided at run time, for example in a table that maps command names to handlers. To pass a member function as a callback, a lambda is easier to read: `[&d] { return d.years(); }`.
+
+### Common mistakes
+
+**Forgetting the `&` or the class name.** You have to write all of `&Dog::years`. Both `Dog::years` and `d.years` are compile errors.
+
+**Using `std::bind` out of old habit.** `std::bind(&Dog::years, &d)` was born before lambdas. It is hard to read, its error messages are very long, and it silently **copies** the arguments: to pass a reference you must remember to write `std::ref(x)`. Since C++14 a lambda can do everything it does.
+
+## 7. Putting it together
 
 | | Function pointer | Functor, lambda | `std::function` |
 |---|---|---|---|
@@ -449,7 +500,7 @@ int main() {
 - The call of `each`: the capture does the job of the `void*`, it is shorter and the compiler can check the types.
 - The table `ops`: a lambda and a ready-made functor, two different types in one `map`.
 
-## 7. Interview questions
+## 8. Interview questions
 
 ### [lf-what] [fresher] What is a lambda, and what does it become under the hood?
 @short
@@ -526,6 +577,21 @@ Init captures are also handy for renaming, precomputing (`[n = v.size()]`), or h
 - the lambda is move-only
 - mutable to move it out
 
+### [lf-member-ptr] [middle] How does a pointer to a member function differ from an ordinary function pointer, and what is std::invoke for?
+@short
+A member function needs an object to run on, so a pointer to it has a type tied to the class, and you call it with dot-star or arrow-star on an object. It is also larger, because it has to handle virtual functions too. std::invoke gives one syntax for ordinary functions, lambdas, member functions and data members, so generic code does not have to treat each case separately.
+@detail
+On 64-bit GCC it takes 16 bytes: the function address or a vtable position, plus the adjustment of `this`.
+
+A `static` member function has no `this`, so its address is an ordinary function pointer. That is why callbacks for C libraries are often `static` functions with a `void*` that points to the object.
+@follow std::bind or a lambda, which do you choose? :: A lambda. std::bind silently copies its arguments, needs std::ref to pass a reference, and gives unreadable compile errors. Since C++14 a lambda can do everything bind does.
+@trap Passing &Dog::years directly to a C function that takes a function pointer.
+@key
+- needs an object, type tied to the class
+- .* and ->*
+- handles virtual functions, 16 bytes
+- std::invoke: one syntax for all
+
 ### [lf-generic] [senior] How do generic lambdas work, and how do you forward their arguments?
 @short
 When a parameter is written as auto, operator() becomes a function template, so each argument type generates its own version. For perfect forwarding, write auto&& and std::forward with the decltype of the parameter. Since C++20 I can write explicit template parameters on a lambda, which is clearer.
@@ -555,7 +621,7 @@ The documentation must say which thread the callback runs on, whether it may cal
 - std::function by value then move
 - threads, exceptions, re-entry
 
-## 8. Before you walk into the interview
+## 9. Before you walk into the interview
 
 **Five things to remember**
 

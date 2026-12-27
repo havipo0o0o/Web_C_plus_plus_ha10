@@ -222,7 +222,7 @@ Từ hình này trả lời được ba câu hỏi hay gặp:
 
 **`free(p)` biết khối lớn bao nhiêu bằng cách nào?** Đọc header nằm ngay trước `p`.
 
-**Vì sao RAM không giảm sau khi `free`?** Khối nhỏ được giữ lại trong free list để phát tiếp, không trả hệ điều hành. Trên Linux, khối lớn (từ khoảng 128 KB) được xin riêng bằng `mmap` và trả về ngay khi `free`.
+**Vì sao RAM không giảm sau khi `free`?** Khối nhỏ được giữ lại trong free list để phát tiếp, không trả hệ điều hành. Trên Linux, khối lớn được xin riêng bằng `mmap` và trả về ngay khi `free`. Ngưỡng "lớn" mặc định là 128 KB, và glibc tự nâng nó lên khi chương trình hay xin rồi trả khối lớn.
 
 **Vì sao cấp phát heap chậm?** Phải tìm khối vừa, cập nhật sổ sách, có khi phải khóa vì nhiều thread cùng xin, và đôi lúc phải gọi hệ điều hành. Allocator hiện đại giữ một kho nhỏ riêng cho mỗi thread nên phần lớn lần xin không cần khóa. Thêm một cái giá ẩn: các khối nằm rải rác nên CPU cache kém hiệu quả.
 

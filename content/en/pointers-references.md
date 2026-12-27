@@ -16,6 +16,7 @@ nullptr :: A pointer that points nowhere.
 References :: Another name for an existing object.
 const with pointers :: Is the target locked, or the address?
 Pointer arithmetic :: Adding 1 moves one element, not one byte.
+Double pointers and void* :: A pointer to a pointer, and a pointer without a type.
 Passing arguments :: When to use a value, a reference or a pointer.
 ```
 
@@ -339,7 +340,74 @@ The `for` loop with a pointer is the model for iterators in the standard library
 
 **Arithmetic on `void*`.** The element size is unknown, so the standard does not allow it.
 
-## 6. Passing arguments
+## 6. Double pointers and void*
+
+### What it is
+
+These two kinds of pointers are common in C code, so interviewers like to ask about them:
+
+- A **double pointer** `int**`: a piece of paper with the address of **another piece of paper**. It points to a pointer variable, not to an integer.
+- **`void*`**: an address **without a type**. It says "there is something here" but not what, so you cannot read it until you cast it to the right type.
+
+### How to use it
+
+**Double pointers** let a function change the caller's own pointer. A pointer is passed by value like any other variable, so assigning to the copy has no effect outside:
+
+```cpp run
+#include <iostream>
+
+void wrong(int* p, int* target) { p = target; }     // changes only the copy
+void byPointer(int** p, int* target) { *p = target; }   // the C way
+void byReference(int*& p, int* target) { p = target; }  // the C++ way
+
+int main() {
+    int a = 1, b = 2;
+    int* p = &a;
+    wrong(p, &b);
+    std::cout << *p << " ";
+    byPointer(&p, &b);
+    std::cout << *p << " ";
+    byReference(p, &a);
+    std::cout << *p << "\n";
+}
+```
+```output
+1 2 1
+```
+
+The parameter `char** argv` of `main` is a double pointer too: it points to the first element of an array of C strings.
+
+**`void*`** lets you write one function for every type. `malloc` returns a `void*` because it does not know what you are going to put there. Any pointer to an object turns into a `void*` by itself, but the way back needs a cast:
+
+```cpp run
+#include <iostream>
+
+void addOne(void* data) {
+    int* n = static_cast<int*>(data);   // you have to know that this is an int
+    ++*n;
+}
+
+int main() {
+    int x = 41;
+    addOne(&x);
+    std::cout << x << "\n";
+}
+```
+```output
+42
+```
+
+### When to use it
+
+In C++ you almost never need to write them yourself: replace `int**` with `int*&` or a return value, and `void*` with a template, `std::variant` or `std::any`. You still meet both at the border with C libraries, for example as the `void* user` parameter of callbacks.
+
+### Common mistakes
+
+**Casting a `void*` to the wrong type.** The compiler cannot help, because the type information is gone. Reading a `double` through an `int*` is UB.
+
+**Thinking that `int**` is a two-dimensional array.** `int m[3][4]` is 12 numbers in a row. An `int**` points to a **pointer**. Passing `m` to a function that takes `int**` is a compile error; force it with a cast and the program reads integers as if they were addresses and crashes.
+
+## 7. Passing arguments
 
 ### What it is
 
@@ -393,7 +461,7 @@ void reset(int*& p) { p = nullptr; }    // correct: a reference to the pointer
 
 **Two parameters that refer to the same object** (aliasing). With `void f(int& a, const int& b)` called as `f(x, x)`, changing `a` changes `b` too. The compiler must allow for that as well, so it rereads `b` from memory after every write to `a`, which makes the code slower. Copying `b` into a local variable solves both problems.
 
-## 7. Putting it together
+## 8. Putting it together
 
 **Pointers and references side by side:**
 
@@ -435,7 +503,7 @@ index 2
 
 **In a code review, what do you ask about a raw pointer?** Who owns the object? Does the object outlive the pointer? Is null valid, and who checks? If it points into an array, where is the size? Code is good when the types answer all four: `unique_ptr` answers the first, `T&` the third, `std::span` the fourth.
 
-## 8. Interview questions
+## 9. Interview questions
 
 ### [pr-diff] [fresher] What is the difference between a pointer and a reference?
 @short
@@ -461,6 +529,21 @@ Read it right to left. const int star p is a pointer to a const int: you can cha
 - read right to left
 - const on the target versus on the pointer
 - only forbids changes through that pointer
+
+### [pr-kinds] [fresher] What is the difference between a null, a dangling, a wild and a void pointer?
+@short
+A null pointer deliberately points nowhere, and you can test for it by comparing with nullptr. A dangling pointer points to an object that has been destroyed. A wild pointer was never initialized and holds a garbage address. No if statement can detect the last two. A void pointer is different: it is valid, it just carries no type, so it must be cast to the right type before reading.
+@detail
+How to prevent them: initialize every pointer where you declare it and there are no wild pointers; use smart pointers and references with a clear scope and dangling pointers become rare.
+
+Setting `p = nullptr` after `delete p` only saves the variable `p` itself. Copies of it still dangle.
+@follow Which is more dangerous, reading through a null pointer or through a dangling one? :: Both are UB. In practice null usually crashes right there, so it is easy to find. A dangling pointer often still reads the old value, and the program runs on with wrong data, which is much harder to find.
+@trap Saying that if (p) detects a dangling pointer.
+@key
+- null: points nowhere on purpose, testable
+- dangling: the object is dead
+- wild: never initialized
+- void*: valid, but without a type
 
 ### [pr-nullptr] [junior] Why should you use nullptr instead of NULL?
 @short
@@ -549,7 +632,7 @@ The goal is to let the type say what a comment would:
 - a raw pointer does not own
 - unique_ptr, reference, span
 
-## 9. Before you walk into the interview
+## 10. Before you walk into the interview
 
 **Five things to remember**
 

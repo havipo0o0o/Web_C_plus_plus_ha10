@@ -770,7 +770,7 @@ Bọc việc bằng `std::packaged_task` để có `future`.
 
 ### [pt-fork-thread] [senior] Gọi fork trong chương trình nhiều thread có vấn đề gì?
 @short
-Process con chỉ có một thread, là thread gọi fork. Nếu thread khác đang giữ một khóa, ví dụ khóa của malloc, thì trong con khóa đó bị giữ mãi mà không ai mở, nên con có thể kẹt ngay khi gọi malloc. An toàn nhất là con gọi exec ngay, chỉ dùng các hàm async-signal-safe trước đó, hoặc dùng posix_spawn.
+Process con chỉ có một thread, là thread gọi fork. Nếu lúc đó thread khác đang giữ một khóa, ví dụ khóa của thư viện ghi log, thì trong con khóa đó bị giữ mãi mà không ai mở, nên con kẹt ngay khi ghi dòng log đầu tiên. An toàn nhất là con gọi exec ngay, chỉ dùng các hàm async-signal-safe trước đó, hoặc dùng posix_spawn.
 @detail
 glibc xử lý riêng khóa của `malloc`, nhưng khóa của thư viện khác và của bạn thì không.
 

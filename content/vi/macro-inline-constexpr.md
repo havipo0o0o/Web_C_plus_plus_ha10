@@ -272,7 +272,7 @@ Compiler tự chạy hàm rồi ghi kết quả vào lệnh máy, ví dụ `mov 
 ```cpp bad
 constexpr int big = factorial(20);   // lỗi biên dịch: tràn int
 int n = 20;
-int alsoBig = factorial(n);          // biên dịch được, chạy ra số sai
+int alsoBig = factorial(n);          // biên dịch được, nhưng là UB: thường ra số sai
 ```
 
 **`if constexpr`** chọn nhánh ngay lúc biên dịch, nhánh kia bị bỏ hẳn. Nó giúp một template xử lý mỗi kiểu một cách:
@@ -320,7 +320,7 @@ Tên gọi dễ gây hiểu nhầm: ngày nay nó gần như không liên quan t
 ### Cách dùng
 
 ```cpp
-// ===== math.h =====
+// ===== calc.h =====
 #pragma once
 // thiếu inline: lỗi "multiple definition"
 inline int twice(int x) { return 2 * x; }
@@ -338,7 +338,7 @@ multiple definition of `twice(int)'; a.o: first defined here
 ### Bên dưới
 
 ```diagram inline-merge
-1. `a.cpp` và `b.cpp` cùng include `math.h`, nên mỗi file có một bản `twice`.
+1. `a.cpp` và `b.cpp` cùng include `calc.h`, nên mỗi file có một bản `twice`.
 2. Không có `inline`: linker thấy hai định nghĩa trùng tên và báo lỗi.
 3. Có `inline`: bản biên dịch được đánh dấu "trùng cũng được". Linker giữ một, bỏ các bản còn lại.
 ```

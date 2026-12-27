@@ -492,7 +492,7 @@ When you write a move constructor, leave the source in a state its destructor ca
 @short
 Because it blocks NRVO. With return x, the compiler can build the object directly in the caller's space, with no copy and no move. Even when it cannot, the standard treats x as an rvalue, so it still moves. Adding std::move means the expression is no longer just a variable name, so that option is lost.
 @detail
-Exceptions that need `std::move`: returning a **member** of a local object (`return std::move(pair.first);`), or returning a reference parameter that you really want to gut.
+Exceptions that need `std::move`: returning a **member** of a local object (`return std::move(pair.first);`), or returning something you received through a plain reference `T&` and really want to gut. For a `T&&` parameter, `return x` moves by itself since C++20; before that you had to write `std::move`.
 @follow What about returning a parameter taken by value? :: There is no NRVO for parameters, but return x still moves automatically, so you do not need std::move.
 @trap Saying you should add std::move "to be safe".
 @key

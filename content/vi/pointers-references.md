@@ -16,6 +16,7 @@ nullptr :: Con trỏ không trỏ tới đâu cả.
 Tham chiếu :: Tên khác của một object đã có.
 const với con trỏ :: Cấm sửa đích, hay cấm đổi địa chỉ?
 Số học con trỏ :: Cộng 1 là tiến một phần tử, không phải một byte.
+Con trỏ cấp hai và void* :: Con trỏ tới con trỏ, và con trỏ không biết kiểu.
 Truyền tham số :: Khi nào dùng giá trị, tham chiếu, con trỏ.
 ```
 
@@ -339,7 +340,74 @@ Vòng `for` dùng con trỏ ở trên chính là mẫu của iterator trong thư
 
 **Cộng trừ trên `void*`.** Không biết kích thước phần tử nên chuẩn không cho phép.
 
-## 6. Truyền tham số
+## 6. Con trỏ cấp hai và void*
+
+### Là gì
+
+Hai loại con trỏ này gặp nhiều trong code C, nên interviewer hay hỏi:
+
+- **Con trỏ cấp hai** `int**`: một tờ giấy ghi địa chỉ của **một tờ giấy khác**. Nó trỏ tới một biến con trỏ, chứ không trỏ tới số nguyên.
+- **`void*`**: một địa chỉ **không kèm kiểu**. Nó nói "có thứ gì đó ở đây" nhưng không nói đó là gì, nên không đọc được cho tới khi bạn ép về kiểu đúng.
+
+### Cách dùng
+
+**Con trỏ cấp hai** để hàm sửa được chính con trỏ của người gọi. Con trỏ cũng được truyền theo giá trị như mọi biến khác, nên gán vào bản sao thì bên ngoài không thấy gì:
+
+```cpp run
+#include <iostream>
+
+void wrong(int* p, int* target) { p = target; }     // chỉ đổi bản sao
+void byPointer(int** p, int* target) { *p = target; }   // kiểu C
+void byReference(int*& p, int* target) { p = target; }  // kiểu C++
+
+int main() {
+    int a = 1, b = 2;
+    int* p = &a;
+    wrong(p, &b);
+    std::cout << *p << " ";
+    byPointer(&p, &b);
+    std::cout << *p << " ";
+    byReference(p, &a);
+    std::cout << *p << "\n";
+}
+```
+```output
+1 2 1
+```
+
+Tham số `char** argv` của `main` cũng là con trỏ cấp hai: nó trỏ tới phần tử đầu của một mảng các chuỗi C.
+
+**`void*`** để viết một hàm dùng cho mọi kiểu. `malloc` trả về `void*` vì nó không biết bạn định để gì vào đó. Mọi con trỏ tới object tự đổi thành `void*`, còn chiều về thì phải ép kiểu:
+
+```cpp run
+#include <iostream>
+
+void addOne(void* data) {
+    int* n = static_cast<int*>(data);   // bạn phải tự biết đây là int
+    ++*n;
+}
+
+int main() {
+    int x = 41;
+    addOne(&x);
+    std::cout << x << "\n";
+}
+```
+```output
+42
+```
+
+### Khi nào dùng
+
+Trong C++ gần như không cần tự viết: thay `int**` bằng `int*&` hoặc giá trị trả về, thay `void*` bằng template, `std::variant` hoặc `std::any`. Bạn vẫn gặp cả hai ở ranh giới với thư viện C, ví dụ tham số `void* user` của các callback.
+
+### Lỗi hay gặp
+
+**Ép `void*` về sai kiểu.** Compiler không giúp được gì vì thông tin kiểu đã mất. Đọc `double` qua một `int*` là UB.
+
+**Nghĩ `int**` là mảng hai chiều.** `int m[3][4]` là 12 số nằm liền nhau. `int**` trỏ tới một **con trỏ**. Truyền `m` cho hàm nhận `int**` là lỗi biên dịch; ép kiểu cho qua thì chương trình đọc các số nguyên như thể chúng là địa chỉ rồi crash.
+
+## 7. Truyền tham số
 
 ### Là gì
 
@@ -393,7 +461,7 @@ void reset(int*& p) { p = nullptr; }    // đúng: tham chiếu tới con trỏ
 
 **Hai tham số trỏ vào cùng một object** (aliasing). `void f(int& a, const int& b)` gọi bằng `f(x, x)` thì sửa `a` là `b` đổi theo. Compiler cũng phải đề phòng chuyện đó, nên phải đọc lại `b` từ bộ nhớ sau mỗi lần ghi `a`, làm code chậm hơn. Chép `b` ra một biến cục bộ là hết cả hai vấn đề.
 
-## 7. Kết hợp và so sánh
+## 8. Kết hợp và so sánh
 
 **Con trỏ và tham chiếu đặt cạnh nhau:**
 
@@ -434,7 +502,7 @@ index 2
 
 **Khi review code, thấy một con trỏ thô thì hỏi gì?** Ai sở hữu object này? Object sống lâu hơn con trỏ không? Null có hợp lệ không, và ai kiểm tra? Nếu trỏ vào mảng thì kích thước ở đâu? Trả lời được cả bốn câu ngay từ kiểu dữ liệu là code tốt: `unique_ptr` trả lời câu một, `T&` trả lời câu ba, `std::span` trả lời câu bốn.
 
-## 8. Câu hỏi phỏng vấn
+## 9. Câu hỏi phỏng vấn
 
 ### [pr-diff] [fresher] Con trỏ và tham chiếu khác nhau thế nào?
 @short
@@ -460,6 +528,21 @@ Bên dưới, tham số kiểu tham chiếu thường được truyền như con
 - đọc phải sang trái
 - const của vùng trỏ tới và của con trỏ
 - chỉ cấm sửa qua con trỏ đó
+
+### [pr-kinds] [fresher] Null pointer, dangling pointer, wild pointer và void pointer khác nhau thế nào?
+@short
+Null pointer là con trỏ có chủ ý không trỏ tới đâu, kiểm tra được bằng so sánh với nullptr. Dangling pointer trỏ tới object đã bị hủy. Wild pointer là con trỏ chưa khởi tạo, chứa địa chỉ rác. Với hai loại sau, không câu if nào phát hiện được. Void pointer thì khác hẳn: nó hợp lệ, chỉ là không mang theo kiểu, nên phải ép về kiểu đúng trước khi đọc.
+@detail
+Cách phòng: khởi tạo mọi con trỏ ngay khi khai báo thì không có wild pointer; dùng smart pointer và tham chiếu có phạm vi rõ ràng thì ít gặp dangling pointer.
+
+Gán `p = nullptr` sau khi `delete p` chỉ cứu được chính biến `p`. Các bản sao của nó vẫn treo.
+@follow Đọc qua null pointer và qua dangling pointer, cái nào nguy hiểm hơn? :: Cả hai đều là UB. Trong thực tế null thường crash ngay tại chỗ nên dễ tìm. Dangling hay đọc được giá trị cũ, chương trình chạy tiếp với dữ liệu sai, nên khó tìm hơn nhiều.
+@trap Nói kiểm tra if (p) là phát hiện được dangling pointer.
+@key
+- null: cố ý không trỏ, kiểm tra được
+- dangling: object đã chết
+- wild: chưa khởi tạo
+- void*: hợp lệ, không có kiểu
 
 ### [pr-nullptr] [junior] Vì sao nên dùng nullptr thay cho NULL?
 @short
@@ -548,7 +631,7 @@ Mục tiêu là để kiểu dữ liệu nói thay comment:
 - con trỏ thô là không sở hữu
 - unique_ptr, tham chiếu, span
 
-## 9. Trước khi vào phòng phỏng vấn
+## 10. Trước khi vào phòng phỏng vấn
 
 **Năm ý phải nhớ**
 

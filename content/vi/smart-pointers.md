@@ -231,6 +231,28 @@ Bộ đếm nằm ở đâu? Không thể nằm trong từng `shared_ptr`, vì m
 
 **Truyền `shared_ptr` vào hàm thế nào?** Truyền theo giá trị là tăng rồi giảm bộ đếm atomic, một việc thừa nếu hàm chỉ đọc object. Hàm chỉ dùng nhờ thì nhận `const T&` như với `unique_ptr`. Chỉ nhận `shared_ptr<T>` theo giá trị khi hàm **muốn giữ lại** một phần sở hữu.
 
+**Hai con trỏ đó không bắt buộc phải nói về cùng một thứ.** Có một constructor cho phép trỏ vào **một phần** của object mà vẫn giữ cả object sống:
+
+```cpp run
+#include <iostream>
+#include <memory>
+
+struct Car { int wheels = 4; int doors = 5; };
+
+int main() {
+    auto car = std::make_shared<Car>();
+    // trỏ vào doors, nhưng là một chủ của cả chiếc Car
+    std::shared_ptr<int> doors(car, &car->doors);
+    car.reset();                             // Car vẫn sống nhờ doors
+    std::cout << *doors << " " << doors.use_count() << "\n";
+}
+```
+```output
+5 1
+```
+
+Tên gọi là *aliasing constructor*. Dùng khi muốn đưa ra ngoài một thành viên của object lớn mà người nhận không phải lo object đó bị hủy.
+
 ### Khi nào dùng
 
 Khi thật sự **không biết ai sống lâu nhất**, ví dụ một tấm ảnh nhiều cửa sổ cùng hiển thị. Nếu chỉ ra được một chủ rõ ràng thì dùng `unique_ptr`.

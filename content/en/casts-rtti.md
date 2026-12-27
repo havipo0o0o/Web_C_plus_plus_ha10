@@ -418,6 +418,8 @@ In C there is no alternative. In C++, avoid it. For a short number conversion wr
 
 **Hard to find.** You cannot search a project for `(T)`, but you can search for `static_cast` at once. The long, ugly names are intentional. The flag `-Wold-style-cast` makes GCC report every C-style cast.
 
+**It ignores access control too.** With `private` inheritance, `static_cast<Base*>(&d)` is rejected from outside, while `(Base*)&d` goes through.
+
 ## 7. Putting it together
 
 **The four casts side by side:**

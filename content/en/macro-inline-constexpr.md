@@ -272,7 +272,7 @@ The compiler runs the function itself and writes the result into the machine cod
 ```cpp bad
 constexpr int big = factorial(20);   // compile error: int overflow
 int n = 20;
-int alsoBig = factorial(n);  // compiles, and gives a wrong number at run time
+int alsoBig = factorial(n);  // compiles, but it is UB: usually a wrong number
 ```
 
 **`if constexpr`** picks a branch at compile time and discards the other one completely. It lets one template treat each type differently:
@@ -320,7 +320,7 @@ The name is misleading: today it has almost nothing to do with "copying the body
 ### How to use it
 
 ```cpp
-// ===== math.h =====
+// ===== calc.h =====
 #pragma once
 // without inline: a "multiple definition" error
 inline int twice(int x) { return 2 * x; }
@@ -338,7 +338,7 @@ multiple definition of `twice(int)'; a.o: first defined here
 ### Under the hood
 
 ```diagram inline-merge
-1. `a.cpp` and `b.cpp` both include `math.h`, so each has its own copy of `twice`.
+1. `a.cpp` and `b.cpp` both include `calc.h`, so each has its own copy of `twice`.
 2. Without `inline`: the linker sees two definitions with the same name and reports an error.
 3. With `inline`: the compiled copies are marked "duplicates allowed". The linker keeps one and drops the rest.
 ```
