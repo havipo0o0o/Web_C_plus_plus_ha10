@@ -1,0 +1,451 @@
+=== vo-predict-boxes
+level: 1
+time: 8
+title.vi: Trong hộp có gì?
+title.en: What is in the box?
+--- desc.vi
+Viết ra những gì chương trình in.
+--- desc.en
+Write down what the program prints.
+--- code
+#include <iostream>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+
+int main() {
+    std::optional<bool> debug = false;
+    std::cout << (debug ? "on" : "off") << " " << (*debug ? "on" : "off") << "\n";
+
+    std::optional<int> a, b = 0;
+    std::cout << a.value_or(7) << b.value_or(7) << (a < b) << "\n";
+
+    std::variant<int, std::string> v;
+    std::cout << v.index();
+    v = "hi";
+    std::cout << v.index() << std::get<std::string>(v).size() << (std::get_if<int>(&v) == nullptr) << "\n";
+
+    std::pair<int, int> p{1, 2};
+    auto [x, y] = p;
+    x = 9;
+    auto& [m, n] = p;
+    n = 5;
+    std::cout << p.first << p.second << x << y << "\n";
+}
+--- expected
+on off
+701
+0121
+1592
+--- hints.vi
+- `if (o)` và `o ? :` hỏi "có giá trị không", còn `*o` mới là giá trị.
+- Optional rỗng luôn nhỏ hơn optional có giá trị.
+- Variant mặc định giữ kiểu **đầu tiên**.
+--- hints.en
+- `if (o)` and `o ? :` ask "is there a value"; `*o` is the value.
+- An empty optional is always less than one with a value.
+- A default variant holds its **first** type.
+--- explain.vi
+- Dòng 1 là cái bẫy nổi tiếng nhất của `optional<bool>`.
+- `b` có giá trị 0, nên `value_or(7)` trả về 0, không phải 7.
+- `x` thuộc bản sao, `n` chính là `p.second`.
+--- explain.en
+- Line 1 is the most famous trap of `optional<bool>`.
+- `b` has the value 0, so `value_or(7)` returns 0, not 7.
+- `x` belongs to a copy, `n` is `p.second` itself.
+
+=== vo-fix-settings
+level: 3
+time: 12
+title.vi: Ba chỗ dùng sai optional
+title.en: Three misuses of optional
+--- desc.vi
+Cả ba hàm đều biên dịch được và chạy đúng trong lần thử đầu tiên của người viết. Sửa để đúng trong mọi trường hợp:
+
+- `describe(port, debug)`: trả về `"port N"`, thiếu port thì dùng 8080; thêm `" debug"` **chỉ khi** debug được bật.
+- `firstEvenText(v)`: trả về số chẵn đầu tiên dưới dạng chữ, hoặc `"none"`.
+- `cached(slot)`: trả về giá trị đã lưu, hoặc gọi `compute()` **chỉ khi** chưa có rồi lưu lại.
+--- desc.en
+All three functions compile and passed the author's first try. Make them right in every case:
+
+- `describe(port, debug)`: returns `"port N"`, using 8080 when the port is missing; adds `" debug"` **only when** debug is on.
+- `firstEvenText(v)`: returns the first even number as text, or `"none"`.
+- `cached(slot)`: returns the stored value, or calls `compute()` **only when** there is none, and stores it.
+--- starter
+#include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+
+std::string describe(std::optional<int> port, std::optional<bool> debug) {
+    std::string s = "port " + std::to_string(*port);
+    if (debug) s += " debug";
+    return s;
+}
+
+std::optional<int> firstEven(const std::vector<int>& v) {
+    for (int x : v) if (x % 2 == 0) return x;
+    return std::nullopt;
+}
+std::string firstEvenText(const std::vector<int>& v) {
+    if (int x = firstEven(v).value_or(0)) return std::to_string(x);
+    return "none";
+}
+
+int computeCalls = 0;
+int compute() { ++computeCalls; return 42; }
+int cached(std::optional<int>& slot) {
+    return slot.value_or(compute());
+}
+
+int main() {
+    std::optional<int> slot;
+    cached(slot);
+    cached(slot);
+    std::cout << describe(80, true) << " " << firstEvenText({3, 0}) << " " << computeCalls << "\n";   // port 80 debug 0 1
+}
+--- solution
+#include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+
+std::string describe(std::optional<int> port, std::optional<bool> debug) {
+    std::string s = "port " + std::to_string(port.value_or(8080));   // *port khi rỗng là UB / *port when empty is UB
+    if (debug.value_or(false)) s += " debug";                        // hỏi giá trị, không hỏi "có hay không" / asks for the value, not for its presence
+    return s;
+}
+
+std::optional<int> firstEven(const std::vector<int>& v) {
+    for (int x : v) if (x % 2 == 0) return x;
+    return std::nullopt;
+}
+std::string firstEvenText(const std::vector<int>& v) {
+    if (auto x = firstEven(v)) return std::to_string(*x);            // số 0 cũng là một kết quả / 0 is a result too
+    return "none";
+}
+
+int computeCalls = 0;
+int compute() { ++computeCalls; return 42; }
+int cached(std::optional<int>& slot) {
+    if (!slot) slot = compute();                                     // value_or luôn tính tham số của nó / value_or always evaluates its argument
+    return *slot;
+}
+
+int main() {
+    std::optional<int> slot;
+    cached(slot);
+    cached(slot);
+    std::cout << describe(80, true) << " " << firstEvenText({3, 0}) << " " << computeCalls << "\n";   // port 80 debug 0 1
+}
+--- wrong
+#include <optional>
+#include <string>
+#include <vector>
+std::string describe(std::optional<int> port, std::optional<bool> debug) { std::string s = "port " + std::to_string(port.value_or(8080)); if (debug.has_value()) s += " debug"; return s; }
+std::optional<int> firstEven(const std::vector<int>& v) { for (int x : v) if (x % 2 == 0) return x; return std::nullopt; }
+std::string firstEvenText(const std::vector<int>& v) { if (auto x = firstEven(v)) return std::to_string(*x); return "none"; }
+int computeCalls = 0;
+int compute() { ++computeCalls; return 42; }
+int cached(std::optional<int>& slot) { if (!slot) slot = compute(); return *slot; }
+--- tests
+TEST("Có đủ thông tin|Everything given") { CHECK_EQ(describe(80, true), std::string("port 80 debug")); }
+TEST("Thiếu port, debug tắt|No port, debug off") { CHECK_EQ(describe(std::nullopt, false), std::string("port 8080")); CHECK_EQ(describe(1, std::nullopt), std::string("port 1")); }
+TEST("Số 0 cũng là số chẵn|0 is an even number too") { CHECK_EQ(firstEvenText({3, 0, 4}), std::string("0")); CHECK_EQ(firstEvenText({3, 5}), std::string("none")); CHECK_EQ(firstEvenText({7, 8}), std::string("8")); }
+HIDDEN("Chỉ tính một lần|Computed only once") { computeCalls = 0; std::optional<int> s; CHECK_EQ(cached(s), 42); CHECK_EQ(cached(s), 42); CHECK_EQ(computeCalls, 1); std::optional<int> full = 7; CHECK_EQ(cached(full), 7); CHECK_EQ(computeCalls, 1); }
+--- hints.vi
+- `*port` khi `port` rỗng là UB: có thể ra số rác thay vì báo lỗi.
+- `if (debug)` đúng cả khi `debug` chứa `false`.
+- Tham số của `value_or` được tính **trước** khi hàm chạy.
+--- hints.en
+- `*port` on an empty `port` is UB: you may get garbage instead of an error.
+- `if (debug)` is true even when `debug` holds `false`.
+- The argument of `value_or` is evaluated **before** the function runs.
+--- explain.vi
+Điểm chung của cả ba lỗi: lẫn lộn giữa "có giá trị không" và "giá trị là gì". Khi đọc code của người khác, cứ thấy `if (o)` hãy hỏi lại câu đó.
+
+C++23 có `slot.or_else(...)`, chỉ gọi hàm khi rỗng.
+--- explain.en
+What the three bugs share: confusing "is there a value" with "what is the value". When reviewing code, ask that question at every `if (o)`.
+
+C++23 has `slot.or_else(...)`, which calls a function only when it is empty.
+
+=== vo-write-result
+level: 4
+time: 20
+title.vi: Tự viết Result, bản nhỏ của expected
+title.en: Write Result, a small expected
+--- desc.vi
+Dự án của bạn dùng C++20 nên chưa có `std::expected`. Viết `template <class T> class Result` chứa một `T` **hoặc** một thông báo lỗi kiểu `std::string`:
+
+- `static Result ok(T value)` và `static Result fail(std::string message)`;
+- `explicit operator bool() const`: đúng khi thành công;
+- `const T& value() const`: nếu đang là lỗi thì ném `std::runtime_error` với đúng thông báo đó;
+- `const std::string& error() const`: chỉ gọi khi đang là lỗi;
+- `andThen(f)`: nếu thành công thì trả về `f(value())` (một `Result` khác, có thể khác kiểu), nếu lỗi thì chuyển lỗi đi tiếp mà **không gọi** `f`.
+
+Phải dùng được với `Result<std::string>`.
+--- desc.en
+Your project uses C++20 and has no `std::expected`. Write `template <class T> class Result` that holds a `T` **or** an error message of type `std::string`:
+
+- `static Result ok(T value)` and `static Result fail(std::string message)`;
+- `explicit operator bool() const`: true on success;
+- `const T& value() const`: throws `std::runtime_error` with that message if it holds an error;
+- `const std::string& error() const`: called only when it holds an error;
+- `andThen(f)`: on success returns `f(value())` (another `Result`, possibly of another type); on failure passes the error on **without calling** `f`.
+
+It must work with `Result<std::string>`.
+--- starter
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <variant>
+
+template <class T>
+class Result {
+    // Gợi ý: std::variant<T, std::string> / Hint: std::variant<T, std::string>
+public:
+    static Result ok(T) { return {}; }
+    static Result fail(std::string) { return {}; }
+    explicit operator bool() const { return false; }
+    const T& value() const { throw std::runtime_error("todo"); }
+    const std::string& error() const { static const std::string s; return s; }
+    template <class F>
+    auto andThen(F f) const -> decltype(f(std::declval<const T&>())) { return decltype(f(std::declval<const T&>()))::fail("todo"); }
+};
+
+Result<int> parse(const std::string& s) {
+    if (s.empty() || s.find_first_not_of("0123456789") != std::string::npos) return Result<int>::fail("not a number: " + s);
+    return Result<int>::ok(std::stoi(s));
+}
+
+int main() {
+    auto r = parse("12").andThen([](int x) { return Result<std::string>::ok(std::string(x / 4, '*')); });
+    std::cout << (r ? r.value() : r.error()) << "\n";   // ***
+}
+--- solution
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <variant>
+
+template <class T>
+class Result {
+    std::variant<T, std::string> v_;
+    template <std::size_t I, class X>
+    Result(std::in_place_index_t<I> i, X&& x) : v_(i, std::forward<X>(x)) {}          // chọn theo chỉ số, vì T có thể là string / chosen by index, because T may be string
+public:
+    static Result ok(T value) { return Result(std::in_place_index<0>, std::move(value)); }
+    static Result fail(std::string message) { return Result(std::in_place_index<1>, std::move(message)); }
+
+    explicit operator bool() const { return v_.index() == 0; }
+    const T& value() const {
+        if (!*this) throw std::runtime_error(error());
+        return std::get<0>(v_);
+    }
+    const std::string& error() const { return std::get<1>(v_); }
+
+    template <class F>
+    auto andThen(F f) const -> decltype(f(std::declval<const T&>())) {
+        using Next = decltype(f(std::declval<const T&>()));                             // kiểu Result mà f trả về / the Result type that f returns
+        if (!*this) return Next::fail(error());
+        return f(std::get<0>(v_));
+    }
+};
+
+Result<int> parse(const std::string& s) {
+    if (s.empty() || s.find_first_not_of("0123456789") != std::string::npos) return Result<int>::fail("not a number: " + s);
+    return Result<int>::ok(std::stoi(s));
+}
+
+int main() {
+    auto r = parse("12").andThen([](int x) { return Result<std::string>::ok(std::string(x / 4, '*')); });
+    std::cout << (r ? r.value() : r.error()) << "\n";   // ***
+}
+--- wrong
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+template <class T>
+class Result {
+    std::optional<T> v_; std::string e_;
+public:
+    static Result ok(T value) { Result r; r.v_.emplace(std::move(value)); return r; }
+    static Result fail(std::string m) { Result r; r.e_ = std::move(m); return r; }
+    explicit operator bool() const { return e_.empty(); }
+    const T& value() const { if (!*this) throw std::runtime_error(e_); return *v_; }
+    const std::string& error() const { return e_; }
+    template <class F> auto andThen(F f) const -> decltype(f(std::declval<const T&>())) { using N = decltype(f(std::declval<const T&>())); if (!*this) return N::fail(e_); return f(*v_); }
+};
+--- tests
+struct NoDefault { int x; explicit NoDefault(int v) : x(v) {} };
+template <class U> int noDefault() { if constexpr (requires { Result<U>::ok(U(3)); }) { auto r = Result<U>::ok(U(3)); return r ? r.value().x : -2; } else return -1; }
+TEST("Thành công|Success") { auto r = Result<int>::ok(5); CHECK(static_cast<bool>(r)); CHECK_EQ(r.value(), 5); }
+TEST("Thất bại|Failure") { auto r = Result<int>::fail("bad"); CHECK(!r); CHECK_EQ(r.error(), std::string("bad")); std::string got; try { r.value(); } catch (const std::runtime_error& e) { got = e.what(); } CHECK_EQ(got, std::string("bad")); }
+TEST("Nối các bước|Chaining") { int calls = 0; auto half = [&](int x) { ++calls; return x % 2 ? Result<int>::fail("odd") : Result<int>::ok(x / 2); }; auto r = Result<int>::ok(12).andThen(half).andThen(half); CHECK(r && r.value() == 3); auto q = r.andThen(half).andThen(half); CHECK(!q); CHECK_EQ(calls, 3); }
+HIDDEN("T là std::string|T is std::string") { auto a = Result<std::string>::ok("fine"), b = Result<std::string>::fail("no"); CHECK(static_cast<bool>(a)); CHECK(!b); CHECK_EQ(b.error(), std::string("no")); }
+HIDDEN("Thông báo lỗi rỗng vẫn là lỗi|An empty message is still an error") { CHECK(!Result<int>::fail("")); }
+HIDDEN("Kiểu không có constructor mặc định|A type without a default constructor") { CHECK(noDefault<NoDefault>() == 3); }
+--- hints.vi
+- `std::variant<T, std::string>` lo sẵn việc tạo và hủy.
+- Khi `T` là `std::string` thì hai kiểu trùng nhau: dùng `std::in_place_index<0>` và `std::get<0>`.
+- Trong `andThen`, kiểu trả về là kiểu mà `f` trả về, và lỗi được bọc lại bằng `Next::fail(error())`.
+--- hints.en
+- `std::variant<T, std::string>` already takes care of construction and destruction.
+- When `T` is `std::string` both types are the same: use `std::in_place_index<0>` and `std::get<0>`.
+- In `andThen` the return type is whatever `f` returns, and the error is wrapped again with `Next::fail(error())`.
+--- explain.vi
+Cách dễ nghĩ ra nhất là giữ cả `T` và `std::string`, rồi coi "thông báo rỗng" là thành công. Nó hỏng ở hai chỗ: lỗi không có thông báo, và `T` không có constructor mặc định.
+
+Đây chính là cách `std::expected` hoạt động, chỉ khác là nó cho chọn kiểu lỗi.
+--- explain.en
+The first idea most people have is to keep both a `T` and a `std::string` and treat "empty message" as success. It breaks in two places: an error without a message, and a `T` without a default constructor.
+
+This is how `std::expected` works, except that it lets you choose the error type.
+
+=== vo-build-optional
+level: 5
+time: 30
+title.vi: Tự cài đặt Optional
+title.en: Build your own Optional
+--- desc.vi
+Viết `template <class T> class Optional`, **không** dùng `std::optional`, `std::variant` hay cấp phát heap:
+
+- `Optional()` rỗng, `Optional(T v)` có giá trị; copy, move, gán;
+- `bool has_value() const`, `T& operator*()` và `const T& operator*() const`;
+- `T value_or(T d) const`, `void reset()`;
+- `template <class... A> T& emplace(A&&... a)`: hủy giá trị cũ nếu có, rồi tạo giá trị mới tại chỗ.
+
+`T` có thể **không có** constructor mặc định, và mọi object được tạo phải được hủy đúng một lần.
+--- desc.en
+Write `template <class T> class Optional` **without** `std::optional`, `std::variant` or heap allocation:
+
+- `Optional()` is empty, `Optional(T v)` holds a value; copy, move and assignment;
+- `bool has_value() const`, `T& operator*()` and `const T& operator*() const`;
+- `T value_or(T d) const`, `void reset()`;
+- `template <class... A> T& emplace(A&&... a)`: destroys the old value, if any, then builds the new one in place.
+
+`T` may have **no** default constructor, and every object created must be destroyed exactly once.
+--- starter
+#include <iostream>
+#include <memory>
+#include <new>
+#include <string>
+#include <utility>
+
+template <class T>
+class Optional {
+    alignas(T) unsigned char buf[sizeof(T)];     // vùng nhớ thô, chưa có object / raw memory, no object in it yet
+    bool has = false;
+    T* ptr() { return std::launder(reinterpret_cast<T*>(buf)); }
+    const T* ptr() const { return std::launder(reinterpret_cast<const T*>(buf)); }
+public:
+    Optional() {}
+    Optional(T v) { ::new (buf) T(std::move(v)); has = true; }
+    // Còn thiếu: destructor, copy, move, gán, reset, emplace, value_or / Missing: destructor, copy, move, assignment, reset, emplace, value_or
+    bool has_value() const { return has; }
+    T& operator*() { return *ptr(); }
+    const T& operator*() const { return *ptr(); }
+};
+
+int main() {
+    Optional<std::string> a(std::string("hello"));
+    std::cout << a.has_value() << *a << "\n";   // 1hello
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <new>
+#include <string>
+#include <utility>
+
+template <class T>
+class Optional {
+    alignas(T) unsigned char buf[sizeof(T)];     // vùng nhớ thô, chưa có object / raw memory, no object in it yet
+    bool has = false;
+    T* ptr() { return std::launder(reinterpret_cast<T*>(buf)); }
+    const T* ptr() const { return std::launder(reinterpret_cast<const T*>(buf)); }
+public:
+    Optional() {}
+    Optional(T v) { emplace(std::move(v)); }
+    Optional(const Optional& o) { if (o.has) emplace(*o); }
+    Optional(Optional&& o) { if (o.has) emplace(std::move(*o)); }
+    Optional& operator=(Optional o) {            // nhận theo giá trị: dùng chung cho copy và move / by value: serves both copy and move
+        if (o.has) emplace(std::move(*o)); else reset();
+        return *this;
+    }
+    ~Optional() { reset(); }
+
+    void reset() { if (has) { has = false; std::destroy_at(ptr()); } }
+    template <class... A>
+    T& emplace(A&&... a) {
+        reset();
+        ::new (buf) T(std::forward<A>(a)...);    // nếu dòng này ném thì has vẫn là false / if this throws, has is still false
+        has = true;
+        return *ptr();
+    }
+    bool has_value() const { return has; }
+    T& operator*() { return *ptr(); }
+    const T& operator*() const { return *ptr(); }
+    T value_or(T d) const { return has ? *ptr() : d; }
+};
+
+int main() {
+    Optional<std::string> a(std::string("hello"));
+    std::cout << a.has_value() << *a << "\n";   // 1hello
+}
+--- wrong
+#include <memory>
+#include <new>
+#include <string>
+#include <utility>
+template <class T>
+class Optional {
+    alignas(T) unsigned char buf[sizeof(T)]; bool has = false;
+    T* ptr() { return std::launder(reinterpret_cast<T*>(buf)); }
+    const T* ptr() const { return std::launder(reinterpret_cast<const T*>(buf)); }
+public:
+    Optional() {}
+    Optional(T v) { emplace(std::move(v)); }
+    Optional(const Optional& o) { if (o.has) emplace(*o); }
+    Optional& operator=(const Optional& o) { if (o.has) { ::new (buf) T(*o); has = true; } else reset(); return *this; }
+    ~Optional() { reset(); }
+    void reset() { if (has) { has = false; std::destroy_at(ptr()); } }
+    template <class... A> T& emplace(A&&... a) { reset(); ::new (buf) T(std::forward<A>(a)...); has = true; return *ptr(); }
+    bool has_value() const { return has; }
+    T& operator*() { return *ptr(); }
+    const T& operator*() const { return *ptr(); }
+    T value_or(T d) const { return has ? *ptr() : d; }
+};
+--- tests
+struct Live { static inline int alive = 0; int id; explicit Live(int i) : id(i) { ++alive; } Live(const Live& o) : id(o.id) { ++alive; } Live(Live&& o) noexcept : id(o.id) { ++alive; } Live& operator=(const Live&) = default; ~Live() { --alive; } };
+struct Boom { Boom(int x) { if (x < 0) throw 1; } };
+template <class O> int useValueOr() { if constexpr (requires (const O o) { o.value_or(std::string("d")); }) { O e; O f(std::string("v")); return e.value_or("d") == "d" && f.value_or("d") == "v"; } else return -1; }
+template <class O> int useEmplace() { if constexpr (requires (O o) { o.emplace(3); o.reset(); }) { O o(Live(1)); o.emplace(2); int a = Live::alive, id = (*o).id; o.reset(); return a * 100 + id * 10 + Live::alive; } else return -1; }
+template <class O> int throwing() { if constexpr (requires (O o) { o.emplace(3); }) { O o(Boom(1)); try { o.emplace(-1); } catch (int) {} return o.has_value(); } else return -1; }
+TEST("Có và không có giá trị|Full and empty") { Optional<int> a, b(5); CHECK(!a.has_value()); CHECK(b.has_value()); CHECK_EQ(*b, 5); }
+TEST("Copy là bản riêng|A copy is independent") { std::string s(40, 'a'); Optional<std::string> a(s), b(a); *b = "x"; CHECK_EQ(*a, s); a = b; CHECK_EQ(*a, std::string("x")); }
+TEST("value_or") { CHECK(useValueOr<Optional<std::string>>() == 1); }
+HIDDEN("Mọi object được hủy đúng một lần|Every object is destroyed exactly once") { { Optional<Live> a(Live(1)), b, c(a); b = a; a = c; b = Optional<Live>(); c = b; } CHECK_EQ(Live::alive, 0); }
+HIDDEN("emplace và reset|emplace and reset") { CHECK(useEmplace<Optional<Live>>() == 120); CHECK_EQ(Live::alive, 0); }
+HIDDEN("Constructor ném exception thì thành rỗng|Empty after a throwing constructor") { CHECK(throwing<Optional<Boom>>() == 0); }
+--- hints.vi
+- Viết `reset` và `emplace` trước. Mọi hàm còn lại chỉ cần gọi hai hàm này.
+- `reset`: nếu có giá trị thì gọi destructor bằng `std::destroy_at` và đặt cờ về `false`.
+- Khi gán, bên trái có thể **đang có** giá trị: phải hủy nó trước khi tạo giá trị mới đè lên.
+--- hints.en
+- Write `reset` and `emplace` first. Everything else only needs those two.
+- `reset`: if there is a value, run its destructor with `std::destroy_at` and set the flag to `false`.
+- In assignment the left side may **already have** a value: destroy it before building a new one on top.
+--- explain.vi
+Lỗi hay gặp nhất là placement `new` đè lên object cũ mà không hủy: chuỗi cũ bị rò rỉ. ASan báo ngay.
+
+Đặt `has = true` **sau** khi tạo xong là chi tiết mà người phỏng vấn tìm. Nếu constructor ném, object ở trạng thái rỗng, đúng đắn.
+--- explain.en
+The most common mistake is placement `new` on top of the old object without destroying it: the old string leaks. ASan reports it at once.
+
+Setting `has = true` **after** construction is the detail interviewers look for. If the constructor throws, the object is empty and valid.

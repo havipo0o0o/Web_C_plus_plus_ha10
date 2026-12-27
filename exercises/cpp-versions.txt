@@ -1,0 +1,261 @@
+=== vs-predict-modern
+level: 1
+time: 8
+title.vi: Đọc code C++17 và C++20
+title.en: Read C++17 and C++20 code
+--- desc.vi
+Viết ra những gì chương trình in. Để ý thứ tự in của dòng cuối: view được tính khi nào?
+--- desc.en
+Write down what the program prints. Watch the order on the last line: when is a view computed?
+--- code
+#include <compare>
+#include <iostream>
+#include <map>
+#include <ranges>
+#include <string>
+#include <vector>
+
+struct Date { int y, m, d; auto operator<=>(const Date&) const = default; };
+
+int main() {
+    std::map<std::string, int> stock{{"pen", 3}, {"ink", 0}};
+    if (auto it = stock.find("ink"); it != stock.end() && it->second > 0) std::cout << "buy\n";
+    else std::cout << "none " << stock.size() << "\n";
+
+    std::cout << (Date{2024, 2, 9} < Date{2024, 10, 1}) << (Date{1, 1, 1} == Date{1, 1, 1}) << "\n";
+
+    std::vector<int> v{1, 2, 3, 4};
+    auto big = v | std::views::filter([](int x) { std::cout << "?" << x; return x > 2; });
+    std::cout << "start ";
+    for (int x : big) std::cout << " got" << x;
+    std::cout << "\n";
+}
+--- expected
+none 2
+11
+start ?1?2?3 got3?4 got4
+--- hints.vi
+- `it` vẫn dùng được trong nhánh `else`.
+- `<=>` mặc định so từng trường theo thứ tự khai báo: năm, tháng, ngày.
+- View không tính gì cho tới khi vòng lặp hỏi.
+--- hints.en
+- `it` can still be used in the `else` branch.
+- The default `<=>` compares field by field in declaration order: year, month, day.
+- A view computes nothing until the loop asks.
+--- explain.vi
+- "start" in ra **trước** dấu `?` đầu tiên: tạo view chưa gọi hàm lọc lần nào.
+- Hàm lọc và thân vòng lặp chạy **xen kẽ**: lọc tới khi có một số đạt, đưa số đó cho vòng lặp, rồi mới lọc tiếp. Không có vector tạm nào được tạo.
+- Số tháng 2 nhỏ hơn 10, nên không cần so tới ngày. Nếu so theo chuỗi `"2"` và `"10"` thì lại sai.
+--- explain.en
+- "start" appears **before** the first `?`: creating the view never calls the filter.
+- The filter and the loop body run **interleaved**: filter until one number passes, hand it to the loop, then filter on. No temporary vector is created.
+- Month 2 is less than 10, so the day is never compared. Comparing them as the strings `"2"` and `"10"` would have been wrong.
+
+=== vs-fix-dangling-loop
+level: 3
+time: 10
+title.vi: Vòng lặp trên object đã bị hủy
+title.en: Looping over a dead object
+--- desc.vi
+`totalLength(n)` tạo một bản báo cáo có `n` dòng rồi cộng độ dài các dòng. Nó biên dịch được, đôi khi còn cho kết quả đúng, nhưng AddressSanitizer báo lỗi.
+
+Sửa để đúng với C++20. Không đổi tên và tham số của `load` và `totalLength`.
+--- desc.en
+`totalLength(n)` creates a report with `n` lines and adds up their lengths. It compiles and sometimes even gives the right answer, but AddressSanitizer complains.
+
+Fix it so that it is right in C++20. Keep the names and parameters of `load` and `totalLength`.
+--- starter
+#include <iostream>
+#include <string>
+#include <vector>
+
+class Report {
+    std::vector<std::string> lines_;
+public:
+    explicit Report(int n) { for (int i = 1; i <= n; ++i) lines_.push_back(std::string(30 + i, 'x')); }
+    const std::vector<std::string>& lines() const { return lines_; }
+};
+
+Report load(int n) { return Report(n); }
+
+int totalLength(int n) {
+    int sum = 0;
+    for (const auto& s : load(n).lines()) sum += static_cast<int>(s.size());
+    return sum;
+}
+
+int main() {
+    std::cout << totalLength(2) << "\n";   // 63
+}
+--- solution
+#include <iostream>
+#include <string>
+#include <vector>
+
+class Report {
+    std::vector<std::string> lines_;
+public:
+    explicit Report(int n) { for (int i = 1; i <= n; ++i) lines_.push_back(std::string(30 + i, 'x')); }
+    const std::vector<std::string>& lines() const { return lines_; }
+};
+
+Report load(int n) { return Report(n); }
+
+int totalLength(int n) {
+    int sum = 0;
+    const Report r = load(n);                                        // giữ object sống hết vòng lặp / keeps the object alive for the whole loop
+    for (const auto& s : r.lines()) sum += static_cast<int>(s.size());
+    return sum;
+}
+
+int main() {
+    std::cout << totalLength(2) << "\n";   // 63
+}
+--- wrong
+#include <string>
+#include <vector>
+class Report {
+    std::vector<std::string> lines_;
+public:
+    explicit Report(int n) { for (int i = 1; i <= n; ++i) lines_.push_back(std::string(30 + i, 'x')); }
+    const std::vector<std::string>& lines() const { return lines_; }
+};
+Report load(int n) { return Report(n); }
+int totalLength(int n) {
+    int sum = 0;
+    const auto& all = load(n).lines();
+    for (const auto& s : all) sum += static_cast<int>(s.size());
+    return sum;
+}
+--- tests
+TEST("Hai dòng|Two lines") { CHECK_EQ(totalLength(2), 63); }
+TEST("Nhiều dòng|Many lines") { CHECK_EQ(totalLength(10), 355); }
+HIDDEN("Báo cáo rỗng|An empty report") { CHECK_EQ(totalLength(0), 0); }
+HIDDEN("Gọi nhiều lần|Several calls") { for (int i = 0; i < 5; ++i) CHECK_EQ(totalLength(1), 31); }
+--- hints.vi
+- `load(n)` trả về một object tạm. Nó sống tới khi nào?
+- `lines()` trả về tham chiếu vào **bên trong** object đó.
+- Cho object một cái tên trước vòng lặp.
+--- hints.en
+- `load(n)` returns a temporary. How long does it live?
+- `lines()` returns a reference **into** that object.
+- Give the object a name before the loop.
+--- explain.vi
+Tham chiếu chỉ kéo dài đời của object tạm mà nó gắn **trực tiếp** vào. Ở đây nó gắn vào `lines_`, còn `Report` chứa `lines_` thì bị hủy ở dấu `;`.
+
+C++20 cho viết gọn: `for (Report r = load(n); const auto& s : r.lines())`.
+--- explain.en
+A reference extends the life only of the temporary it binds to **directly**. Here it binds to `lines_`, while the `Report` holding `lines_` is destroyed at the end of the statement.
+
+C++20 has a shorter form: `for (Report r = load(n); const auto& s : r.lines())`.
+
+=== vs-write-range
+level: 4
+time: 20
+title.vi: Class Range dùng được trong vòng for
+title.en: A Range class that works in a for loop
+--- desc.vi
+Viết `class Range` để dùng được như sau:
+
+```cpp
+for (int i : Range(1, 5)) ...       // 1 2 3 4
+for (int i : Range(10, 0, -3)) ...  // 10 7 4 1
+```
+
+- `Range(first, last, step = 1)`: đi từ `first`, **không** tới `last`.
+- `step` âm thì đi xuống. `step` bằng 0 thì ném `std::invalid_argument`.
+- Hướng đi không tới được `last` thì là dãy rỗng: `Range(5, 1)` không lặp lần nào.
+- Không cất các số vào mảng. `Range(0, 2000000000)` phải tạo được ngay.
+--- desc.en
+Write `class Range` so that this works:
+
+```cpp
+for (int i : Range(1, 5)) ...       // 1 2 3 4
+for (int i : Range(10, 0, -3)) ...  // 10 7 4 1
+```
+
+- `Range(first, last, step = 1)`: starts at `first` and does **not** reach `last`.
+- A negative `step` counts down. A `step` of 0 throws `std::invalid_argument`.
+- If the direction cannot reach `last` the range is empty: `Range(5, 1)` does not loop at all.
+- Do not store the numbers. `Range(0, 2000000000)` must be instant.
+--- starter
+#include <iostream>
+#include <stdexcept>
+
+class Range {
+    int first_, last_, step_;
+public:
+    Range(int first, int last, int step = 1) : first_(first), last_(last), step_(step) {}
+    // Viết begin(), end() và kiểu iterator ở đây / Write begin(), end() and the iterator type here
+    const int* begin() const { return nullptr; }
+    const int* end() const { return nullptr; }
+};
+
+int main() {
+    for (int i : Range(1, 5)) std::cout << i << " ";
+    std::cout << "\n";   // 1 2 3 4
+}
+--- solution
+#include <iostream>
+#include <stdexcept>
+
+class Range {
+    int first_, step_;
+    long long count_;                                       // số lần lặp, tính một lần / how many rounds, computed once
+public:
+    Range(int first, int last, int step = 1) : first_(first), step_(step) {
+        if (step == 0) throw std::invalid_argument("step is 0");
+        long long gap = static_cast<long long>(last) - first, s = step;
+        count_ = (gap > 0) == (s > 0) && gap != 0 ? (gap + s - (s > 0 ? 1 : -1)) / s : 0;   // làm tròn lên / rounds up
+    }
+    class Iterator {
+        long long value_, step_, left_;
+    public:
+        Iterator(long long v, long long s, long long left) : value_(v), step_(s), left_(left) {}
+        int operator*() const { return static_cast<int>(value_); }
+        Iterator& operator++() { value_ += step_; --left_; return *this; }
+        bool operator!=(const Iterator& o) const { return left_ != o.left_; }                // so số vòng còn lại / compares the rounds left
+    };
+    Iterator begin() const { return {first_, step_, count_}; }
+    Iterator end() const { return {0, step_, 0}; }
+};
+
+int main() {
+    for (int i : Range(1, 5)) std::cout << i << " ";
+    std::cout << "\n";   // 1 2 3 4
+}
+--- wrong
+#include <stdexcept>
+class Range {
+    int first_, last_, step_;
+public:
+    Range(int first, int last, int step = 1) : first_(first), last_(last), step_(step) { if (step == 0) throw std::invalid_argument("step"); }
+    struct Iterator { int v, s; int operator*() const { return v; } Iterator& operator++() { v += s; return *this; } bool operator!=(const Iterator& o) const { return s > 0 ? v < o.v : v > o.v; } };
+    Iterator begin() const { return {first_, step_}; }
+    Iterator end() const { return {last_, step_}; }
+};
+--- tests
+#include <climits>
+#include <string>
+std::string list(const Range& r) { std::string s; int n = 0; for (int i : r) { s += std::to_string(i) + " "; if (++n > 50) return "loop"; } return s; }
+TEST("Đi lên|Counting up") { CHECK_EQ(list(Range(1, 5)), std::string("1 2 3 4 ")); CHECK_EQ(list(Range(0, 7, 3)), std::string("0 3 6 ")); }
+TEST("Đi xuống|Counting down") { CHECK_EQ(list(Range(10, 0, -3)), std::string("10 7 4 1 ")); CHECK_EQ(list(Range(3, 0, -1)), std::string("3 2 1 ")); }
+TEST("Dãy rỗng|Empty ranges") { CHECK_EQ(list(Range(5, 1)), std::string("")); CHECK_EQ(list(Range(2, 2)), std::string("")); CHECK_EQ(list(Range(1, 5, -1)), std::string("")); }
+HIDDEN("Bước bằng 0|A step of 0") { bool t = false; try { Range r(1, 2, 0); } catch (const std::invalid_argument&) { t = true; } CHECK(t); }
+HIDDEN("Sát giới hạn của int|At the limits of int") { CHECK_EQ(list(Range(INT_MAX - 2, INT_MAX, 2)), std::to_string(INT_MAX - 2) + " "); CHECK_EQ(list(Range(INT_MAX - 1, INT_MAX)), std::to_string(INT_MAX - 1) + " "); CHECK_EQ(list(Range(INT_MIN + 1, INT_MIN, -3)), std::to_string(INT_MIN + 1) + " "); }
+--- hints.vi
+- Vòng for cần `begin()`, `end()`, và iterator có `*`, `++`, `!=`.
+- So `value != last` thì `Range(0, 7, 3)` nhảy qua 7 và lặp mãi.
+- Tính trước số lần lặp là cách chắc nhất, và tránh được tràn số ở cuối dãy.
+--- hints.en
+- The loop needs `begin()`, `end()`, and an iterator with `*`, `++` and `!=`.
+- Comparing `value != last` makes `Range(0, 7, 3)` jump over 7 and loop forever.
+- Computing the number of rounds in advance is the safest, and it avoids overflow at the end.
+--- explain.vi
+Bản dùng `v < o.v` trông đúng nhưng tràn `int` khi `last` gần `INT_MAX`: `++` cuối cùng vượt giới hạn, và đó là UB. UBSan bắt được lỗi này.
+
+C++20 có sẵn `std::views::iota(1, 5)` cho trường hợp bước bằng 1.
+--- explain.en
+The version with `v < o.v` looks right but overflows `int` when `last` is near `INT_MAX`: the final `++` goes past the limit, which is UB. UBSan catches it.
+
+C++20 already has `std::views::iota(1, 5)` for a step of 1.

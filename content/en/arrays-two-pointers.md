@@ -419,7 +419,7 @@ Every position enters and leaves the `deque` once, so the total is O(n).
 
 ## 6. Interview questions
 
-### [tp-what] [fresher] What is the two-pointer technique? Give an example.
+### [tw-what] [fresher] What is the two-pointer technique? Give an example.
 @short
 It uses two indexes moving over one sequence, so you avoid checking every pair. For example, to check a palindrome, one index starts at the front and one at the back; you compare and move toward the middle. Each element is looked at once, so it is linear time and constant space.
 @detail

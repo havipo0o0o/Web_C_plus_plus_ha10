@@ -27,6 +27,14 @@
      "ready": true
     },
     {
+     "id": "bits-endian",
+     "vi": "Bit, mặt nạ và endian",
+     "en": "Bits, masks and endianness",
+     "tags": "bitwise and or xor shift mask popcount power of two endian htonl byteswap volatile register thanh ghi flags cờ network byte order",
+     "ready": true,
+     "must": true
+    },
+    {
      "id": "static-linkage",
      "vi": "static, extern và linkage",
      "en": "static, extern and linkage",
@@ -35,11 +43,26 @@
      "must": true
     },
     {
+     "id": "init-auto",
+     "vi": "Khởi tạo, auto và suy luận kiểu",
+     "en": "Initialization, auto and type deduction",
+     "tags": "khởi tạo ngoặc nhọn braces narrowing initializer_list most vexing parse aggregate designated initializers auto decltype decltype(auto) structured binding proxy",
+     "ready": true
+    },
+    {
      "id": "c-vs-cpp",
      "vi": "C và C++ khác nhau ở đâu",
      "en": "C versus C++",
      "tags": "c khác c++ extern \"C\" malloc void* callback function pointer goto cleanup opaque flexible array restrict vla embedded nhúng",
      "ready": true
+    },
+    {
+     "id": "cpp-versions",
+     "vi": "Từ C++11 tới C++26",
+     "en": "From C++11 to C++26",
+     "tags": "c++11 c++14 c++17 c++20 c++23 c++26 phiên bản version modern coroutine co_yield co_await module import concepts ranges reflection contracts range-for",
+     "ready": true,
+     "must": true
     }
    ]
   },
@@ -197,6 +220,13 @@
      "vi": "Lambda, function pointer, std::function",
      "en": "Lambdas, function pointers, std::function",
      "tags": "capture closure callback con trỏ hàm",
+     "ready": true
+    },
+    {
+     "id": "vocabulary-types",
+     "vi": "optional, variant, expected và tuple",
+     "en": "optional, variant, expected and tuple",
+     "tags": "optional variant any expected pair tuple structured binding visit overloaded monostate value_or error handling báo lỗi",
      "ready": true
     },
     {

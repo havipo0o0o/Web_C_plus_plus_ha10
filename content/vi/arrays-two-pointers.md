@@ -418,7 +418,7 @@ Mỗi vị trí vào và ra `deque` đúng một lần, nên tổng là O(n).
 
 ## 6. Câu hỏi phỏng vấn
 
-### [tp-what] [fresher] Kỹ thuật hai con trỏ là gì? Cho ví dụ.
+### [tw-what] [fresher] Kỹ thuật hai con trỏ là gì? Cho ví dụ.
 @short
 Là dùng hai chỉ số cùng đi trên một dãy để tránh xét mọi cặp. Ví dụ kiểm tra chuỗi đối xứng: một chỉ số từ đầu, một từ cuối, so sánh rồi tiến vào giữa. Mỗi phần tử chỉ được xem một lần nên O(n) thời gian và O(1) bộ nhớ.
 @detail

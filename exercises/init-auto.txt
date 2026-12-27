@@ -1,0 +1,241 @@
+=== in-predict-forms
+level: 1
+time: 8
+title.vi: Đếm phần tử, đoán kiểu
+title.en: Count elements, tell the types
+--- desc.vi
+Viết ra những gì chương trình in.
+--- desc.en
+Write down what the program prints.
+--- code
+#include <iostream>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+int main() {
+    std::vector<int> a(3), b{3}, c(3, 7), d{3, 7};
+    std::cout << a.size() << b.size() << c.size() << d.size() << "\n";
+    std::vector<std::string> e{3};
+    std::cout << e.size() << a[0] << b[0] << "\n";
+
+    const int k = 10;
+    const int& r = k;
+    auto x = r;
+    auto& y = r;
+    ++x;
+    std::cout << x << k << std::is_same_v<decltype(x), int> << std::is_same_v<decltype(y), const int&> << "\n";
+
+    int nums[] = {1, 2, 3};
+    for (auto n : nums) n *= 10;
+    std::cout << nums[0];
+    for (auto& n : nums) n *= 10;
+    std::cout << nums[0] << "\n";
+}
+--- expected
+3132
+303
+111011
+110
+--- hints.vi
+- `( )` là số lượng, `{ }` là danh sách phần tử.
+- Không đổi được `3` thành `std::string`, nên `e{3}` quay về nghĩa "3 phần tử".
+- `auto x = r;` là bản sao, bỏ cả `const` lẫn `&`.
+--- hints.en
+- `( )` is a count, `{ }` is a list of elements.
+- `3` cannot become a `std::string`, so `e{3}` falls back to "3 elements".
+- `auto x = r;` is a copy without the `const` and the `&`.
+--- explain.vi
+- Dòng 2: `a[0]` là 0 vì `vector` luôn khởi tạo phần tử, `b[0]` là 3.
+- Dòng 3: `x` là 11, `k` vẫn là 10, cả hai câu hỏi về kiểu đều đúng.
+- Dòng 4: vòng đầu sửa bản sao nên `nums[0]` vẫn là 1, vòng sau sửa thật thành 10.
+--- explain.en
+- Line 2: `a[0]` is 0 because `vector` always initializes its elements, and `b[0]` is 3.
+- Line 3: `x` is 11, `k` is still 10, and both type questions are true.
+- Line 4: the first loop changes copies, so `nums[0]` is still 1; the second makes it 10.
+
+=== in-fix-staff
+level: 3
+time: 12
+title.vi: Tăng lương mà không ai được tăng
+title.en: A raise nobody receives
+--- desc.vi
+Hai hàm dưới đây biên dịch được nhưng chạy sai:
+
+- `raiseAll` phải tăng lương mỗi người lên `percent` phần trăm. Hiện không ai được tăng.
+- `averageAge` phải trả về tuổi trung bình, **có phần lẻ**. Danh sách rỗng thì trả về 0.
+
+Sửa cả hai, không đổi kiểu tham số và kiểu trả về.
+--- desc.en
+These two functions compile but misbehave:
+
+- `raiseAll` should raise everyone's salary by `percent` percent. Right now nobody gets anything.
+- `averageAge` should return the average age **with its fraction**. For an empty list it returns 0.
+
+Fix both without changing the parameter and return types.
+--- starter
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Person { std::string name; int age; double salary; };
+
+void raiseAll(std::vector<Person>& staff, double percent) {
+    for (auto p : staff) p.salary *= 1 + percent / 100;
+}
+
+double averageAge(const std::vector<Person>& staff) {
+    int total;
+    for (auto p : staff) total += p.age;
+    return total / staff.size();
+}
+
+int main() {
+    std::vector<Person> s{{"An", 20, 1000}, {"Binh", 25, 2000}};
+    raiseAll(s, 10);
+    std::cout << s[0].salary << " " << averageAge(s) << "\n";   // 1100 22.5
+}
+--- solution
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Person { std::string name; int age; double salary; };
+
+void raiseAll(std::vector<Person>& staff, double percent) {
+    for (auto& p : staff) p.salary *= 1 + percent / 100;   // & để sửa đúng người đó / & to change the real person
+}
+
+double averageAge(const std::vector<Person>& staff) {
+    if (staff.empty()) return 0;                           // tránh chia cho 0 / avoid dividing by 0
+    double total = 0;                                      // có giá trị đầu, và là số thực / has a first value, and is floating point
+    for (const auto& p : staff) total += p.age;            // không sao chép cả tên / does not copy the name
+    return total / staff.size();
+}
+
+int main() {
+    std::vector<Person> s{{"An", 20, 1000}, {"Binh", 25, 2000}};
+    raiseAll(s, 10);
+    std::cout << s[0].salary << " " << averageAge(s) << "\n";   // 1100 22.5
+}
+--- wrong
+#include <string>
+#include <vector>
+struct Person { std::string name; int age; double salary; };
+void raiseAll(std::vector<Person>& staff, double percent) { for (auto& p : staff) p.salary *= 1 + percent / 100; }
+double averageAge(const std::vector<Person>& staff) { int total = 0; for (const auto& p : staff) total += p.age; return staff.empty() ? 0 : total / static_cast<int>(staff.size()); }
+--- tests
+TEST("Mọi người được tăng lương|Everyone gets the raise") { std::vector<Person> s{{"An", 20, 1000}, {"Binh", 25, 2000}}; raiseAll(s, 10); CHECK(s[0].salary > 1099.9 && s[0].salary < 1100.1); CHECK(s[1].salary > 2199.9 && s[1].salary < 2200.1); }
+TEST("Trung bình có phần lẻ|The average keeps its fraction") { std::vector<Person> s{{"An", 20, 0}, {"Binh", 25, 0}}; CHECK_EQ(averageAge(s), 22.5); }
+HIDDEN("Danh sách rỗng|An empty list") { std::vector<Person> s; raiseAll(s, 10); CHECK_EQ(averageAge(s), 0.0); }
+HIDDEN("Gọi nhiều lần vẫn đúng|Still right after several calls") { std::vector<Person> s{{"An", 30, 0}}; for (int i = 0; i < 5; ++i) CHECK_EQ(averageAge(s), 30.0); }
+--- hints.vi
+- `for (auto p : staff)`: `p` là ai?
+- `int total;` bắt đầu bằng giá trị nào?
+- `int` chia cho số nguyên thì mất phần lẻ.
+--- hints.en
+- `for (auto p : staff)`: who is `p`?
+- What value does `int total;` start with?
+- An `int` divided by an integer loses its fraction.
+--- explain.vi
+Ba lỗi trong đoạn này đều không làm compiler dừng lại, chỉ có cảnh báo nếu bật `-Wall`. Đó là lý do nên biên dịch với `-Wall -Wextra -Werror` ngay từ đầu dự án.
+
+`total / staff.size()` còn một cái bẫy: `size()` không dấu, nên nếu `total` là `int` âm thì kết quả sai hẳn.
+--- explain.en
+None of these bugs stops the compiler; you only get warnings with `-Wall`. That is why a project should build with `-Wall -Wextra -Werror` from day one.
+
+`total / staff.size()` hides one more trap: `size()` is unsigned, so with a negative `int total` the result is completely wrong.
+
+=== in-write-wrapper
+level: 4
+time: 15
+title.vi: Hàm bọc giữ nguyên kiểu trả về
+title.en: A wrapper that keeps the return type
+--- desc.vi
+Viết `counted(f, args...)`: tăng biến toàn cục `calls` lên 1, gọi `f(args...)`, và trả về **đúng thứ** `f` trả về.
+
+- `f` trả về `int&` thì `counted` cũng phải trả về `int&` (gán được vào nó).
+- `f` trả về `void` thì vẫn dùng được.
+- Tham số được chuyển tiếp nguyên vẹn: đưa `std::unique_ptr` bằng `std::move` vẫn chạy.
+--- desc.en
+Write `counted(f, args...)`: it increments the global `calls`, calls `f(args...)` and returns **exactly** what `f` returns.
+
+- If `f` returns an `int&`, `counted` must return an `int&` too (you can assign to it).
+- It also works when `f` returns `void`.
+- Arguments are forwarded untouched: passing a `std::unique_ptr` with `std::move` works.
+--- starter
+#include <iostream>
+#include <memory>
+#include <utility>
+
+int calls = 0;
+
+template <class F, class... Args>
+auto counted(F f, Args... args) {
+    ++calls;
+    return f(args...);
+}
+
+int value = 1;
+int& ref() { return value; }
+
+int main() {
+    // counted(ref) = 7;                 // bỏ // khi viết xong / remove the // when you are done
+    std::cout << value << " " << calls << "\n";   // 7 1
+}
+--- solution
+#include <iostream>
+#include <memory>
+#include <utility>
+
+int calls = 0;
+
+template <class F, class... Args>
+decltype(auto) counted(F&& f, Args&&... args) {            // giữ nguyên & của kết quả / keeps the & of the result
+    ++calls;
+    return std::forward<F>(f)(std::forward<Args>(args)...);
+}
+
+int value = 1;
+int& ref() { return value; }
+
+int main() {
+    counted(ref) = 7;
+    std::cout << value << " " << calls << "\n";   // 7 1
+}
+--- wrong
+#include <utility>
+int calls = 0;
+template <class F, class... Args>
+auto counted(F&& f, Args&&... args) { ++calls; return std::forward<F>(f)(std::forward<Args>(args)...); }
+int value = 1;
+int& ref() { return value; }
+--- tests
+#include <memory>
+#include <string>
+#include <type_traits>
+int take(std::unique_ptr<int> p) { return *p; }
+template <class P> int tryMove() { if constexpr (requires (P p) { counted(take, std::move(p)); }) return counted(take, std::make_unique<int>(5)); else return -1; }
+int seen = 0; void note(int x) { seen = x; }
+void bump(int& x) { ++x; }
+TEST("Trả về đúng tham chiếu|Returns the reference itself") { bool isRef = std::is_same_v<decltype(counted(ref)), int&>; CHECK(isRef); }
+TEST("Đếm và trả về giá trị|Counts and returns values") { int before = calls; CHECK_EQ(counted([](int a, int b) { return a + b; }, 2, 3), 5); CHECK_EQ(calls - before, 1); }
+TEST("Hàm trả về void|A function returning void") { counted(note, 9); CHECK_EQ(seen, 9); }
+HIDDEN("Tham số tham chiếu được giữ nguyên|Reference arguments stay references") { int n = 1; counted(bump, n); CHECK_EQ(n, 2); }
+HIDDEN("Hàm trả về giá trị thì không thành tham chiếu|A value stays a value") { bool isVal = std::is_same_v<decltype(counted([] { return std::string("a"); })), std::string>; CHECK(isVal); }
+--- hints.vi
+- `auto` làm kiểu trả về thì bỏ `&`. Kiểu nào giữ lại?
+- Nhận tham số bằng `Args&&... args` và chuyển tiếp bằng `std::forward<Args>(args)...`.
+- Đừng cất kết quả vào biến trước khi trả về: hàm trả về `void` sẽ không biên dịch được.
+--- hints.en
+- `auto` as the return type drops the `&`. Which form keeps it?
+- Take the arguments as `Args&&... args` and pass them on with `std::forward<Args>(args)...`.
+- Do not store the result in a variable before returning it: functions returning `void` would not compile.
+--- explain.vi
+`return f(...)` với `f` trả về `void` là hợp lệ, nên bản này không cần trường hợp riêng.
+
+Muốn làm việc **sau** khi gọi (đo thời gian chẳng hạn) mà vẫn trả về thẳng thì dùng một object RAII: destructor của nó chạy sau khi giá trị trả về đã được tạo.
+--- explain.en
+`return f(...)` is allowed when `f` returns `void`, so no special case is needed.
+
+To do something **after** the call (measuring time, say) and still return directly, use an RAII object: its destructor runs once the return value has been created.
