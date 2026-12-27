@@ -99,6 +99,8 @@ def structure(tid, ids, ex_ids):
     if sets["vi"] != sets["en"]: bad(tid, "hai ngôn ngữ lệch câu hỏi:", set(sets["vi"]) ^ set(sets["en"]))
     codes = [[(i, sum(x.strip()[:2] != "//" for x in c.split("\n"))) for i, c in fences(read(f"content/{l}/{tid}.md")) if i and i[0] in ("cpp", "diagram")] for l in ("vi", "en")]
     if codes[0] != codes[1]: bad(tid, "code hoặc hình ở hai ngôn ngữ không khớp")
+    off = [re.findall(r"^\s*// *(.*;) *(?://|$)", "\n".join(c for i, c in fences(read(f"content/{l}/{tid}.md")) if i and i[0] == "cpp"), re.M) for l in ("vi", "en")]
+    if off[0] != off[1]: bad(tid, "dòng code nằm trong chú thích bị lệch:", set(off[0]) ^ set(off[1]))
     E = exercises(read(f"exercises/{tid}.txt"))
     if len(E) < 3: bad(tid, "chỉ có", len(E), "bài code")
     for e in E:
@@ -152,7 +154,7 @@ def one(j):
 def secrets():
     # tools/deny.local.txt (không đưa lên git): mỗi dòng một mẫu regex cần tránh, ví dụ tên công ty
     local = ROOT / "tools/deny.local.txt"
-    deny = [r"\bsk-[A-Za-z0-9]{16,}", r"[\w.+-]+@[\w-]+\.(?:com|vn|net)\b"] + (local.read_text(encoding="utf-8").split() if local.exists() else [])
+    deny = [r"\bsk-[A-Za-z0-9]{16,}", r"(?<=[\w.+-])@[\w-]+\.(?:com|vn|net)\b"] + (local.read_text(encoding="utf-8").split() if local.exists() else [])
     for p in ROOT.rglob("*"):
         if p.is_file() and ".git" not in p.parts and p.name not in ("check.py", "deny.local.txt", "vault.json", "progress.json"):
             s = p.read_text(encoding="utf-8", errors="ignore")

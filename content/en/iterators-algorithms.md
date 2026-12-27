@@ -106,7 +106,7 @@ int main() {
     std::list<int> l{5, 1, 4};
 
     std::sort(v.begin(), v.end());          // needs to jump around
-    // compile error: a list only goes step by step
+    // std::sort(l.begin(), l.end());  // compile error: a list only goes step by step
     l.sort();                               // list has its own version
 
     std::cout << *(v.begin() + 2) << "\n";            // jumps there, O(1)

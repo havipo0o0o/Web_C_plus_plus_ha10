@@ -247,7 +247,7 @@ int main() {
     Account a;
     a.deposit(100);
     std::cout << a.withdraw(30) << a.withdraw(500) << " " << a.get() << "\n";
-    // does not compile
+    // a.balance = -1;  // does not compile
 }
 ```
 ```output

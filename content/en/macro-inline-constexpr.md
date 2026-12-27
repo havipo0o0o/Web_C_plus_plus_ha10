@@ -161,7 +161,7 @@ void print(const std::string& s) {      // no copy, no changes
 int main() {
     std::string name = "An";
     const std::size_t n = name.size();  // known only at run time, still const
-    // compile error
+    // n = 5;  // compile error
     print(name + " " + std::to_string(n));
 }
 ```
@@ -187,7 +187,7 @@ private:
 
 void show(const Box& b) {
     std::cout << b.size() << "\n";
-    // compile error: b is const
+    // b.grow();  // compile error: b is const
 }
 
 int main() {

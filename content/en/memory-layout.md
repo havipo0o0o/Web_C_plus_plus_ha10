@@ -88,7 +88,7 @@ int main() {
 
     b[0] = 'H';                 // fine: changes the copy
     c[0] = 'H';                 // fine
-    // does not compile, a points to const
+    // a[0] = 'H';  // does not compile, a points to const
     std::cout << a << " " << b << " " << c << " " << sizeof(b) << "\n";
 }
 ```

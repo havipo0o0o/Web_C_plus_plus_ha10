@@ -301,7 +301,7 @@ int main() {
     Checking c(500);
     FixedDeposit f(500);
     payBill(c, 200);
-    // does not compile: exactly what we want
+    // payBill(f, 200);  // does not compile: exactly what we want
     std::cout << c.balance() + f.balance() << "\n";
 }
 ```

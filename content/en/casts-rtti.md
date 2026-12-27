@@ -397,7 +397,7 @@ struct Car { float speed = 1.5f; };
 
 int main() {
     const Dog d;
-    // compile error: exactly what I need to know
+    // Car* c = static_cast<Car*>(&d);  // compile error: exactly what I need to know
     Car* c = (Car*)&d;  // silent: drops const and switches to an unrelated type
     std::cout << (c != nullptr) << "\n";
 }

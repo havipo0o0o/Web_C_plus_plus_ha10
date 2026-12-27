@@ -260,7 +260,7 @@ public:
 
 int main() {
     Connection c(7);
-    // error: use of deleted function
+    // Connection d = c;  // error: use of deleted function
     std::cout << c.get() << " " << std::is_copy_constructible_v<Connection> << "\n";
 }
 ```

@@ -299,7 +299,7 @@ struct Rect : Shape {
 };
 
 int main() {
-    // compile error
+    // Shape s;  // compile error
     std::vector<std::unique_ptr<Shape>> v;
     v.push_back(std::make_unique<Square>(3));
     v.push_back(std::make_unique<Rect>(2, 5));

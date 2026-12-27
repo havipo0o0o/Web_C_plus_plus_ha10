@@ -266,11 +266,11 @@ int main() {
 
     const int* a = &x;      // promises not to modify the number
     a = &y;                 // changing the target is fine
-    // compile error
+    // *a = 5;  // compile error
 
     int* const b = &x;      // promises not to change the target
     *b = 10;                // modifying the number is fine
-    // compile error
+    // b = &y;  // compile error
 
     std::cout << *a << " " << x << "\n";
 }

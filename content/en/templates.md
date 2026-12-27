@@ -319,7 +319,7 @@ int main() {
     std::cout << half(9) << " " << half(9.0) << "\n";
     info(42);
     info(std::string("hello"));
-    // a short error: constraints not satisfied
+    // half(std::string("x"));  // a short error: constraints not satisfied
 }
 ```
 ```output
