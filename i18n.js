@@ -2,14 +2,14 @@ const T = {
   brand: ["Ôn C++", "C++ Prep"],
   lessons: ["Bài học", "Lessons"], practice: ["Luyện code", "Practice"],
   theme: ["Đổi sáng/tối", "Toggle light/dark"],
-  h1: ["Hiểu C++ tới tận bộ nhớ", "Know C++ down to the bytes"],
-  sub: ["Mỗi chủ đề đi từ định nghĩa tới cách CPU và bộ nhớ xử lý, rồi câu hỏi phỏng vấn và bài code chấm bằng test.",
-        "Each topic goes from the definition to what the CPU and memory do, then interview questions and code exercises graded by tests."],
+  h1: ["Ôn phỏng vấn C++", "C++ interview prep"],
+  sub: ["Hiểu từ định nghĩa tới CPU và bộ nhớ, tập trả lời thành lời, rồi tự viết code có test chấm.",
+        "Learn it from the definition down to the CPU and memory, practise saying the answer, then write code that tests grade."],
   begin: ["Bắt đầu", "Start"], cont: ["Học tiếp", "Continue"],
-  search: ["Tìm chủ đề, ví dụ: vtable, deadlock", "Find a topic, e.g. vtable, deadlock"],
-  none: ["Không có chủ đề nào khớp. Thử từ khóa khác.", "No topic matches. Try another word."],
-  soon: ["Đang viết", "In progress"], sure: ["chắc", "solid"], qs: ["câu hỏi", "questions"], exs: ["bài code", "exercises"],
-  toc: ["Trong bài này", "On this page"], back: ["Về danh sách", "Back to list"],
+  search: ["Lọc bài, ví dụ: vtable", "Filter lessons, e.g. vtable"],
+  none: ["Không có bài nào khớp. Thử từ khóa hoặc bộ lọc khác.", "No lesson matches. Try another word or filter."],
+  sure: ["chắc", "solid"], qs: ["câu hỏi", "questions"], exs: ["bài code", "exercises"],
+  toc: ["Trong bài này", "On this page"], back: ["Về danh sách bài", "Back to the lessons"],
   run: ["Chạy", "Run"], edit: ["Sửa code", "Edit code"], asm: ["Xem assembly", "View assembly"], running: ["Đang chạy…", "Running…"], grading: ["Đang chấm…", "Grading…"],
   wrongCode: ["Code sai", "Wrong"], goodCode: ["Code đúng", "Correct"],
   expected: ["Kết quả", "Output"], actual: ["Kết quả chạy thật", "Actual output"], noout: ["Chương trình không in gì.", "The program printed nothing."],
@@ -55,7 +55,7 @@ const T = {
   sumMiss: ["Một số câu chưa được chấm.", "Some answers were not graded."], sumGood: ["Điểm mạnh", "Strengths"], sumWeak: ["Nên học lại", "Study these again"], sumPlan: ["Việc nên làm tiếp", "What to do next"], sumAsk: ["Nhờ AI nhận xét cả buổi", "Get AI feedback on the whole session"], sumAskNote: ["Có thể mất tới một phút.", "This can take up to a minute."],
   sumAll: ["Từng câu", "Question by question"], mkYours: ["Bạn đã trả lời", "Your answer"], mkNoAns: ["Không trả lời", "No answer"], mkOpenEx: ["Mở bài code", "Open the exercise"], mkAgain: ["Phỏng vấn buổi mới", "New interview"],
   aiHint: ["AI gợi ý", "AI hint"], aiCode: ["AI xem code", "AI code review"], aiNeed: ["Cần DeepSeek API key để dùng AI.", "The AI needs a DeepSeek API key."], aiReading: ["AI đang đọc code…", "The AI is reading your code…"], aiCx: ["Độ phức tạp:", "Complexity:"], aiIssue: ["Cần sửa", "Issues"], aiStyle: ["Viết gọn hơn", "Style"],
-  practiceSub: ["Bắt đầu từ bậc 1. Mỗi bậc cần tự viết nhiều hơn bậc trước.", "Start at level 1. Each level asks you to write more yourself."],
+  practiceSub: ["Đi từ bậc 1. Mỗi bậc bạn phải tự viết nhiều hơn bậc trước, và mọi bài đều được chấm bằng test.", "Start at level 1. Each level asks you to write more yourself, and tests grade every exercise."],
   problem: ["Đề", "Problem"], code: ["Code", "Code"], result: ["Kết quả", "Result"],
   submit: ["Nộp bài", "Submit"], tryRun: ["Chạy thử", "Run"], reset: ["Viết lại từ đầu", "Start over"], resetSure: ["Xóa code đang viết?", "Discard your code?"], yes: ["Xóa", "Discard"], no: ["Giữ lại", "Keep"],
   stdin: ["Input khi chạy thử (nếu chương trình đọc từ bàn phím)", "Input for Run (if the program reads from the keyboard)"],
@@ -74,7 +74,7 @@ const T = {
   openCE: ["Mở trên godbolt.org", "Open on godbolt.org"],
   sent: ["Khi bấm Chạy hoặc Nộp, code được gửi tới godbolt.org để biên dịch.", "Run and Submit send your code to godbolt.org to be compiled."],
   loadErr: ["Không tải được nội dung. Kiểm tra mạng rồi tải lại trang.", "Could not load this content. Check your connection and reload."], notFound: ["Không có trang này.", "This page does not exist."],
-  slot: ["chỗ trống", "blanks"], blanks: ["Còn chỗ trống ____ chưa điền.", "There are still ____ blanks to fill in."],
+  blanks: ["Còn chỗ trống ____ chưa điền.", "There are still ____ blanks to fill in."],
   keyVault: ["AI dùng key trong mã code của bạn.", "The AI uses the key stored behind your access code."],
   ai_vkey: ["DeepSeek không nhận key trong mã code. Có thể key đã bị xóa. Hãy bỏ key rồi nhập key khác.", "DeepSeek rejected the key behind your access code. It may have been deleted. Remove it and enter another key."],
   me: ["Tiến độ của bạn", "Your progress"],
@@ -166,6 +166,44 @@ const T = {
   anNudge: ["Code đã chạy đúng. Giờ hãy nói vì sao cách này đúng và độ phức tạp là bao nhiêu.", "Your code works. Now explain why it is correct and what it costs."],
   anGo: ["Viết phân tích", "Write the analysis"],
   min: ["phút", "min"],
+  // Khung trang
+  bankNav: ["Câu hỏi", "Questions"], refNav: ["Tra cứu", "Reference"], mainNav: ["Menu chính", "Main menu"], menu: ["Danh sách bài", "Lesson list"], crumb: ["Bạn đang ở", "You are here"],
+  loading: ["Đang tải…", "Loading…"], oops: ["Chưa tải được trang", "This page did not load"], more: ["Xem thêm", "Show more"], copy: ["Chép code", "Copy code"], copied: ["Đã chép", "Copied"],
+  // Trang đầu
+  tdFirst: ["Bài đầu tiên", "First lesson"], tdNext: ["Bài nên học tiếp", "Next lesson"], tdCards: ["Thẻ nhớ hôm nay", "Flashcards today"], tdCards0: ["Đã ôn hết", "All done"], tdDue: ["câu tới hạn", "due"], tdFresh: ["câu mới", "new"], tdCardsGo: ["Ôn ngay", "Review now"],
+  tdCode: ["Bài code nên làm", "Next exercise"], tdCode0: ["Đã qua hết bài code", "Every exercise passed"], tdCodeGo: ["Làm bài", "Solve it"],
+  mapH: ["Bản đồ bài học", "Lesson map"], must: ["Hay hỏi nhất", "Asked most"], stLabel: ["Trạng thái", "Status"],
+  meNew: ["Khi bạn đánh dấu câu hỏi, làm bài code hay phỏng vấn thử, kết quả sẽ hiện ở đây.", "Once you mark questions, solve exercises or do a mock interview, your results show up here."],
+  lvReady: ["Câu đã chắc theo cấp độ", "Solid questions by level"], lvNote: ["Đi phỏng vấn cấp nào thì nên chắc phần lớn câu của cấp đó và các cấp dưới.", "Aim to be solid on most questions of the level you apply for, and of every level below it."],
+  // Bài học
+  minRead: ["phút đọc", "min read"], resume: ["Đọc tiếp từ", "Resume at"], inLesson: ["Đọc trong bài", "Read it in the lesson"],
+  noteH: ["Ghi chú của bạn", "Your notes"], noteSub: ["Viết lại bằng lời của mình là cách nhớ lâu nhất. Ghi chú được lưu trên máy này.", "Writing it in your own words is the best way to remember. Notes are saved on this device."],
+  // Ngân hàng câu hỏi
+  bank: ["Tất cả câu hỏi", "All questions"], bankH: ["Câu hỏi phỏng vấn", "Interview questions"], bankSub: ["Tự nói câu trả lời thành lời trước, rồi bấm vào câu hỏi để so với đáp án.", "Say your answer out loud first, then open the question to compare."],
+  bankFind: ["Lọc câu hỏi, ví dụ: weak_ptr", "Filter questions, e.g. weak_ptr"], bankNone: ["Không có câu nào khớp với bộ lọc này.", "No question matches these filters."], toDeck: ["Ôn bằng thẻ nhớ", "Study as flashcards"],
+  allX: ["Tất cả", "All"], allLv: ["Mọi cấp độ", "Every level"], allSt: ["Mọi trạng thái", "Any status"], qs_new: ["Chưa đánh dấu", "Not marked"], qs_weak: ["Cần ôn", "To review"], qs_sure: ["Đã chắc", "Solid"],
+  // Thẻ nhớ
+  cards: ["Thẻ nhớ", "Flashcards"], fcSay: ["Trả lời thành lời trước, như đang ngồi trước người phỏng vấn. Xong mới lật thẻ.", "Answer out loud first, as if the interviewer were in front of you. Then flip the card."], flip: ["Lật thẻ", "Show the answer"], mustSay: ["Các ý phải có", "Points you must cover"],
+  fcNo: ["Chưa nhớ", "Forgot"], fcSo: ["Tạm được", "Roughly"], fcYes: ["Nhớ rõ", "Knew it"], again: ["hỏi lại ngay", "ask again now"], day1: ["ngày", "day"], days: ["ngày", "days"],
+  fcKeys1: ["Phím Space để lật thẻ.", "Press Space to flip."], fcKeys2: ["Phím 1, 2, 3 để chọn.", "Press 1, 2 or 3 to choose."],
+  fcDone: ["Xong rồi", "All done"], fcNone: ["Hôm nay không còn thẻ nào", "No cards left today"], fcDid: ["Bạn vừa ôn", "You just reviewed"], fcTom: ["Ngày mai có", "Tomorrow:"], fcTom0: ["Ngày mai chưa có câu nào tới hạn.", "Nothing is due tomorrow yet."], fcDue: ["Ôn nốt câu tới hạn", "Finish the due cards"], fcMore: ["Học thêm 10 câu mới", "Learn 10 more"],
+  // Luyện code
+  exList: ["Bài tập", "Exercises"], exFind: ["Lọc bài code, ví dụ: đảo chuỗi", "Filter exercises, e.g. reverse"], exNone: ["Không có bài nào khớp với bộ lọc này.", "No exercise matches these filters."], exNext: ["Bài tiếp theo", "Next exercise"], exTried: ["Đang làm", "Started"], allKind: ["Mọi bậc", "Every level"], kindLabel: ["Bậc", "Level"],
+  kd1: ["Đọc code và gõ lại đúng những gì chương trình in ra.", "Read the code and type exactly what it prints."], kd2: ["Điền phần còn thiếu để nhớ cú pháp.", "Fill the gaps to learn the syntax."], kd3: ["Code biên dịch được nhưng sai. Tìm lỗi như khi review code.", "The code compiles but is wrong. Find the bug as you would in a review."], kd4: ["Viết một hàm từ đầu, dạng hay gặp nhất khi phỏng vấn.", "Write one function from scratch, the most common interview format."], kd5: ["Viết cả class và quản lý tài nguyên của nó.", "Write a whole class and manage what it owns."],
+  resEmpty: ["Kết quả chạy và chấm sẽ hiện ở đây.", "Run and grading results appear here."], resGuess: ["Gõ dự đoán rồi bấm Kiểm tra.", "Type your guess, then press Check."],
+  // Chạy thử
+  play: ["Chạy thử code", "Playground"], playH: ["Chạy thử code C++", "C++ playground"], playSub: ["Viết và chạy bất cứ đoạn C++ nào, không cần cài gì. Code được giữ lại trên máy này.", "Write and run any C++ without installing anything. Your code stays on this device."],
+  plTpl: ["Mẫu có sẵn", "Templates"], plPick: ["Chọn một mẫu", "Pick a template"], plStd: ["Chuẩn C++", "C++ standard"], plMode: ["Cách chạy", "Run mode"], plSan: ["Dò lỗi bộ nhớ và UB (ASan, UBSan)", "Find memory bugs and UB (ASan, UBSan)"], plO1: ["Bình thường (-O1)", "Normal (-O1)"], plO2: ["Tối ưu (-O2)", "Optimised (-O2)"], plUndo: ["Lấy lại code cũ", "Bring back my code"], plEmpty: ["Bấm Chạy hoặc Ctrl Enter.", "Press Run or Ctrl Enter."], stdin1: ["Input từ bàn phím", "Keyboard input"],
+  // Tra cứu
+  ref: ["Tra cứu nhanh", "Quick reference"], print: ["In trang này", "Print this page"],
+  // Phỏng vấn
+  mkMixedS: ["Câu hỏi từ mọi bài", "Questions from every lesson"], mkTopicS: ["Một bài hoặc một nhóm", "One lesson or one group"], mkWeakS: ["Câu bạn từng trả lời chưa tốt", "Questions you struggled with"], mkRealS: ["Tính giờ, nhận xét ở cuối", "Timed, feedback at the end"],
+  // Tìm kiếm
+  find: ["Tìm kiếm", "Search"], findBtn: ["Tìm bài, câu hỏi…", "Search…"], findPh: ["Tìm bài, câu hỏi, bài code", "Search lessons, questions, exercises"], fPages: ["Đi tới", "Go to"], fLesson: ["Bài học", "Lessons"], fPart: ["Mục trong bài", "Sections"], fText: ["Trong nội dung bài", "In the lesson text"], fNone: ["Không tìm thấy. Thử từ khác, hoặc tìm trong nội dung bài.", "Nothing found. Try another word, or search the lesson text."], fFull: ["Tìm cả trong nội dung bài", "Search the lesson text too"], fLoad: ["Đang tải nội dung các bài, chỉ lần đầu hơi lâu…", "Loading the lessons, only slow the first time…"],
+  // Cài đặt
+  setH: ["Cài đặt", "Settings"], setTheme: ["Nền", "Theme"], thAuto: ["Theo máy", "System"], thLight: ["Sáng", "Light"], thDark: ["Tối", "Dark"], setSize: ["Cỡ chữ", "Text size"], szS: ["Nhỏ", "Small"], szM: ["Vừa", "Medium"], szL: ["Lớn", "Large"], szX: ["Rất lớn", "Largest"], setAi: ["AI chấm bài (DeepSeek)", "AI feedback (DeepSeek)"],
+  setOff: ["Học khi không có mạng", "Study offline"], offSub: ["Tải mọi bài học, hình và đề bài code về máy này, khoảng 6 MB. Chạy code và AI vẫn cần mạng.", "Download every lesson, diagram and exercise to this device, about 6 MB. Running code and AI still need a connection."], offBtn: ["Tải về máy", "Download"], offHave: ["Đã tải. Bấm lại để cập nhật.", "Downloaded. Press again to update."], offDone: ["Xong. Mất mạng vẫn mở được trang này.", "Done. This site now opens without a connection."], offErr: ["Chưa tải hết. Kiểm tra mạng rồi thử lại.", "The download did not finish. Check your connection and try again."],
+  setKeys: ["Phím tắt", "Keyboard shortcuts"], kbFind: ["Tìm kiếm, hoặc bấm phím /", "Search, or press /"], kbRun: ["Chạy code đang viết", "Run the code you are writing"], kbCard: ["Lật và chấm thẻ nhớ", "Flip and grade a flashcard"], kbEsc: ["Đóng khung đang mở", "Close the open panel"],
 };
 export const LEVEL = { fresher: "Fresher", junior: "Junior", middle: "Middle", senior: "Senior" };
 export const KIND = { 1: ["Đoán output", "Predict the output"], 2: ["Điền chỗ trống", "Fill in the blanks"], 3: ["Sửa code lỗi", "Fix the bug"], 4: ["Viết hàm", "Write a function"], 5: ["Tự cài đặt class", "Build a class"] };

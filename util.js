@@ -1,5 +1,7 @@
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+// Bỏ dấu và chữ hoa để tìm "con tro" vẫn ra "con trỏ"; mỗi chữ vẫn là một ký tự nên vị trí không đổi
+export const fold = s => String(s).normalize("NFC").replace(/[^\x00-\x7f]/g, c => c === "đ" || c === "Đ" ? "d" : c.normalize("NFD")[0]).toLowerCase();
 export const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
 const KW = "alignas alignof asm auto break case catch class concept const consteval constexpr constinit const_cast continue co_await co_return co_yield decltype default delete do dynamic_cast else enum explicit export extern false final for friend goto if inline mutable namespace new noexcept nullptr operator override private protected public register reinterpret_cast requires return sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union using virtual volatile while";

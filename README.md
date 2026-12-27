@@ -8,6 +8,19 @@ Trang ôn phỏng vấn C++ song ngữ Việt - Anh. Mỗi chủ đề đi từ 
 
 Có 43 chủ đề, hơn 350 câu hỏi từ Fresher tới Senior, hơn 140 bài code, và phỏng vấn thử bằng cách gõ hoặc nói. *43 topics, 350+ questions from fresher to senior, 140+ coding exercises, and mock interviews by typing or speaking.*
 
+## Có gì trong web
+
+- **Bài học**: bản đồ bài theo nhóm, mục lục bên cạnh, nhớ chỗ đang đọc, ghi chú riêng cho từng bài. Code mẫu chạy và sửa được ngay trong bài.
+- **Câu hỏi**: lọc theo cấp độ, chủ đề và trạng thái. Tự trả lời rồi so với đáp án, hoặc nhờ AI chấm.
+- **Thẻ nhớ**: mỗi ngày 10 câu mới, câu nào sắp quên thì hỏi lại.
+- **Luyện code**: bài tập 5 bậc chấm bằng test, và trang chạy thử code bất kỳ từ C++11 tới C++23.
+- **Phỏng vấn thử**: gõ hoặc nói, AI chấm hoặc tự chấm.
+- **Tra cứu nhanh**: độ phức tạp, khi nào iterator hỏng, danh sách UB, cờ compiler, lệnh gdb, câu tiếng Anh hay dùng.
+- **Tìm kiếm**: Ctrl K hoặc phím `/`, gõ không dấu vẫn ra.
+- **Học khi mất mạng**: vào Cài đặt, bấm "Tải về máy". Chạy code và AI vẫn cần mạng.
+
+*Lessons with runnable samples, a filterable question bank, daily flashcards with spaced repetition, graded exercises, a code playground, mock interviews, quick reference sheets, search, and offline reading.*
+
 ## Chạy trên máy
 
 Web tĩnh, không cần build. Cần Python 3 để mở server:
@@ -30,7 +43,7 @@ Rồi mở http://localhost:8000. Mở thẳng `index.html` bằng cách bấm �
 python tools/check.py <id>
 ```
 
-Lệnh này kiểm tra cấu trúc bài, chạy thật mọi code mẫu và lời giải, rồi cập nhật `content/index.json` (danh sách câu hỏi và bài code cho trang chủ và phần phỏng vấn).
+Lệnh này kiểm tra cấu trúc bài, chạy thật mọi code mẫu và lời giải, rồi cập nhật `content/index.json` (danh sách câu hỏi và bài code) và `content/search.vi.json`, `content/search.en.json` (dữ liệu cho ô tìm kiếm).
 
 ## Tiến độ học
 
@@ -63,4 +76,4 @@ Nếu lộ mã code: xóa key ở DeepSeek rồi tạo mã mới. Chỉ xóa `va
 - Khi bấm Chạy, Nộp bài hoặc Xem assembly, code được gửi tới [Compiler Explorer](https://godbolt.org) để biên dịch.
 - Mọi tính năng AI (hỏi AI, chấm câu trả lời, chấm phân tích, xem code, nhận xét tiến độ) dùng [DeepSeek](https://platform.deepseek.com), model `deepseek-flash`. Key chỉ được gửi tới api.deepseek.com, cùng câu hỏi, câu trả lời, code, phần bài liên quan, và nhật ký học khi bạn nhờ nhận xét tiến độ. AI có thể trả lời sai, nên hãy đối chiếu với bài học.
 - Trả lời bằng giọng nói dùng tính năng có sẵn của trình duyệt. Một số trình duyệt gửi âm thanh tới máy chủ của hãng để nhận dạng.
-- Font chữ được tải từ Google Fonts.
+- Font chữ [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) và [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) nằm sẵn trong `fonts/`, theo giấy phép SIL OFL 1.1 (`fonts/OFL.txt`).

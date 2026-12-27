@@ -156,7 +156,7 @@ def secrets():
     local = ROOT / "tools/deny.local.txt"
     deny = [r"\bsk-[A-Za-z0-9]{16,}", r"(?<=[\w.+-])@[\w-]+\.(?:com|vn|net)\b"] + (local.read_text(encoding="utf-8").split() if local.exists() else [])
     for p in ROOT.rglob("*"):
-        if p.is_file() and ".git" not in p.parts and p.name not in ("check.py", "deny.local.txt", "vault.json", "progress.json"):
+        if p.is_file() and ".git" not in p.parts and p.suffix not in (".woff2", ".png") and p.name not in ("check.py", "deny.local.txt", "vault.json", "progress.json"):
             s = p.read_text(encoding="utf-8", errors="ignore")
             for rx in deny:
                 m = re.search(rx, s)
@@ -172,12 +172,22 @@ def write_index(ready):
     s = "{\n" + ",\n".join(f"{json.dumps(k)}:{json.dumps(v, ensure_ascii=False, separators=(',', ':'))}" for k, v in idx.items()) + "\n}\n"
     (ROOT / "content/index.json").write_text(s, encoding="utf-8", newline="\n")
 
+def write_search(ready):
+    """content/search.vi.json và search.en.json: tên bài, tên mục, câu hỏi và bài code để ô tìm kiếm và ngân hàng câu hỏi dùng."""
+    for l in ("vi", "en"):
+        rows = []
+        for t in ready + ["ref"]:
+            s = read(f"content/{l}/{t}.md"); body = re.sub(r"^```[\s\S]*?^```", "", s, flags=re.M); E = exercises(read(f"exercises/{t}.txt")) if t != "ref" else []
+            rows.append({"id": t, "title": re.search(r"^# (.+)$", s, re.M)[1], "s": [[f"s{k}", h.strip()] for k, h in enumerate(re.findall(r"^## (.+)$", body, re.M))],
+                "q": [[m[1], m[2], m[3].strip()] for m in re.finditer(r"^### \[([\w-]+)\] \[(\w+)\] (.+)$", body, re.M)], "e": [[e["id"], int(e["level"]), e[f"title.{l}"]] for e in E]})
+        (ROOT / f"content/search.{l}.json").write_text("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rows) + "\n]\n", encoding="utf-8", newline="\n")
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]; t0 = time.time()
     topics = [t for g in json.loads(read("content/topics.json"))["groups"] for t in g["topics"]]
     ready = [t["id"] for t in topics if t.get("ready")]; ids, ex_ids = {t["id"] for t in topics}, set()
     for t in ready: structure(t, ids, ex_ids)
-    secrets(); write_index(ready)
+    secrets(); write_index(ready); write_search(ready)
     J = [] if "--offline" in sys.argv else [j for t in ready if not args or t in args for j in jobs(t)]
     # bản vi và en của một đoạn code chỉ khác chú thích: chạy một lần, kết quả tính cho cả hai
     once = {}

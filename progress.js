@@ -1,6 +1,7 @@
 // Tổng quan tiến độ ở trang đầu: đã học gì, yếu ở đâu, AI khuyên ôn gì
 import { esc, mdInline } from "./util.js";
-import { t, lang } from "./i18n.js";
+import { t, lang, LEVEL } from "./i18n.js";
+import { meter } from "./ui.js";
 import * as AI from "./ai.js";
 import * as St from "./store.js";
 import { safe, safeIn, ul, failHtml, keyPanel, when } from "./aiui.js";
@@ -36,20 +37,23 @@ export async function overview() {
   const L = Object.fromEntries(await Promise.all(need.map(async id => [id, await C.lesson(id).catch(() => null)])));
   const qText = (topic, id) => L[topic]?.questions.find(q => q.id === id)?.q, sum = f => D.reduce((n, d) => n + f(d), 0);
   const all = Object.values(P.g).map(g => g[0]?.s).filter(n => n !== undefined), done = sum(d => +d.read), doing = sum(d => +(d.used && !d.read)), pc = n => `${Math.round(n / D.length * 1000) / 10}%`;
-  const stat = (a, b) => `<div><strong>${a}</strong><span>${b}</span></div>`;
+  const stat = (a, b) => `<div><strong>${a}</strong><span>${b}</span></div>`, used = D.some(d => d.used) || P.hist.length;
+  // Mức sẵn sàng: bao nhiêu câu của từng cấp độ bạn đã chắc
+  const lv = Object.keys(LEVEL).map(l => { const q = D.flatMap(d => d.q).filter(q => q.level === l); return [LEVEL[l], q.filter(x => x.v === 1).length, q.length, l]; });
   provide("me", () => ({ id: "me", topic: "", title: t("me"), quick: ["qkToday", "qkWeak", "qkReady"], text: `The learner's progress log. Topics in the site: ${D.map(d => nm[d.id]).join(", ")}.\n\n${JSON.stringify(rows(D, {})).slice(0, 11000)}\n${plan ? `\nLast advice given: ${plan.sum}` : ""}` }));
-  return `<h2>${t("me")}</h2><p class="ov"><strong>${done}/${D.length}</strong> ${t("stRead")}${doing ? `, <b class="ps doing">${doing} ${t("ovDoing")}</b>` : ""}</p>
+  return `<h2>${t("me")}</h2><div class="me-2"><div><p class="ov"><strong>${done}/${D.length}</strong> ${t("stRead")}${doing ? `, <b class="ps doing">${doing} ${t("ovDoing")}</b>` : ""}</p>
   <div class="pbar" role="img" aria-label="${done}/${D.length} ${t("stRead")}, ${doing} ${t("ovDoing")}"><i class="done" style="width:${pc(done)}"></i><i class="doing" style="width:${pc(doing)}"></i></div>
-  <div class="stats">${stat(`${sum(d => d.sure)}/${sum(d => d.q.length)}`, t("stSure"))}${stat(`${sum(d => d.ok)}/${sum(d => d.e.length)}`, t("stEx"))}${stat(mean(all) ?? "–", t("stAvg"))}${stat(P.hist.length, t("stMock"))}${stat(`${St.daysIn(14)}/14`, t("stDays"))}</div>
+  <div class="stats" ${used ? "" : "hidden"}>${stat(`${sum(d => d.sure)}/${sum(d => d.q.length)}`, t("stSure"))}${stat(`${sum(d => d.ok)}/${sum(d => d.e.length)}`, t("stEx"))}${stat(mean(all) ?? "–", t("stAvg"))}${stat(P.hist.length, t("stMock"))}${stat(`${St.daysIn(14)}/14`, t("stDays"))}</div>${used ? "" : `<p class="dim">${t("meNew")}</p>`}</div>
+  <div class="ready"><h3>${t("lvReady")}</h3>${lv.map(([n, a, b, l]) => `<p><span>${n}</span>${meter(a, b, l)}<small>${a}/${b}</small></p>`).join("")}<p class="dim small">${t("lvNote")}</p></div></div>
   ${worst.length ? `<h3>${t("redo")}</h3><ul class="weak">${worst.map(d => `<li><a href="${C.url("l", d.id)}">${esc(nm[d.id])}</a><span class="dim">${esc(why(d))}</span>${d.weakQ.length ? `<ul>${d.weakQ.slice(0, 3).map(q => linkQ(d.id, q.id, qText(d.id, q.id) || q.id)).join("")}</ul>` : ""}${d.stuck.length ? `<ul>${d.stuck.slice(0, 2).map(e => `<li><a href="${C.url("code", d.id, e.id)}">${esc(e["title." + lang()])}</a></li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : ""}
   <details class="own" id="adv" ${wide ? "open" : ""}><summary>${t("advH")}</summary>${plan ? `<p class="dim small">${when(plan.t)}</p>${safe(plan.sum)}${plan.redo.length ? `<h3>${t("sumWeak")}</h3><ul class="weak">${plan.redo.map(x => `<li><a href="${C.url("l", x.topic, "s" + x.part)}">${esc(nm[x.topic])}${L[x.topic]?.parts[x.part] ? `: ${esc(L[x.topic].parts[x.part].head.replace(/^\d+\.\s*/, ""))}` : ""}</a><span>${safeIn(x.why)}</span>${x.ids.length ? `<ul>${x.ids.filter(i => qText(x.topic, i)).map(i => linkQ(x.topic, i, qText(x.topic, i))).join("")}</ul>` : ""}</li>`).join("")}</ul>` : ""}${plan.next.length ? `<h3>${t("sumPlan")}</h3>${ul(plan.next)}` : ""}` : `<p>${t("advSub")}</p>`}
   ${err ? failHtml(err) : ""}${AI.ready() ? "" : keyPanel()}<div class="row"><button class="go" data-me="advise" ${waiting ? "disabled" : ""}>${t(waiting ? "mkGrading" : plan ? "advAgain" : "advBtn")}</button>${AI.ready() ? `<button data-ask="me">${t("askAi")}</button>` : ""}<span class="dim small">${t("sumAskNote")}</span></div></details>`;
 }
 async function draw() { const R = $("#me"); if (!R) return; const h = await overview(); if (R.isConnected) R.innerHTML = h; }
-// Trạng thái của một bài trong danh sách
-export function status(id, s) {
-  const d = digest({ [id]: s }, [{ id }])[0], k = d.read ? "done" : d.used ? "doing" : "new";
-  return { k, html: `<b class="ps ${k}">${k === "done" ? "✓ " : ""}${t("ps_" + k)}</b><small>${d.sure}/${d.q.length} ${t("sure")}, ${d.ok}/${d.e.length} code</small>` };
+// Trạng thái của một bài trong danh sách: new, doing hoặc done, cùng số câu đã chắc và số bài code đã qua
+export function state(id, s) {
+  const d = digest({ [id]: s }, [{ id }])[0];
+  return { k: d.read ? "done" : d.used ? "doing" : "new", sure: d.sure, qn: d.q.length, ok: d.ok, en: d.e.length };
 }
 
 // Nhật ký gọn gửi cho AI: chỉ những bài đã đụng tới

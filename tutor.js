@@ -4,6 +4,7 @@ import { t, lang } from "./i18n.js";
 import * as AI from "./ai.js";
 import * as St from "./store.js";
 import { safe, failHtml, keyPanel } from "./aiui.js";
+import { icon } from "./icons.js";
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const box = document.createElement("aside"); box.id = "tutor"; box.hidden = true; box.setAttribute("role", "dialog"); document.body.append(box);
@@ -21,7 +22,7 @@ function text(nodes) {
     return c.matches("button") ? "" : c.textContent;
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
-const name = h => { const c = h.cloneNode(true); c.querySelectorAll("button").forEach(b => b.remove()); return c.textContent.trim(); };
+const name = h => { const c = h.cloneNode(true); c.querySelectorAll("button").forEach(b => b.remove()); return c.textContent.trim().replace(/^(\d+) /, "$1. "); };
 function under(h) {      // từ tiêu đề này tới tiêu đề cùng cấp kế tiếp
   const out = [], stop = h.tagName === "H2" ? "H2" : "H2,H3";
   for (let n = h.nextElementSibling; n && !n.matches(stop); n = n.nextElementSibling) out.push(n);
@@ -34,7 +35,7 @@ function context(b) {
   const k = b.dataset.ask;
   if (given[k]) return given[k](b);
   if (k === "head") { const h = b.parentElement; return { id: `${topic()}:${name(h)}`, topic: topic(), title: name(h), quick: ["qkSimple", "qkCode", "qkAsk", "qkQuiz"], text: `Lesson: ${lessonName()}\nPart: ${name(h)}\n\n${under(h)}` }; }
-  if (k === "q") { const q = b.closest(".q"), s = $("summary span", q).textContent; return { id: q.id, topic: topic(), title: s, quick: ["qkSimple", "qkWhy", "qkFollow", "qkQuiz"], text: `Lesson: ${lessonName()}\nInterview question and its reference answer:\n\n${text([q])}` }; }
+  if (k === "q") { const q = b.closest(".q"), s = $("summary span", q).textContent; return { id: q.id, topic: q.dataset.t || topic(), title: s, quick: ["qkSimple", "qkWhy", "qkFollow", "qkQuiz"], text: `Lesson: ${lessonName() || q.dataset.t || ""}\nInterview question and its reference answer:\n\n${text([q])}` }; }
   if (k === "code") { const c = b.closest(".code"), h = near(c), out = $(".live", c)?.textContent, ta = $("textarea", c); return { id: topic() + ":" + c.id, topic: topic(), title: t("askCode"), quick: ["qkLines", "qkMachine", "qkBreak"], text: `Lesson: ${lessonName()}\nThe question is about this code:\n\n${ta ? ta.value : $("pre", c).textContent}\n${out ? `\nOutput when run:\n${out}\n` : ""}\nThe part of the lesson it comes from (${h ? name(h) : ""}):\n${h ? under(h) : ""}` }; }
   return null;
 }
@@ -44,7 +45,7 @@ const talk = () => chats[now.id] ??= [];
 function draw() {
   const T = talk();
   box.setAttribute("aria-label", t("askAi"));
-  box.innerHTML = `<div class="tt-h"><div><b>${t("askAi")}</b><p class="dim small">${t("askAbout")}: ${esc(now.title)}</p></div><button data-tt="close" class="ico" aria-label="${t("close")}">✕</button></div>
+  box.innerHTML = `<div class="tt-h"><div><b>${t("askAi")}</b><p class="dim small">${t("askAbout")}: ${esc(now.title)}</p></div><button data-tt="close" class="bare" aria-label="${t("close")}">${icon("x")}</button></div>
   <div class="tt-b" aria-live="polite">${AI.ready() ? "" : `<p>${t("askNeed")}</p>${keyPanel()}`}${now.pick ? `<blockquote>${esc(now.pick.slice(0, 300))}${now.pick.length > 300 ? "…" : ""}</blockquote>` : ""}
     ${T.map(m => m.role === "user" ? `<div class="me">${esc(m.content)}</div>` : `<div class="ai">${safe(m.content)}</div>`).join("")}
     ${now.wait ? `<p class="dim wait">${t("askWait")}</p>` : ""}${now.err ? `${failHtml(now.err)}<button data-tt="again">${t("mkRetry")}</button>` : ""}

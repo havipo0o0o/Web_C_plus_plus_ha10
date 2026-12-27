@@ -43,9 +43,9 @@ function sanitizer(err) {
 const SIG = { 6: "SIGABRT", 8: "SIGFPE", 11: "SIGSEGV", 14: "SIGALRM" };
 const how = (exit, sig, err) => sig === 14 ? { kind: "timeout" } : sanitizer(err) || (sig ? { kind: "crash", detail: SIG[sig] || "signal " + sig, note: (err.match(/terminate called.*(?:\n.*what\(\).*)?/) || [""])[0] } : exit ? { kind: "exit", detail: exit } : null);
 
-export async function run(code, { stdin = "", asan = false } = {}) {
+export async function run(code, { stdin = "", asan = false, std = "c++20", opt = "-O1" } = {}) {
   const src = `#line 1 "solution.cpp"\n${code}\n#line 1 "limit"\n${asan ? 'extern "C" const char* __asan_default_options() { return "exitcode=77:detect_leaks=1:detect_stack_use_after_return=1:color=never"; }\nextern "C" const char* __ubsan_default_options() { return "halt_on_error=1:exitcode=78:color=never"; }\n' : ""}extern "C" unsigned alarm(unsigned) noexcept(true);\nnamespace { struct JudgeLimit { JudgeLimit() { alarm(3); } } judge_limit; }\n`;
-  const d = await call(src, { flags: BASE + (asan ? ASAN : " -O1"), stdin }), log = text(d.buildResult?.stderr);
+  const d = await call(src, { flags: BASE.replace("c++20", std) + (asan ? ASAN : " " + opt), stdin }), log = text(d.buildResult?.stderr);
   if (failedBuild(d)) return { ok: false, build: true, ...diagnostics(log), log };
   const err = text(d.stderr), code_ = d.code;
   // Shell báo process chết vì tín hiệu bằng mã 128 + số tín hiệu
@@ -79,8 +79,8 @@ export function parse(out, err, key) {
   }
   return tests;
 }
-export const asm = async code => {
-  const d = await call(code, { flags: "-std=c++20 -O2", execute: false });
+export const asm = async (code, std = "c++20") => {
+  const d = await call(code, { flags: `-std=${std} -O2`, execute: false });
   return (d.asm || []).map(x => x.text).join("\n");
 };
 // Link mở thẳng code trên godbolt.org, dùng khi API lỗi

@@ -1,0 +1,26 @@
+// Biểu tượng nét mảnh, tự vẽ trên khung 20 x 20
+const I = {
+  search: '<circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2 17 17"/>',
+  sliders: '<path d="M3 6h7M15 6h2M3 14h2M10 14h7"/><circle cx="12.5" cy="6" r="2.2"/><circle cx="7.500" cy="14" r="2.200"/>',
+  menu: '<path d="M3 5.500h14M3 10h14M3 14.500h9"/>',
+  theme: '<circle cx="10" cy="10" r="6.500"/><path d="M10 3.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>',
+  copy: '<rect x="7" y="7" width="10" height="10" rx="1.500"/><path d="M13 7V4.500A1.500 1.500 0 0 0 11.500 3h-7A1.500 1.500 0 0 0 3 4.500v7A1.500 1.500 0 0 0 4.500 13H7"/>',
+  play: '<path d="M6 4.200 15.500 10 6 15.800z" fill="currentColor"/>',
+  edit: '<path d="m4 16 .8-3.500L13.400 4l2.600 2.600-8.500 8.600z"/>',
+  chip: '<rect x="5.500" y="5.500" width="9" height="9" rx="1"/><path d="M8 2.500v3M12 2.500v3M8 14.500v3M12 14.500v3M2.500 8h3M2.500 12h3M14.500 8h3M14.500 12h3"/>',
+  chat: '<path d="M3 4h14v10H9.500L6 17v-3H3z"/>',
+  check: '<path d="m4 10.500 4 4 8-9"/>',
+  x: '<path d="m5 5 10 10M15 5 5 15"/>',
+  left: '<path d="m12 4-6 6 6 6"/>', right: '<path d="m8 4 6 6-6 6"/>', down: '<path d="m4 7.500 6 6 6-6"/>',
+  book: '<path d="M10 5.200C8.300 3.900 6 3.400 3 3.600v11.700c3-.2 5.300.300 7 1.600 1.700-1.300 4-1.800 7-1.600V3.600c-3-.2-5.300.300-7 1.600zM10 5.200v11.700"/>',
+  help: '<path d="M3 4h14v10H9.500L6 17v-3H3z"/><path d="M8.300 7.600c.2-.9.900-1.300 1.700-1.300 1 0 1.700.6 1.700 1.400 0 1.100-1.700 1.200-1.700 2.300M10 11.900v.1"/>',
+  code: '<path d="m7 5-5 5 5 5M13 5l5 5-5 5"/>',
+  mic: '<rect x="7.500" y="2.500" width="5" height="9" rx="2.500"/><path d="M4.500 9.500a5.500 5.500 0 0 0 11 0M10 15v2.500"/>',
+  sheet: '<rect x="3" y="3.500" width="14" height="13" rx="1.500"/><path d="M3 8h14M8.500 8v8.500"/>',
+  cards: '<rect x="3" y="6.500" width="11" height="10.500" rx="1.500"/><path d="M6.500 3.500h9A1.500 1.500 0 0 1 17 5v8.500"/>',
+  term: '<rect x="2.500" y="4" width="15" height="12" rx="1.500"/><path d="m5.500 8 2.500 2-2.500 2M10 12.500h4"/>',
+  out: '<path d="M11.500 3.500h5v5M16.500 3.500 9 11M14 11.500v5H3.500V6h5"/>',
+  star: '<path d="m10 3 2.100 4.500 4.900.6-3.600 3.400.9 4.900-4.300-2.400-4.300 2.400.9-4.900L3 8.100l4.900-.6z" fill="currentColor"/>',
+  lock: '<rect x="4.500" y="9" width="11" height="8" rx="1.500"/><path d="M7 9V6.500a3 3 0 0 1 6 0V9"/>',
+};
+export const icon = (k, size = 20) => `<svg class="i" viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true">${I[k]}</svg>`;

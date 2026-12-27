@@ -87,17 +87,16 @@ export async function mount() { provide("review", reviewCtx); root = $("#mock");
 async function setup() {
   const { groups } = await C.index(), B = await C.brief(), weak = Object.values(C.P.q).filter(v => v === 0).length, h = C.P.hist;
   if (!root) return;
-  const f = (k, label, body) => `<label class="fld" data-f="${k}">${label}<select data-c="${k}">${body}</select></label>`;
+  const pickOne = (k, label, list, cls = "") => `<fieldset class="fset ${cls}"><legend>${label}</legend><div class="chips">${list.map(([v, s, more]) => `<label class="chip"><input type="radio" name="mk-${k}" data-c="${k}" value="${v}" ${String(CFG[k]) === String(v) ? "checked" : ""}><span>${s}${more ? `<small>${more}</small>` : ""}</span></label>`).join("")}</div></fieldset>`;
   root.innerHTML = `<h1>${t("mock")}</h1><p class="lead">${t("mockSub")}</p>
-  <div class="setup">${f("kind", t("mkKind"), opt("mixed", t("mkMixed"), CFG.kind) + opt("topic", t("mkTopic"), CFG.kind) + opt("weak", `${t("mkWeak")} (${weak})`, CFG.kind) + opt("real", t("mkReal"), CFG.kind))}
-  ${f("topic", t("filterTopic"), groups.map(g => { const o = g.topics.filter(x => B[x.id]); return o.length ? `<optgroup label="${esc(g[lang()])}">${opt("g:" + g.color, t("mkGroup") + ": " + g[lang()], CFG.topic)}${o.map(x => opt(x.id, x[lang()], CFG.topic)).join("")}</optgroup>` : ""; }).join(""))}
-  ${f("level", t("mkLevel"), LV.map(l => opt(l, LEVEL[l], CFG.level)).join("") + opt("all", t("mkAll"), CFG.level))}
-  ${f("mode", t("mkLang"), opt("vi", "Tiếng Việt", CFG.mode) + opt("en", "English", CFG.mode) + opt("envi", t("mkEnVi"), CFG.mode))}
-  ${f("n", t("mkN"), [5, 10, 15].map(n => opt(n, `${n} ${t("qs")}`, CFG.n)).join(""))}
-  ${f("code", t("mkCode"), [0, 1, 2].map(n => opt(n, n || t("zero"), CFG.code)).join(""))}</div>
+  <div class="setup">${pickOne("kind", t("mkKind"), [["mixed", t("mkMixed"), t("mkMixedS")], ["topic", t("mkTopic"), t("mkTopicS")], ["weak", `${t("mkWeak")} (${weak})`, t("mkWeakS")], ["real", t("mkReal"), t("mkRealS")]], "cardy")}
+  <label class="fld" data-f="topic">${t("filterTopic")}<select data-c="topic">${groups.map(g => { const o = g.topics.filter(x => B[x.id]); return o.length ? `<optgroup label="${esc(g[lang()])}">${opt("g:" + g.color, t("mkGroup") + ": " + g[lang()], CFG.topic)}${o.map(x => opt(x.id, x[lang()], CFG.topic)).join("")}</optgroup>` : ""; }).join("")}</select></label>
+  ${pickOne("level", t("mkLevel"), [...LV.map(l => [l, LEVEL[l]]), ["all", t("mkAll")]])}
+  ${pickOne("mode", t("mkLang"), [["vi", "Tiếng Việt"], ["en", "English"], ["envi", t("mkEnVi")]])}
+  <div class="pair">${pickOne("n", t("mkN"), [5, 10, 15].map(n => [n, n]))}${pickOne("code", t("mkCode"), [0, 1, 2].map(n => [n, n || t("zero")]))}</div></div>
   <p id="mkhelp" class="dim"></p>
   ${canSay ? `<label class="ck"><input type="checkbox" data-c="read" ${CFG.read ? "checked" : ""}> ${t("mkRead")}</label>` : ""}
-  <h2>${t("mkGrade")}</h2><div class="row seg2" role="group">${[[true, "gradeAi"], [false, "gradeSelf"]].map(([v, k]) => `<button data-m="ai" data-v="${v}" aria-pressed="${CFG.ai === v}">${t(k)}</button>`).join("")}</div>
+  <h2>${t("mkGrade")}</h2><div class="chips" role="group" aria-label="${t("mkGrade")}">${[[true, "gradeAi"], [false, "gradeSelf"]].map(([v, k]) => `<button data-m="ai" data-v="${v}" aria-pressed="${CFG.ai === v}">${t(k)}</button>`).join("")}</div>
   <div id="kbox">${CFG.ai ? keyPanel() : `<p class="dim">${t("selfNote")}</p>`}</div>
   <div class="row"><button class="go big" data-m="start">${t("mkStart")}</button></div><p id="mkerr" class="fail-box" hidden></p>
   ${h.length ? `<h2>${t("hist")}</h2><div class="scroll" tabindex="0"><table><thead><tr><th>${t("hDate")}</th><th>${t("mkKind")}</th><th>${t("mkLevel")}</th><th>${t("mkN")}</th><th>${t("hScore")}</th><th>${t("hEn")}</th></tr></thead><tbody>${h.slice(0, 12).map(x => `<tr><td>${new Date(x.at).toLocaleDateString(lang() === "en" ? "en-GB" : "vi-VN")}</td><td>${t({ mixed: "mkMixed", topic: "mkTopic", weak: "mkWeak", real: "mkReal" }[x.kind])}</td><td>${esc(LEVEL[x.level] || t("mkAll"))}</td><td>${+x.n}</td><td>${x.avg ?? "–"}</td><td>${x.en ?? "–"}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
